@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon } from '@wag/ui-mobile';
+import { Button, Icon, ListState } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { format } from 'date-fns';
@@ -18,7 +18,13 @@ export default function RescheduleScreen() {
   const cfg = useBookingConfig();
   // A website-linked grooming booking moves within the website's calendar (its own slot does not count as taken).
   const [booking, setBooking] = useState<any>(null);
-  useEffect(() => { if (bookingId) wagApi.bookings.get(bookingId).then(setBooking).catch(() => setBooking({})); }, [bookingId]);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
+    if (!bookingId) return;
+    setFailed(false);
+    wagApi.bookings.get(bookingId).then(setBooking).catch(() => setFailed(true));
+  }, [bookingId]);
+  useEffect(() => { load(); }, [load]);
   const website = !!cfg?.connected && !!booking?.wpRef && booking?.type === 'grooming' && !!booking?.packageId;
 
   const handleConfirm = async () => {
@@ -51,7 +57,9 @@ export default function RescheduleScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content}>
-        {booking === null || cfg === null ? null : website ? (
+        {booking === null || cfg === null ? (
+          <ListState loading failed={failed} onRetry={load} what="this booking" />
+        ) : website ? (
           <WebsiteSlotPicker packageId={booking.packageId} addressId={booking.addressId} cityId={booking.wpCityId} bookingId={bookingId} daysAhead={cfg.maxDaysAhead ?? 10} onChange={setWhen} />
         ) : (
           <SlotPicker onChange={setWhen} dateLabel="CHOOSE NEW DATE" timeLabel="CHOOSE NEW TIME" />

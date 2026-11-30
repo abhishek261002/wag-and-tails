@@ -1,17 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button } from '@wag/ui-mobile';
+import { Button, ListState } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
+import { useServiceCities } from '../../src/lib/cities';
 
-// Operations run in exactly these three cities — jobs are dispatched to
-// every online, mode-matched partner in the customer's city, not by
-// distance, so a partner just needs to pick which one they work in.
-const CITY_OPTIONS = ['Kanpur', 'Lucknow', 'Delhi'];
-
+// Jobs are dispatched to every online, mode-matched partner in the customer's city, not by distance, so a partner
+// just picks which of the website's cities they work in.
 export default function ServiceCityScreen() {
+  const { cities, failed, reload } = useServiceCities();
   const [current, setCurrent] = useState<string | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -43,9 +42,10 @@ export default function ServiceCityScreen() {
         <View style={{ width: 50 }} />
       </View>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.desc}>You'll only see and receive jobs booked in this city. We currently operate in Kanpur, Lucknow, and Delhi.</Text>
+        <Text style={styles.desc}>You'll only see and receive jobs booked in this city.</Text>
         <View style={styles.optionsList}>
-          {CITY_OPTIONS.map((c) => (
+          {!cities && <ListState loading failed={failed} onRetry={reload} what="the city list" />}
+          {(cities ?? []).map((c) => (
             <TouchableOpacity
               key={c}
               style={[styles.option, selected === c && styles.optionActive]}

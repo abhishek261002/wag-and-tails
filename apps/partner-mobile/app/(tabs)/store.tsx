@@ -75,7 +75,12 @@ export default function PartnerStoreScreen() {
           </Animated.View>
         </View>
       </View>
-      <Text style={styles.tradeSub}>Grooming supplies and pet products{partnerPrices ? ' at partner prices' : ''}</Text>
+      <View style={styles.subRow}>
+        <Text style={styles.tradeSub}>Grooming supplies and pet products{partnerPrices ? ' at partner prices' : ''}</Text>
+        <TouchableOpacity style={styles.ordersBtn} onPress={() => router.push('/store/orders' as any)} accessibilityRole="button">
+          <Text style={styles.ordersText}>My orders</Text>
+        </TouchableOpacity>
+      </View>
 
       <FlatList
         data={products}
@@ -131,7 +136,10 @@ const styles = StyleSheet.create({
   cartBtn: { position: 'relative', width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
   cartBadge: { position: 'absolute', top: 0, right: 0, width: 16, height: 16, borderRadius: 8, backgroundColor: colors.marigold, alignItems: 'center', justifyContent: 'center' },
   cartBadgeText: { fontSize: 9, fontWeight: '800', color: colors.white },
-  tradeSub: { fontFamily: 'Inter', fontSize: 12, color: colors.textMuted, paddingHorizontal: spacing[5], marginBottom: spacing[3] },
+  subRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2], paddingHorizontal: spacing[5], marginBottom: spacing[3] },
+  tradeSub: { flex: 1, fontFamily: 'Inter', fontSize: 12, color: colors.textMuted },
+  ordersBtn: { height: 34, justifyContent: 'center', paddingHorizontal: spacing[3], borderRadius: radii.full, borderWidth: 1, borderColor: colors.borderLight, backgroundColor: colors.white },
+  ordersText: { fontFamily: 'Inter', fontSize: 12, fontWeight: '700', color: colors.brandBrown },
   grid: { paddingHorizontal: spacing[4], paddingBottom: spacing[10] },
   productCard: { flex: 1, backgroundColor: colors.white, borderRadius: radii.xl, borderWidth: 1, borderColor: colors.borderLight, overflow: 'hidden', marginBottom: spacing[3] },
   productImg: { height: 110, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' },

@@ -17,7 +17,7 @@ import { expectedPayout } from '../commission/money.js';
 import { loadSettings } from '../commission/queries.js';
 import { TrackingService } from '../routing/tracking.service.js';
 import { isLocationFilteringEnabled } from '../common/feature-flags.js';
-import { normalizeCity } from '../common/city.js';
+import { bookingCities, servesCity, websiteCityName } from '../common/city.js';
 import { BUSINESS_CONFIG } from '../common/config.js';
 import { BookingType, PartnerEmploymentType, PartnerStatus, PetSpecies, Prisma } from '@prisma/client';
 import { WpJobsService, RELEASED_NOTE } from '../wp/wp-jobs.service.js';
@@ -230,6 +230,16 @@ export class PartnersService {
     const lng = partner.currentLng ?? null;
     const locationFilteringEnabled = isLocationFilteringEnabled();
 
+    // The website's name for a job's city can differ from the address's own (see bookingCities). Looked up in one
+    // query, and only for jobs the address city does not already match: this list is read very often.
+    const unmatched = locationFilteringEnabled
+      ? openBookings.filter((b) => !!b.wpCityId && !servesCity(partner.city, bookingCities(b.address?.city)))
+      : [];
+    const wpNames = new Map<string, string>(unmatched.length
+      ? (await this.prisma.wpCity.findMany({ where: { id: { in: [...new Set(unmatched.map((b) => b.wpCityId!))] } }, select: { id: true, name: true } }))
+        .map((c) => [c.id, c.name] as const)
+      : []);
+
     return openBookings
       .filter((b) => {
         // v1/dev bypass: every open job is visible to every online,
@@ -242,7 +252,7 @@ export class PartnersService {
         // nothing rather than guess, rather than the old radius fallback
         // of "show it anyway" when location data was missing.
         if (!partner.city) return false;
-        return normalizeCity(b.address.city) === normalizeCity(partner.city);
+        return servesCity(partner.city, bookingCities(b.address.city, wpNames.get(b.wpCityId ?? '')));
       })
       .map((b) => ({
         bookingId: b.id,
@@ -315,7 +325,8 @@ export class PartnersService {
     if (!(partner.petSpecies as string[]).includes(booking.petSpecies)) {
       throw new ForbiddenException(`You do not take ${booking.petSpecies} bookings`);
     }
-    if (isLocationFilteringEnabled() && booking.address && partner.city && normalizeCity(booking.address.city) !== normalizeCity(partner.city)) {
+    if (isLocationFilteringEnabled() && booking.address && partner.city
+      && !servesCity(partner.city, bookingCities(booking.address.city, await websiteCityName(this.prisma, booking.wpCityId)))) {
       throw new ForbiddenException('This job is outside your service city');
     }
 

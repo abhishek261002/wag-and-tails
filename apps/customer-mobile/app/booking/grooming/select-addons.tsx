@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button } from '@wag/ui-mobile';
+import { Button, ListState } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
@@ -10,12 +10,15 @@ import type { AddOn } from '@wag/shared-types';
 import { goBack } from '../../../src/lib/nav';
 
 export default function SelectAddOnsScreen() {
-  const [addOns, setAddOns] = useState<AddOn[]>([]);
+  const [addOns, setAddOns] = useState<AddOn[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const { groomingDraft, updateGroomingDraft } = useBookingStore();
 
-  useEffect(() => {
-    wagApi.bookings.getAddOns().then(setAddOns).catch(() => {});
+  const load = useCallback(() => {
+    setFailed(false);
+    wagApi.bookings.getAddOns().then(setAddOns).catch(() => setFailed(true));
   }, []);
+  useEffect(() => { load(); }, [load]);
 
   const toggleAddOn = (addOn: AddOn) => {
     const current = groomingDraft.addOnIds;
@@ -41,7 +44,8 @@ export default function SelectAddOnsScreen() {
       <Text style={styles.sub}>Optional extras for {groomingDraft.pet?.name ?? 'your pet'}</Text>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {addOns.map((addOn) => {
+        {!addOns && <ListState loading failed={failed} onRetry={load} what="the add-ons" />}
+        {(addOns ?? []).map((addOn) => {
           const selected = groomingDraft.addOnIds.includes(addOn.id);
           return (
             <TouchableOpacity

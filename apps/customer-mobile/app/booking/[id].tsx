@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Badge, Icon, useElapsedSeconds } from '@wag/ui-mobile';
+import { Button, Card, Badge, Icon, useElapsedSeconds, PageState } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { format } from 'date-fns';
@@ -39,6 +39,7 @@ const RESCHEDULABLE = ['confirmed', 'needs_partner', 'assigned'];
 export default function BookingDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [booking, setBooking] = useState<any>(null);
+  const [failed, setFailed] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [redispatching, setRedispatching] = useState(false);
@@ -46,10 +47,13 @@ export default function BookingDetailScreen() {
 
   const load = useCallback(async () => {
     if (!id) return;
+    setFailed(false);
     try {
       const b = await wagApi.bookings.get(id);
       setBooking(b);
-    } catch {}
+    } catch {
+      setFailed(true);
+    }
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
@@ -129,13 +133,7 @@ export default function BookingDetailScreen() {
   };
 
   if (!booking) {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: colors.textMuted, fontFamily: 'Inter' }}>Loading booking…</Text>
-        </View>
-      </SafeAreaView>
-    );
+    return <PageState failed={failed} onRetry={load} onBack={() => goBack()} what="this booking" />;
   }
 
   const isGrooming = booking.type === 'grooming';
@@ -226,6 +224,7 @@ export default function BookingDetailScreen() {
               type={isGrooming ? 'grooming' : 'walking'}
               petId={booking.petId}
               addressId={booking.addressId}
+              cityId={(booking as any).wpCityId}
               value={pick}
               onChange={setPick}
             />

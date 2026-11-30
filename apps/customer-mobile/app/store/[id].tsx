@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Image, Animated } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Badge, Icon, QuantityStepper, useCart, useFlyToCart, cartErrorMessage, MAX_PER_LINE } from '@wag/ui-mobile';
+import { Button, Badge, Icon, QuantityStepper, useCart, useFlyToCart, cartErrorMessage, MAX_PER_LINE, PageState } from '@wag/ui-mobile';
 import { cart } from '../../src/store/cart';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
@@ -18,9 +18,10 @@ export default function ProductDetailScreen() {
   const imageRef = useRef<View>(null);
   useFocusEffect(useCallback(() => { cart.refresh().catch(() => {}); }, []));
   const [allergyWarning, setAllergyWarning] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
-    const load = async () => {
+  const load = useCallback(async () => {
+      setFailed(false);
       try {
         const p = await wagApi.client.get<any>(`/store/products/${productId}`);
         setProduct(p);
@@ -39,10 +40,11 @@ export default function ProductDetailScreen() {
             setAllergyWarning(`⚠️ Contains: ${matches.join(', ')} — may not be suitable for one of your pets`);
           }
         }
-      } catch {}
-    };
-    load();
+      } catch {
+        setFailed(true);
+      }
   }, [productId]);
+  useEffect(() => { load(); }, [load]);
 
   // This size's quantity in the cart.
   const inCart = lines.find((l) => l.productId === product?.id && (l.variantId ?? null) === (selectedVariant?.id ?? null))?.quantity ?? 0;
@@ -60,13 +62,7 @@ export default function ProductDetailScreen() {
   };
 
   if (!product) {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: colors.textMuted, fontFamily: 'Inter' }}>Loading…</Text>
-        </View>
-      </SafeAreaView>
-    );
+    return <PageState failed={failed} onRetry={load} onBack={() => goBack()} what="this product" />;
   }
 
   const price = selectedVariant ? Number(selectedVariant.retailPrice) : Number(product.retailPrice);

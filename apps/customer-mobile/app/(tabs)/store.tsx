@@ -91,6 +91,9 @@ export default function StoreScreen() {
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.title}>Pet Store</Text>
+        <TouchableOpacity style={styles.ordersBtn} onPress={() => router.push('/store/orders' as any)} accessibilityRole="button">
+          <Text style={styles.ordersText}>My orders</Text>
+        </TouchableOpacity>
         <View ref={flyer.targetRef} collapsable={false}>
           <Animated.View style={{ transform: [{ scale: flyer.bounce }] }}>
             <TouchableOpacity
@@ -222,6 +225,8 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.canvas },
   header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: spacing[5], paddingTop: spacing[5], paddingBottom: spacing[3] },
   title: { fontFamily: 'Inter', fontSize: typography.fontSize['2xl'], fontWeight: '800', color: colors.textPrimary },
+  ordersBtn: { marginLeft: 'auto', marginRight: spacing[2], height: 34, justifyContent: 'center', paddingHorizontal: spacing[3], borderRadius: radii.full, borderWidth: 1, borderColor: colors.borderLight, backgroundColor: colors.white },
+  ordersText: { fontFamily: 'Inter', fontSize: 12, fontWeight: '700', color: colors.brandBrown },
   cartBtn: { position: 'relative', width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   cartBadge: { position: 'absolute', top: 0, right: 0, width: 18, height: 18, borderRadius: 9, backgroundColor: colors.marigold, alignItems: 'center', justifyContent: 'center' },
   cartBadgeText: { fontFamily: 'Inter', fontSize: 10, fontWeight: '800', color: colors.white },

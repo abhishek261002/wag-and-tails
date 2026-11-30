@@ -1,25 +1,40 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Animated } from 'react-native';
-import { router } from 'expo-router';
+import { router, usePathname, useGlobalSearchParams } from 'expo-router';
 import { Icon } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../lib/api';
 import { useActiveSearchStore } from '../store/activeSearch.store';
 
-// Matches the old full-screen searching.tsx's timeout, kept here instead so
-// the customer never has to sit and watch it count down.
-const SEARCH_TIMEOUT_MS = 45000;
+// After this long the banner says the search is taking longer than usual. The server keeps searching until a walker
+// accepts or the customer cancels, so the banner never claims there is nobody.
+const SLOW_AFTER_MS = 45000;
+/** Backs up the live connection, which other screens close when they are left. */
+const CHECK_EVERY_MS = 10000;
+const TAKEN = new Set(['assigned', 'accepted', 'partner_on_the_way', 'arrived', 'in_progress']);
+const OVER = new Set(['completed', 'cancelled', 'refunded', 'expired']);
 
 // A persistent, non-blocking banner mounted once in the root layout. While a
 // walk request is out for dispatch, this floats above whatever screen the
 // customer is actually using instead of a full-screen loader — see
 // activeSearch.store.ts.
 export function SearchBanner() {
-  const { bookingId, petName, phase, partnerName, markFound, markExpired, dismiss } = useActiveSearchStore();
+  const { bookingId, petName, phase, partnerName, markFound, markSlow, dismiss } = useActiveSearchStore();
+  const waiting = phase !== 'found';
+  // Not on the screen it leads to, which already shows this search and its cancel button.
+  const path = usePathname();
+  const { id: openId } = useGlobalSearchParams<{ id?: string }>();
+  const onItsScreen = path === '/booking/confirmed' && openId === bookingId;
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    if (!bookingId || phase !== 'searching') return;
+    if (!bookingId) return;
+    const t = setTimeout(() => markSlow(), SLOW_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [bookingId, markSlow]);
+
+  useEffect(() => {
+    if (!bookingId || !waiting) return;
 
     wagApi.realtime.connect();
     wagApi.realtime.joinBooking(bookingId);
@@ -31,16 +46,22 @@ export function SearchBanner() {
       }
     });
 
-    const timeout = setTimeout(() => markExpired(), SEARCH_TIMEOUT_MS);
+    const poll = setInterval(() => {
+      wagApi.bookings.get(bookingId).then((b: any) => {
+        if (useActiveSearchStore.getState().bookingId !== bookingId) return;
+        if (TAKEN.has(b.status)) markFound(b.partner?.user?.profile?.firstName ?? 'Your walker');
+        else if (OVER.has(b.status)) dismiss();
+      }).catch(() => {});
+    }, CHECK_EVERY_MS);
 
     return () => {
       offStatus();
-      clearTimeout(timeout);
+      clearInterval(poll);
     };
-  }, [bookingId, phase, markFound, markExpired]);
+  }, [bookingId, waiting, markFound, dismiss]);
 
   useEffect(() => {
-    if (phase !== 'searching') return;
+    if (!waiting) return;
     const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, { toValue: 1.15, duration: 700, useNativeDriver: true }),
@@ -49,39 +70,38 @@ export function SearchBanner() {
     );
     loop.start();
     return () => loop.stop();
-  }, [phase, pulseAnim]);
+  }, [waiting, pulseAnim]);
 
-  if (!bookingId) return null;
+  if (!bookingId || (waiting && onItsScreen)) return null;
 
   const handlePress = () => {
     if (phase === 'found') {
       const id = bookingId;
       dismiss();
       router.push({ pathname: '/booking/walking/live', params: { id } } as any);
-    } else if (phase === 'searching') {
-      router.push({ pathname: '/booking/confirmed', params: { id: bookingId } } as any);
     } else {
-      dismiss();
+      // The waiting screen, which has "Cancel request".
+      router.navigate({ pathname: '/booking/confirmed', params: { id: bookingId } } as any);
     }
   };
 
-  const tone = phase === 'found' ? colors.success : phase === 'expired' ? colors.warning : colors.brandBrown;
+  const tone = phase === 'found' ? colors.success : phase === 'slow' ? colors.warning : colors.brandBrown;
 
   return (
     <TouchableOpacity style={[styles.banner, { borderColor: tone }]} onPress={handlePress} activeOpacity={0.9}>
-      <Animated.View style={[styles.iconBox, { backgroundColor: tone, transform: [{ scale: phase === 'searching' ? pulseAnim : 1 }] }]}>
+      <Animated.View style={[styles.iconBox, { backgroundColor: tone, transform: [{ scale: waiting ? pulseAnim : 1 }] }]}>
         <Icon
-          name={phase === 'found' ? 'check' : phase === 'expired' ? 'alert' : 'route'}
+          name={phase === 'found' ? 'check' : 'route'}
           size={18}
           color={colors.white}
         />
       </Animated.View>
       <View style={{ flex: 1 }}>
         <Text style={styles.title}>
-          {phase === 'found' ? 'Walker found!' : phase === 'expired' ? 'No walkers available' : `Finding a walker for ${petName ?? 'your dog'}…`}
+          {phase === 'found' ? 'Walker found!' : phase === 'slow' ? 'Still looking for a walker…' : `Finding a walker for ${petName ?? 'your dog'}…`}
         </Text>
         <Text style={styles.sub}>
-          {phase === 'found' ? `${partnerName} is on the way — tap to track` : phase === 'expired' ? 'Tap to view options' : 'You can keep browsing — we\'ll let you know'}
+          {phase === 'found' ? `${partnerName} accepted — tap to track` : phase === 'slow' ? 'Tap to see or cancel your request' : 'You can keep browsing — we\'ll let you know'}
         </Text>
       </View>
       <TouchableOpacity onPress={dismiss} accessibilityLabel="Dismiss" hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>

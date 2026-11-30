@@ -11,7 +11,7 @@ import { goHome } from '../../../src/lib/nav';
 export default function WalkSummaryScreen() {
   const { id: bookingId } = useLocalSearchParams<{ id: string }>();
   const [booking, setBooking] = useState<any>(null);
-  const [rating, setRating] = useState(5);
+  const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -98,8 +98,8 @@ export default function WalkSummaryScreen() {
           />
         </View>
 
-        <Button onPress={handleSubmit} fullWidth loading={submitting} style={styles.submitBtn}>
-          Submit review
+        <Button onPress={handleSubmit} fullWidth loading={submitting} disabled={rating === 0} style={styles.submitBtn}>
+          {rating === 0 ? 'Tap a star to rate' : 'Submit review'}
         </Button>
 
         <TouchableOpacity style={styles.skipBtn} onPress={() => goHome()}>

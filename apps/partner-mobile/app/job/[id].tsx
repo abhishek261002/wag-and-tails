@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking, Image, TextInput, KeyboardAvoidingView } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, SlideToComplete, LiveMapView, Icon, useElapsedSeconds, inr } from '@wag/ui-mobile';
+import { Button, Card, SlideToComplete, LiveMapView, Icon, useElapsedSeconds, inr, PageState } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import { CollectPaymentCard } from '../../src/components/CollectPaymentCard';
@@ -13,6 +13,7 @@ import { goBack, goTab } from '../../src/lib/nav';
 export default function JobDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [booking, setBooking] = useState<any>(null);
+  const [failed, setFailed] = useState(false);
   const [checklist, setChecklist] = useState<string[]>([]);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [beforeUploading, setBeforeUploading] = useState(false);
@@ -28,6 +29,7 @@ export default function JobDetailScreen() {
 
   const load = useCallback(async () => {
     if (!id) return;
+    setFailed(false);
     try {
       const b = await wagApi.bookings.get(id);
       setBooking(b);
@@ -40,7 +42,9 @@ export default function JobDetailScreen() {
         (b as any).addOns.forEach((a: any) => items.push(a.name));
       }
       setChecklist(items);
-    } catch {}
+    } catch {
+      setFailed(true);
+    }
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
@@ -256,13 +260,7 @@ export default function JobDetailScreen() {
   };
 
   if (!booking) {
-    return (
-      <SafeAreaView style={styles.safe}><KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
-        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
-          <Text style={{ color: colors.textMuted, fontFamily: 'Inter' }}>Loading job...</Text>
-        </View>
-      </KeyboardAvoidingView></SafeAreaView>
-    );
+    return <PageState failed={failed} onRetry={load} onBack={() => goBack()} what="this job" />;
   }
 
   const status = booking.status;

@@ -2,15 +2,17 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Icon } from '@wag/ui-mobile';
+import { Icon, ListState } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
 
 export default function AddressesScreen() {
-  const [addresses, setAddresses] = useState<any[]>([]);
+  const [addresses, setAddresses] = useState<any[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const load = () => {
-    wagApi.client.get<any>('/users/me').then((u) => setAddresses(u?.addresses ?? [])).catch(() => {});
+    setFailed(false);
+    wagApi.client.get<any>('/users/me').then((u) => setAddresses(u?.addresses ?? [])).catch(() => setFailed(true));
   };
 
   // Reload whenever the screen comes back into view (e.g. after adding an address).
@@ -23,7 +25,9 @@ export default function AddressesScreen() {
         try {
           await wagApi.client.delete(`/users/me/addresses/${id}`);
           load();
-        } catch {}
+        } catch (err: any) {
+          Alert.alert('Could not delete', err?.message ?? 'Please try again.');
+        }
       }},
     ]);
   };
@@ -39,7 +43,7 @@ export default function AddressesScreen() {
       </View>
 
       <FlatList
-        data={addresses}
+        data={addresses ?? []}
         keyExtractor={(a) => a.id}
         contentContainerStyle={styles.list}
         renderItem={({ item: addr }) => (
@@ -59,7 +63,11 @@ export default function AddressesScreen() {
             </TouchableOpacity>
           </View>
         )}
-        ListEmptyComponent={<Text style={styles.empty}>No saved addresses yet.</Text>}
+        ListEmptyComponent={
+          <ListState loading={!addresses} failed={failed && !addresses} onRetry={load} what="your addresses">
+            <Text style={styles.empty}>No saved addresses yet.</Text>
+          </ListState>
+        }
         ListFooterComponent={
           <TouchableOpacity style={styles.addBtn} onPress={() => router.push('/account/address-new' as any)}>
             <Text style={styles.addBtnText}>+ Add a New Address</Text>

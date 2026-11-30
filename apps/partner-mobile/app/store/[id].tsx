@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Image, Animated } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon, QuantityStepper, useCart, useFlyToCart, cartErrorMessage, MAX_PER_LINE } from '@wag/ui-mobile';
+import { Button, Icon, QuantityStepper, useCart, useFlyToCart, cartErrorMessage, MAX_PER_LINE, PageState } from '@wag/ui-mobile';
 import { cart } from '../../src/store/cart';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
@@ -17,13 +17,16 @@ export default function PartnerProductDetailScreen() {
   const imageRef = useRef<View>(null);
   useFocusEffect(useCallback(() => { cart.refresh().catch(() => {}); }, []));
 
-  useEffect(() => {
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
     if (!productId) return;
+    setFailed(false);
     wagApi.store.getProduct(productId).then((p) => {
       setProduct(p);
       if (p.variants?.length > 0) setSelectedVariant(p.variants.find((v) => v.stockQty > 0) ?? p.variants[0]);
-    }).catch(() => {});
+    }).catch(() => setFailed(true));
   }, [productId]);
+  useEffect(() => { load(); }, [load]);
 
   // This size's quantity in the cart.
   const inCart = lines.find((l) => l.productId === product?.id && (l.variantId ?? null) === (selectedVariant?.id ?? null))?.quantity ?? 0;
@@ -41,13 +44,7 @@ export default function PartnerProductDetailScreen() {
   };
 
   if (!product) {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: colors.textMuted, fontFamily: 'Inter' }}>Loading…</Text>
-        </View>
-      </SafeAreaView>
-    );
+    return <PageState failed={failed} onRetry={load} onBack={() => goBack()} what="this product" />;
   }
 
   const tradePrice = Number(selectedVariant ? selectedVariant.tradePrice : product.tradePrice);

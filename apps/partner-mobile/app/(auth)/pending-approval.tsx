@@ -1,16 +1,47 @@
-import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Linking, Alert } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { View, Text, StyleSheet, Linking, Alert, AppState, ScrollView } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon } from '@wag/ui-mobile';
+import { Button, Icon, SUPPORT_CONTACT } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { useAuthStore } from '../../src/store/auth.store';
 import { wagApi } from '../../src/lib/api';
+import { rememberApproval } from '../../src/lib/approval';
 
-const SUPPORT_PHONE = '+911234567890';
+const SUPPORT_PHONE = SUPPORT_CONTACT.phoneUrl.replace('tel:', '');
 
 export default function PendingApprovalScreen() {
-  const { clearTokens } = useAuthStore();
+  const { clearTokens, userId } = useAuthStore();
+  const [checking, setChecking] = useState(false);
+  const [checkNote, setCheckNote] = useState('');
+  const entered = useRef(false);
+
+  // Asks the server whether staff have approved the application, and goes straight in when they have.
+  const check = useCallback(async (byHand = false) => {
+    if (byHand) { setChecking(true); setCheckNote(''); }
+    try {
+      const profile: any = await wagApi.partner.getProfile();
+      if (profile?.status === 'approved') {
+        if (entered.current) return;
+        entered.current = true;
+        await rememberApproval(userId, true);
+        router.replace('/(tabs)/jobs');
+      } else if (byHand) {
+        setCheckNote('Not approved yet. We check again each time you come back to this screen.');
+      }
+    } catch {
+      if (byHand) setCheckNote('Could not check. Check your connection and try again.');
+    } finally {
+      if (byHand) setChecking(false);
+    }
+  }, [userId]);
+
+  // Checked on arrival and whenever the app is brought back, so nobody has to restart it to get in.
+  useFocusEffect(useCallback(() => {
+    check();
+    const sub = AppState.addEventListener('change', (state) => { if (state === 'active') check(); });
+    return () => sub.remove();
+  }, [check]));
   const [missingPhotos, setMissingPhotos] = useState(0);
   const [aadhaarMissing, setAadhaarMissing] = useState(false);
 
@@ -23,7 +54,7 @@ export default function PendingApprovalScreen() {
   }, []));
 
   const handleContactSupport = () => {
-    Linking.openURL(`tel:${SUPPORT_PHONE}`).catch(() => {
+    Linking.openURL(SUPPORT_CONTACT.phoneUrl).catch(() => {
       Alert.alert('Contact support', `Call us at ${SUPPORT_PHONE}`);
     });
   };
@@ -37,7 +68,7 @@ export default function PendingApprovalScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.container}>
         <View style={styles.iconCircle}>
           <Icon name="clock" size={44} color={colors.marigoldDark} />
         </View>
@@ -46,6 +77,9 @@ export default function PendingApprovalScreen() {
           Thanks for signing up! Our team is reviewing your details. You'll be able to start
           taking jobs as soon as you're approved — this usually takes 1-2 business days.
         </Text>
+
+        <Button onPress={() => check(true)} loading={checking} fullWidth>Check again</Button>
+        <Text style={styles.checkNote} accessibilityLiveRegion="polite">{checkNote}</Text>
 
         {aadhaarMissing && (
           <View style={[styles.card, styles.warnCard]}>
@@ -78,18 +112,19 @@ export default function PendingApprovalScreen() {
         </View>
 
         <Text style={styles.logout} onPress={handleLogout}>Log out</Text>
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.canvas },
-  container: { flex: 1, paddingHorizontal: spacing[6], paddingTop: spacing[16], alignItems: 'center' },
+  container: { flexGrow: 1, paddingHorizontal: spacing[6], paddingTop: spacing[10], paddingBottom: spacing[10], alignItems: 'center' },
+  checkNote: { fontFamily: 'Inter', fontSize: 13, color: colors.textMuted, textAlign: 'center', minHeight: 18, marginTop: spacing[2], marginBottom: spacing[3] },
   iconCircle: { width: 100, height: 100, borderRadius: 50, backgroundColor: colors.marigoldBg, alignItems: 'center', justifyContent: 'center', marginBottom: spacing[6] },
   title: { fontFamily: 'Inter', fontSize: typography.fontSize['2xl'], fontWeight: '800', color: colors.textPrimary, textAlign: 'center', marginBottom: spacing[3] },
-  sub: { fontFamily: 'Inter', fontSize: typography.fontSize.base, color: colors.textMuted, textAlign: 'center', lineHeight: 22, marginBottom: spacing[8] },
-  card: { width: '100%', backgroundColor: colors.white, borderRadius: radii.xl, padding: spacing[5], borderWidth: 1, borderColor: colors.borderLight, marginBottom: spacing[8] },
+  sub: { fontFamily: 'Inter', fontSize: typography.fontSize.base, color: colors.textMuted, textAlign: 'center', lineHeight: 22, marginBottom: spacing[5] },
+  card: { width: '100%', backgroundColor: colors.white, borderRadius: radii.xl, padding: spacing[5], borderWidth: 1, borderColor: colors.borderLight, marginBottom: spacing[4] },
   cardTitle: { fontFamily: 'Inter', fontSize: 15, fontWeight: '700', color: colors.textPrimary, marginBottom: spacing[1] },
   cardText: { fontFamily: 'Inter', fontSize: 13, color: colors.textMuted },
   warnCard: { borderColor: colors.marigold, backgroundColor: colors.marigoldBg },

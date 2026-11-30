@@ -488,3 +488,12 @@ Local stack (API + local WordPress/WooCommerce); nothing on the VPS was touched.
 3. Discounts and points taken from groomer pay: pay is now on the full service value; the company covers discounts (a cash shortfall is netted against dues, then paid out). Desk discounts were also not counted. **Jobs settled before the fix are not changed.**
 
 **Audit:** `docs/ux-audit.md` (report only).
+
+## Round 16 (30 November 2026): audit round 1
+
+Built A1, A2, A5, B1 to B9, C1, C2, C3, C5, C7. Before/after pictures: `docs/round1-screens/` (27, local only, ignored by git).
+
+- **Server change (needs a VPS deploy):** public `GET /public/service-cities` for the sign-up forms; partners are matched to a job by the address city **or** the website city of the booking (the website splits Mumbai into three).
+- **Automated:** type-checks (both apps, API) and 72 unit tests pass. End-to-end: 141 of 143 in the full run; the other two passed on rerun after (1) combining the new city lookup into one query (load test) and (2) suspending a leftover local test groomer. The other 141 were not rerun after that query change. Split-city matching checked with city filtering on: 8/8.
+- **Found while taking the pictures, fixed:** partner Jobs claimed "Offline" and rating "New" with no connection; the walk search banner also showed on the screen it opens; the start code said "when they arrive" after arrival.
+- **Not tried on screen:** C3 (Bookings list keeps older pages), C5 (return after adding a pet), opening an order from a push notification, and some of the loading/retry lists (grooming pet, address and add-on steps, notifications, tickets, website bookings, insurance, reschedule). Not checked on a real phone.

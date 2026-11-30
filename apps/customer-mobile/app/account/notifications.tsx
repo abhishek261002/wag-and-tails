@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Switch, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, radii } from '@wag/design-tokens';
-import { Icon, type IconName } from '@wag/ui-mobile';
+import { Icon, type IconName, ListState } from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
 import { openNotification } from '../../src/lib/push';
 import { formatDistanceToNow } from 'date-fns';
@@ -31,11 +31,13 @@ export default function NotificationsScreen() {
   const [items, setItems] = useState<Notif[]>([]);
   const [prefs, setPrefs] = useState<{ reminders: boolean; tips: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [more, setMore] = useState(false);
   const [done, setDone] = useState(false);
 
   const load = useCallback(async () => {
+    setFailed(false);
     try {
       const [list, p] = await Promise.all([
         wagApi.client.get<Notif[]>(`/notifications?limit=${PAGE}`),
@@ -44,8 +46,10 @@ export default function NotificationsScreen() {
       setItems(list);
       setDone(list.length < PAGE);
       setPrefs(p);
-    } catch {}
-    setLoading(false);
+      setLoading(false);
+    } catch {
+      setFailed(true);
+    }
   }, []);
   useEffect(() => { load(); }, [load]);
 
@@ -66,7 +70,7 @@ export default function NotificationsScreen() {
       wagApi.client.patch(`/notifications/${n.id}/read`, {}).catch(() => {});
     }
     // The bell screen is where this list lives; only leave it when the notification points somewhere.
-    if (n.data?.bookingId || n.data?.petId) openNotification({ ...(n.data ?? {}), type: n.type });
+    if (n.data?.bookingId || n.data?.orderId || n.data?.petId) openNotification({ ...(n.data ?? {}), type: n.type });
   };
 
   const markAll = async () => {
@@ -143,12 +147,12 @@ export default function NotificationsScreen() {
           </TouchableOpacity>
         )}
         ListEmptyComponent={
-          loading ? null : (
+          <ListState loading={loading} failed={failed && loading} onRetry={load} what="your notifications">
             <View style={styles.empty}>
               <Icon name="bell" size={48} color={colors.textDisabled} />
               <Text style={styles.emptyText}>No notifications yet</Text>
             </View>
-          )
+          </ListState>
         }
       />
     </SafeAreaView>

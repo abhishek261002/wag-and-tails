@@ -86,6 +86,10 @@ export async function unregisterPush(): Promise<void> {
 export function openNotification(data: Record<string, any> | undefined) {
   const type = String(data?.type ?? '');
   try {
+    if (data?.orderId) {
+      router.navigate({ pathname: '/store/order/[id]', params: { id: String(data.orderId) } } as any);
+      return;
+    }
     // Tabs are switched to, never pushed: pushing one stacked a second copy of the whole tab bar, with its own
     // timers and live connection, on every tap, and the app got slower each time.
     if (type.startsWith('commission')) {

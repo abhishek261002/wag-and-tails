@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon } from '@wag/ui-mobile';
+import { Button, Icon, ListState } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
@@ -11,16 +11,19 @@ import type { WebsiteCity } from '@wag/api-client';
 import { goBack } from '../../../src/lib/nav';
 
 export default function SelectAddressScreen() {
-  const [addresses, setAddresses] = useState<any[]>([]);
+  const [addresses, setAddresses] = useState<any[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const { groomingDraft, updateGroomingDraft } = useBookingStore();
   const cfg = useBookingConfig();
   // One GPS city can be several website cities (Mumbai → North / South / Navi Mumbai): ask which one.
   const [choose, setChoose] = useState<{ addr: any; options: WebsiteCity[] } | null>(null);
 
   // Reload on focus so an address added from the next screen shows up when the user returns.
-  useFocusEffect(useCallback(() => {
-    wagApi.client.get<any>('/users/me').then((u) => setAddresses(u?.addresses ?? [])).catch(() => {});
-  }, []));
+  const load = useCallback(() => {
+    setFailed(false);
+    wagApi.client.get<any>('/users/me').then((u) => setAddresses(u?.addresses ?? [])).catch(() => setFailed(true));
+  }, []);
+  useFocusEffect(load);
 
   const pickAddress = (addr: any, city: WebsiteCity | null) => {
     updateGroomingDraft({
@@ -59,7 +62,7 @@ export default function SelectAddressScreen() {
       </View>
 
       <FlatList
-        data={addresses}
+        data={addresses ?? []}
         keyExtractor={(a) => a.id}
         contentContainerStyle={styles.list}
         renderItem={({ item: addr }) => {
@@ -88,6 +91,7 @@ export default function SelectAddressScreen() {
           );
         }}
         ListEmptyComponent={
+          <ListState loading={!addresses} failed={failed && !addresses} onRetry={load} what="your addresses">
           <View style={styles.empty}>
             <Icon name="pin" size={40} color={colors.textDisabled} />
             <Text style={styles.emptyText}>No saved addresses</Text>
@@ -95,9 +99,10 @@ export default function SelectAddressScreen() {
               <Text style={styles.addAddr}>+ Add an address</Text>
             </TouchableOpacity>
           </View>
+          </ListState>
         }
         ListFooterComponent={
-          addresses.length > 0 ? (
+          addresses && addresses.length > 0 ? (
             <TouchableOpacity
               style={styles.addNewBtn}
               onPress={() => router.push('/account/address-new' as any)}

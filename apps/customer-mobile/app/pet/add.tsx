@@ -19,7 +19,7 @@ import {
   type CoatType,
 } from '@wag/shared-types';
 import { wagApi } from '../../src/lib/api';
-import { goBack as safeBack, goTab } from '../../src/lib/nav';
+import { goBack as safeBack } from '../../src/lib/nav';
 
 type PetSex = 'male' | 'female';
 
@@ -41,9 +41,9 @@ export default function AddPetScreen() {
 
   const [form, setForm] = useState({
     species: '' as PetSpecies | '',
-    name: '', breed: '', sex: 'male' as PetSex,
+    name: '', breed: '', sex: '' as PetSex | '',
     dateOfBirth: '', weightKg: '',
-    coatType: 'short' as CoatType, isNeutered: true,
+    coatType: 'short' as CoatType, isNeutered: null as boolean | null,
     lastVaccinationDate: '', lastVaccineName: '', notVaccinatedYet: false,
     allergies: '', careNote: '', vetInfo: '',
   });
@@ -85,7 +85,9 @@ export default function AddPetScreen() {
       if (!form.species) errs['species'] = 'Choose a cat or a dog';
       if (!form.name.trim()) errs['name'] = 'Pet name is required';
       if (!form.breed.trim()) errs['breed'] = 'Breed is required';
+      if (!form.sex) errs['sex'] = 'Choose male or female';
     }
+    if (index === 1 && form.isNeutered === null) errs['isNeutered'] = 'Choose yes or no';
     if (index === 1 && form.weightKg) {
       const w = parseFloat(form.weightKg);
       if (Number.isNaN(w) || w <= 0) errs['weightKg'] = 'Enter a valid weight';
@@ -101,7 +103,8 @@ export default function AddPetScreen() {
   };
 
   const isStepValid = () => {
-    if (step === 0) return !!form.species && form.name.trim().length > 0 && form.breed.trim().length > 0;
+    if (step === 0) return !!form.species && form.name.trim().length > 0 && form.breed.trim().length > 0 && !!form.sex;
+    if (step === 1) return form.isNeutered !== null;
     return true;
   };
 
@@ -123,7 +126,7 @@ export default function AddPetScreen() {
   };
 
   const handleSubmit = async () => {
-    if (!species) return;
+    if (!species || !form.sex || form.isNeutered === null) return;
     if (!validateStep(1) || !validateStep(2)) return;
     setLoading(true);
     try {
@@ -174,7 +177,7 @@ export default function AddPetScreen() {
         }
       }
 
-      goTab('/(tabs)/home');
+      safeBack('/(tabs)/pets');
     } catch (err: any) {
       Alert.alert('Failed', err?.response?.data?.message ?? err?.message ?? 'Could not add pet');
     } finally {
@@ -277,6 +280,7 @@ export default function AddPetScreen() {
                 value={form.sex}
                 onChange={(v) => update('sex', v as PetSex)}
               />
+              {errors['sex'] ? <Text style={styles.errorText}>{errors['sex']}</Text> : null}
             </>
           )}
 
@@ -327,9 +331,10 @@ export default function AddPetScreen() {
               <Text style={styles.fieldLabel}>{form.sex === 'female' ? 'Spayed' : 'Neutered'}</Text>
               <SegmentedControl
                 options={[{ label: 'Yes', value: 'yes' }, { label: 'No', value: 'no' }]}
-                value={form.isNeutered ? 'yes' : 'no'}
+                value={form.isNeutered === null ? '' : form.isNeutered ? 'yes' : 'no'}
                 onChange={(v) => update('isNeutered', v === 'yes')}
               />
+              {errors['isNeutered'] ? <Text style={styles.errorText}>{errors['isNeutered']}</Text> : null}
             </>
           )}
 
@@ -440,7 +445,7 @@ export default function AddPetScreen() {
 
 function SegmentedControl<T extends string>({
   options, value, onChange,
-}: { options: { label: string; value: T }[]; value: T; onChange: (v: T) => void }) {
+}: { options: { label: string; value: T }[]; value: T | ''; onChange: (v: T) => void }) {
   return (
     <View style={styles.segmented}>
       {options.map((opt) => (

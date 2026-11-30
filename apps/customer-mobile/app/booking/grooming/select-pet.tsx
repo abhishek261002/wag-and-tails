@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { PetAvatar, Card, Icon } from '@wag/ui-mobile';
+import { PetAvatar, Card, Icon, ListState } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
@@ -12,18 +12,24 @@ import { goBack } from '../../../src/lib/nav';
 
 export default function SelectPetScreen() {
   const { petId: preselected } = useLocalSearchParams<{ petId?: string }>();
-  const [pets, setPets] = useState<Pet[]>([]);
+  const [pets, setPets] = useState<Pet[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const { updateGroomingDraft } = useBookingStore();
 
-  useEffect(() => {
-    wagApi.pets.list().then(setPets).catch(() => {});
+  const load = useCallback(() => {
+    setFailed(false);
+    wagApi.pets.list().then(setPets).catch(() => setFailed(true));
   }, []);
+  // On every return, so a pet added from here shows up straight away.
+  useFocusEffect(load);
 
   // Auto-advance if petId pre-selected
+  // Once only: coming back to this screen must not jump forward again.
+  const advanced = useRef(false);
   useEffect(() => {
-    if (preselected && pets.length > 0) {
+    if (preselected && pets && !advanced.current) {
       const pet = pets.find((p) => p.id === preselected);
-      if (pet) selectPet(pet);
+      if (pet) { advanced.current = true; selectPet(pet); }
     }
   }, [preselected, pets]);
 
@@ -47,7 +53,7 @@ export default function SelectPetScreen() {
       <StepIndicator step={1} total={9} />
 
       <FlatList
-        data={pets}
+        data={pets ?? []}
         contentContainerStyle={styles.list}
         keyExtractor={(p) => p.id}
         renderItem={({ item: pet }) => (
@@ -73,6 +79,7 @@ export default function SelectPetScreen() {
           </TouchableOpacity>
         )}
         ListEmptyComponent={
+          <ListState loading={!pets} failed={failed && !pets} onRetry={load} what="your pets">
           <View style={styles.empty}>
             <Icon name="paw" size={40} color={colors.textDisabled} />
             <Text style={styles.emptyText}>No pets added yet</Text>
@@ -80,6 +87,7 @@ export default function SelectPetScreen() {
               <Text style={styles.addPet}>+ Add a pet first</Text>
             </TouchableOpacity>
           </View>
+          </ListState>
         }
       />
     </SafeAreaView>

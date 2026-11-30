@@ -1,22 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, radii } from '@wag/design-tokens';
-import { Icon } from '@wag/ui-mobile';
+import { Icon, ListState } from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
 import { format } from 'date-fns';
 import { goBack } from '../../src/lib/nav';
 
 export default function ReviewsScreen() {
-  const [reviews, setReviews] = useState<any[]>([]);
+  const [reviews, setReviews] = useState<any[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [stats, setStats] = useState<{ avg: number; count: number } | null>(null);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setFailed(false);
     wagApi.partner.getReviews().then((data: any) => {
       setReviews(data.reviews ?? data ?? []);
       if (data.avg !== undefined) setStats({ avg: data.avg, count: data.count });
-    }).catch(() => {});
+    }).catch(() => setFailed(true));
   }, []);
+  useEffect(() => { load(); }, [load]);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -25,7 +28,7 @@ export default function ReviewsScreen() {
         <Text style={styles.title}>Reviews</Text>
         <View style={{ width: 50 }} />
       </View>
-      {stats && (
+      {stats && stats.count > 0 && (
         <View style={styles.statsCard}>
           <Text style={styles.avgRating}>{stats.avg.toFixed(1)}</Text>
           <Text style={styles.stars}>{'★'.repeat(Math.round(stats.avg))}</Text>
@@ -33,7 +36,7 @@ export default function ReviewsScreen() {
         </View>
       )}
       <FlatList
-        data={reviews}
+        data={reviews ?? []}
         keyExtractor={(r) => r.id}
         contentContainerStyle={styles.list}
         renderItem={({ item: review }) => (
@@ -47,10 +50,12 @@ export default function ReviewsScreen() {
           </View>
         )}
         ListEmptyComponent={
+          <ListState loading={!reviews} failed={failed && !reviews} onRetry={load} what="your reviews">
           <View style={styles.empty}>
             <Icon name="star" size={44} color={colors.textDisabled} />
             <Text style={styles.emptyText}>No reviews yet</Text>
           </View>
+          </ListState>
         }
       />
     </SafeAreaView>

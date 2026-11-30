@@ -8,14 +8,12 @@ import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Input, Icon } from '@wag/ui-mobile';
+import { Button, Input, Icon, ListState, OptionPicker } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { useAuthStore } from '../../src/store/auth.store';
 import { goBack as safeBack } from '../../src/lib/nav';
-
-// Operations run in exactly these three cities — see account/service-city.tsx.
-const CITY_OPTIONS = ['Kanpur', 'Lucknow', 'Delhi'];
+import { useServiceCities } from '../../src/lib/cities';
 
 type Role = 'groomer' | 'walker' | 'both';
 const ROLE_OPTIONS: { value: Role; label: string; hint: string }[] = [
@@ -39,6 +37,8 @@ export default function PartnerSignupScreen() {
   const [age, setAge] = useState('');
   const [address, setAddress] = useState('');
   const [city, setCity] = useState<string | null>(null);
+  const [cityOpen, setCityOpen] = useState(false);
+  const { cities, failed: citiesFailed, reload: reloadCities } = useServiceCities();
   const [role, setRole] = useState<Role | null>(null);
   const [groomsCats, setGroomsCats] = useState(true);
   const [photo, setPhoto] = useState<ImagePicker.ImagePickerAsset | null>(null);
@@ -246,19 +246,14 @@ export default function PartnerSignupScreen() {
               <View style={{ height: spacing[5] }} />
 
               <Text style={styles.fieldLabel}>City you want to operate in</Text>
-              <View style={styles.cityOptions}>
-                {CITY_OPTIONS.map((c) => (
-                  <TouchableOpacity
-                    key={c}
-                    style={[styles.cityOption, city === c && styles.cityOptionActive]}
-                    onPress={() => setCity(c)}
-                    accessibilityRole="radio"
-                    accessibilityState={{ selected: city === c }}
-                  >
-                    <Text style={[styles.cityOptionLabel, city === c && styles.cityOptionLabelActive]}>{c}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+              {cities ? (
+                <TouchableOpacity style={styles.citySelect} onPress={() => setCityOpen(true)} accessibilityRole="button" accessibilityLabel="Choose your city">
+                  <Text style={city ? styles.cityValue : styles.cityPlaceholder}>{city ?? 'Choose your city'}</Text>
+                  <Icon name="chevD" size={16} color={colors.textMuted} />
+                </TouchableOpacity>
+              ) : (
+                <ListState loading failed={citiesFailed} onRetry={reloadCities} what="the city list" />
+              )}
 
               <Text style={[styles.fieldLabel, { marginTop: spacing[2] }]}>What would you like to do?</Text>
               {ROLE_OPTIONS.map((r) => {
@@ -346,6 +341,7 @@ export default function PartnerSignupScreen() {
           )}
         </ScrollView>
       </KeyboardAvoidingView>
+      <OptionPicker visible={cityOpen} title="Choose your city" options={cities ?? []} value={city} onSelect={setCity} onDismiss={() => setCityOpen(false)} />
     </SafeAreaView>
   );
 }
@@ -366,11 +362,9 @@ const styles = StyleSheet.create({
   photoLabel: { fontFamily: 'Inter', fontSize: 11, color: colors.textMuted, marginTop: 4 },
   row: { flexDirection: 'row' },
   fieldLabel: { fontFamily: 'Inter', fontSize: 14, fontWeight: '700', color: colors.textPrimary, marginBottom: spacing[3] },
-  cityOptions: { flexDirection: 'row', gap: spacing[2], marginBottom: spacing[4] },
-  cityOption: { flex: 1, paddingVertical: spacing[3], borderRadius: radii.lg, borderWidth: 1.5, borderColor: colors.borderLight, backgroundColor: colors.white, alignItems: 'center' },
-  cityOptionActive: { borderColor: colors.marigold, backgroundColor: colors.marigoldBg },
-  cityOptionLabel: { fontFamily: 'Inter', fontSize: 14, fontWeight: '700', color: colors.textPrimary },
-  cityOptionLabelActive: { color: colors.marigoldDark },
+  citySelect: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing[4], paddingVertical: spacing[4], borderRadius: radii.lg, borderWidth: 1.5, borderColor: colors.borderLight, backgroundColor: colors.white, marginBottom: spacing[4] },
+  cityValue: { fontFamily: 'Inter', fontSize: 15, fontWeight: '700', color: colors.textPrimary },
+  cityPlaceholder: { fontFamily: 'Inter', fontSize: 15, color: colors.textMuted },
   roleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], padding: spacing[4], borderRadius: radii.lg, borderWidth: 1.5, borderColor: colors.borderLight, backgroundColor: colors.white, marginBottom: spacing[2] },
   roleRowActive: { borderColor: colors.brandBrown, backgroundColor: colors.biscuitLighter },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.borderLight, alignItems: 'center', justifyContent: 'center' },

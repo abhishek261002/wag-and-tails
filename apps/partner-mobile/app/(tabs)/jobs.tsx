@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { PetAvatar, Button, Icon, inr, type IconName } from '@wag/ui-mobile';
+import { PetAvatar, Button, Icon, inr, type IconName, ListState } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { useModeStore } from '../../src/store/mode.store';
@@ -67,11 +67,38 @@ export default function JobsScreen() {
   const { mode, isOnline, setMode, setOnline } = useModeStore();
   const [openJobs, setOpenJobs] = useState<PartnerJobCard[]>([]);
   const [myJobs, setMyJobs] = useState<PartnerJobCard[]>([]);
+  // Until the first answer arrives, "no jobs" would only be a guess.
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [togglingOnline, setTogglingOnline] = useState(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [incomingJob, setIncomingJob] = useState<IncomingJob | null>(null);
   const appStateRef = useRef(AppState.currentState);
+  // Whether the server has said if this partner is online. Until then the screen does not claim either.
+  const [onlineKnown, setOnlineKnown] = useState(false);
+  const onlineAsked = useRef(false);
+  // The real average from customer reviews; a partner with none yet sees "New", not an invented number.
+  const [ratingText, setRatingText] = useState('–');
+  const ratingAsked = useRef(false);
+
+  // `isOnline` is local-only UI state (never persisted), so a fresh app launch always starts it at `false` regardless
+  // of what the backend has recorded from a previous session. It is read from the server once, and again on every
+  // reload until it has answered (getOpenJobs() goes by the server's value).
+  const syncOnce = useCallback(() => {
+    if (!onlineAsked.current) {
+      onlineAsked.current = true;
+      wagApi.partner.getProfile()
+        .then((profile: any) => { setOnline(!!profile.isOnline); setOnlineKnown(true); })
+        .catch(() => { onlineAsked.current = false; });
+    }
+    if (!ratingAsked.current) {
+      ratingAsked.current = true;
+      wagApi.partner.getReviews()
+        .then((r) => setRatingText(r.count > 0 ? r.avg.toFixed(1) : 'New'))
+        .catch(() => { ratingAsked.current = false; });
+    }
+  }, [setOnline]);
 
   useEffect(() => {
     configurePartnerNotifications();
@@ -82,6 +109,8 @@ export default function JobsScreen() {
   }, []);
 
   const load = useCallback(async () => {
+    setFailed(false);
+    syncOnce();
     try {
       const [open, mine] = await Promise.all([
         wagApi.partner.getOpenJobs(),
@@ -89,31 +118,16 @@ export default function JobsScreen() {
       ]);
       setOpenJobs((open as PartnerJobCard[]).filter((j) => j.type === (mode === 'grooming' ? 'grooming' : 'walking')));
       setMyJobs((mine as PartnerJobCard[]).filter((j) => j.type === (mode === 'grooming' ? 'grooming' : 'walking')));
-    } catch {}
-  }, [mode]);
+      setLoaded(true);
+    } catch {
+      // A failed refresh keeps the jobs already on screen; only a failed first load says so.
+      setFailed(true);
+    }
+  }, [mode, syncOnce]);
 
   useEffect(() => { load(); }, [load]);
   // Also reload every time the screen comes back into view (after finishing a job, say), not only on first open.
   useFocusEffect(useCallback(() => { load(); }, [load]));
-
-  // `isOnline` is local-only UI state (never persisted), so a fresh app
-  // launch always starts it at `false` regardless of what the backend
-  // actually has recorded from a previous session. Sync it once on mount
-  // so the toggle reflects reality instead of silently drifting out of
-  // sync with server state (which is what getOpenJobs() actually checks).
-  useEffect(() => {
-    wagApi.partner.getProfile()
-      .then((profile: any) => setOnline(!!profile.isOnline))
-      .catch(() => {});
-  }, []);
-
-  // The real average from customer reviews; a partner with none yet sees "New", not an invented number.
-  const [ratingText, setRatingText] = useState('New');
-  useEffect(() => {
-    wagApi.partner.getReviews()
-      .then((r) => setRatingText(r.count > 0 ? r.avg.toFixed(1) : 'New'))
-      .catch(() => {});
-  }, []);
 
   // Uber-style incoming-job popup: while online, a live socket connection
   // listens for jobs the backend is actively dispatching to this partner
@@ -296,14 +310,14 @@ export default function JobsScreen() {
               <TouchableOpacity
                 style={[styles.availbar, isOnline && styles.availbarOn]}
                 onPress={handleToggleOnline}
-                disabled={togglingOnline}
+                disabled={togglingOnline || !onlineKnown}
                 accessibilityRole="switch"
                 accessibilityState={{ checked: isOnline }}
               >
                 <View style={{ flex: 1 }}>
-                  <Text style={[styles.availTitle, isOnline && styles.availTitleOn]}>{isOnline ? 'Online' : 'Offline'}</Text>
+                  <Text style={[styles.availTitle, isOnline && styles.availTitleOn]}>{!onlineKnown ? (failed ? 'Status unknown' : 'Checking…') : isOnline ? 'Online' : 'Offline'}</Text>
                   <Text style={[styles.availSub, isOnline && styles.availSubOn]}>
-                    {isOnline ? `Taking new jobs · ${mode === 'grooming' ? 'grooming' : 'walking'}` : 'You will not see new jobs'}
+                    {!onlineKnown ? 'Waiting for the server' : isOnline ? `Taking new jobs · ${mode === 'grooming' ? 'grooming' : 'walking'}` : 'You will not see new jobs'}
                   </Text>
                 </View>
                 <View style={[styles.switchTrack, isOnline && styles.switchTrackOn]}>
@@ -313,18 +327,22 @@ export default function JobsScreen() {
 
               {/* metrics row */}
               <View style={styles.metrics}>
-                <Metric v={inr(todayEarnings)} k="Today" />
-                <Metric v={String(activeJobs.length)} k="Jobs left" />
+                <Metric v={loaded ? inr(todayEarnings) : '–'} k="Today" />
+                <Metric v={loaded ? String(activeJobs.length) : '–'} k="Jobs left" />
                 <Metric v={ratingText} k="Rating" />
               </View>
 
               {/* Open jobs */}
               <SectionHead
                 title="Open jobs"
-                sub={isOnline ? `${openJobs.length} near you right now` : 'Paused while you are offline'}
+                sub={!onlineKnown ? '' : !isOnline ? 'Paused while you are offline' : loaded ? `${openJobs.length} near you right now` : ''}
               />
-              {!isOnline ? (
+              {!onlineKnown ? (
+                <ListState loading={!failed} failed={failed} onRetry={load} what="jobs" />
+              ) : !isOnline ? (
                 <Empty icon="brief" title="You are offline" sub="Go online to see jobs near you." />
+              ) : !loaded ? (
+                <ListState loading={!failed} failed={failed} onRetry={load} what="jobs" />
               ) : openJobs.length === 0 ? (
                 <Empty icon="brief" title="No open jobs right now" sub="New jobs appear here the moment a customer books." />
               ) : (
@@ -340,8 +358,10 @@ export default function JobsScreen() {
               )}
 
               {/* Today's schedule */}
-              <SectionHead title="Your jobs" sub={`${activeJobs.length} assigned`} />
-              {activeJobs.length === 0 ? (
+              <SectionHead title="Your jobs" sub={loaded ? `${activeJobs.length} assigned` : ''} />
+              {!loaded ? (
+                <ListState loading={!failed} failed={failed} onRetry={load} what="your jobs" />
+              ) : activeJobs.length === 0 ? (
                 <Empty icon="cal" title="No jobs assigned" sub="Claim an open job to see it here." />
               ) : (
                 activeJobs.map((job) => <AssignedJobCard key={job.bookingId} job={job} />)

@@ -199,6 +199,7 @@ export default function ReviewGroomingBookingScreen() {
             type="grooming"
             petId={groomingDraft.petId}
             addressId={groomingDraft.addressId}
+            cityId={groomingDraft.cityId}
             value={{
               assignmentMode: groomingDraft.assignmentMode,
               requestedPartnerId: groomingDraft.requestedPartnerId,

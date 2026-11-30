@@ -1,7 +1,7 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isLocationFilteringEnabled } from '../common/feature-flags.js';
-import { normalizeCity } from '../common/city.js';
+import { servesCity } from '../common/city.js';
 import { createPlacesProvider, type PlacesProvider } from './places.provider.js';
 import type { PlaceDetails, PlaceSuggestion } from './places.js';
 
@@ -103,7 +103,7 @@ export class MapsLocationService {
   // not by radius. Every online, approved partner assigned to the given
   // city is a match, full stop — distanceKm is left at 0 since there's no
   // meaningful "distance" concept once matching isn't radius-based.
-  async findPartnersInCity(city: string): Promise<NearbyPartner[]> {
+  async findPartnersInCity(names: string[]): Promise<NearbyPartner[]> {
     const partners = await this.prisma.partnerProfile.findMany({
       where: { isOnline: true, status: 'approved', city: { not: null } },
       select: {
@@ -117,9 +117,8 @@ export class MapsLocationService {
       },
     });
 
-    const normalizedCity = normalizeCity(city);
     return partners
-      .filter((p) => normalizeCity(p.city ?? '') === normalizedCity)
+      .filter((p) => servesCity(p.city, names))
       .map((p) => ({
         id: p.userId,
         modes: p.modes as string[],

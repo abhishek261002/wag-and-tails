@@ -52,7 +52,6 @@ export default function BookingsScreen() {
   const [scope, setScope] = useState<Scope>('upcoming');
   const [type, setType] = useState<TypeFilter>('all');
   const [items, setItems] = useState<any[]>([]);
-  const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -60,17 +59,31 @@ export default function BookingsScreen() {
   const [failed, setFailed] = useState(false);
   const [petPhotos, setPetPhotos] = useState<Record<string, string | null>>({});
   const request = useRef(0);
+  // How many pages are on screen, and for which tab and filter.
+  const pages = useRef(1);
+  const shownFor = useRef('');
 
-  // First page (also used by pull-to-refresh and the poll). A response for an older tab/filter is discarded.
-  const loadFirst = useCallback(async (quiet = false) => {
+  // Everything on screen, from the top (also used by pull-to-refresh and the poll), so refreshing never throws away
+  // older bookings that were scrolled to. A response for an older tab/filter is discarded.
+  const refresh = useCallback(async (quiet = false) => {
     const mine = ++request.current;
+    const key = `${scope}|${type}`;
+    if (shownFor.current !== key) {
+      shownFor.current = key;
+      pages.current = 1;
+      setItems([]);
+      setTotal(0);
+    }
     if (!quiet) setLoading(true);
     try {
-      const res = await wagApi.bookings.list({ scope, type: type === 'all' ? undefined : type, page: 1, pageSize: PAGE_SIZE });
-      if (mine !== request.current) return;
-      setItems(res.data as any[]);
-      setTotal(res.total);
-      setPage(1);
+      const count = pages.current;
+      const results = await Promise.all(Array.from({ length: count }, (_, i) =>
+        wagApi.bookings.list({ scope, type: type === 'all' ? undefined : type, page: i + 1, pageSize: PAGE_SIZE })));
+      // Superseded, or another page was added while this was on its way: the next refresh covers it.
+      if (mine !== request.current || pages.current !== count) return;
+      const seen = new Set<string>();
+      setItems(results.flatMap((r) => r.data as any[]).filter((b) => !seen.has(b.id) && !!seen.add(b.id)));
+      setTotal(results[results.length - 1]!.total);
       setFailed(false);
     } catch {
       if (mine === request.current) setFailed(true);
@@ -82,32 +95,33 @@ export default function BookingsScreen() {
   const loadMore = useCallback(async () => {
     if (loadingMore || loading || items.length >= total) return;
     const mine = request.current;
+    const next = pages.current + 1;
     setLoadingMore(true);
     try {
-      const res = await wagApi.bookings.list({ scope, type: type === 'all' ? undefined : type, page: page + 1, pageSize: PAGE_SIZE });
+      const res = await wagApi.bookings.list({ scope, type: type === 'all' ? undefined : type, page: next, pageSize: PAGE_SIZE });
       if (mine !== request.current) return;
       setItems((cur) => {
         const seen = new Set(cur.map((b) => b.id));
         return [...cur, ...(res.data as any[]).filter((b) => !seen.has(b.id))];
       });
-      setPage(page + 1);
+      pages.current = next;
       setTotal(res.total);
     } catch { /* the next scroll retries */ }
     finally { setLoadingMore(false); }
-  }, [loadingMore, loading, items.length, total, scope, type, page]);
+  }, [loadingMore, loading, items.length, total, scope, type]);
 
   // Reload on focus and every 15 s while visible, so a partner accepting or setting off shows without a refresh.
   useFocusEffect(useCallback(() => {
-    loadFirst();
-    const t = setInterval(() => loadFirst(true), POLL_MS);
+    refresh();
+    const t = setInterval(() => refresh(true), POLL_MS);
     return () => clearInterval(t);
-  }, [loadFirst]));
+  }, [refresh]));
 
   useEffect(() => {
     wagApi.pets.list().then((ps) => setPetPhotos(Object.fromEntries(ps.map((p) => [p.id, p.avatarUrl])))).catch(() => {});
   }, []);
 
-  const onRefresh = async () => { setRefreshing(true); await loadFirst(true); setRefreshing(false); };
+  const onRefresh = async () => { setRefreshing(true); await refresh(true); setRefreshing(false); };
 
   const open = (b: any) => router.push({ pathname: '/booking/[id]', params: { id: b.id } });
   const track = (b: any) => router.push({ pathname: '/booking/confirmed', params: { id: b.id } });
@@ -148,7 +162,7 @@ export default function BookingsScreen() {
         ListEmptyComponent={
           loading ? <ActivityIndicator style={{ marginTop: spacing[10] }} color={colors.brandBrown} />
           : failed ? (
-            <TouchableOpacity onPress={() => loadFirst()}><Text style={styles.error}>Could not load your bookings. Tap to try again.</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => refresh()}><Text style={styles.error}>Could not load your bookings. Tap to try again.</Text></TouchableOpacity>
           ) : (
             <View style={styles.empty}>
               <Text style={styles.emptyTitle}>{scope === 'upcoming' ? 'Nothing coming up' : 'No past bookings yet'}</Text>

@@ -38,4 +38,9 @@ export class MapsApi {
   serviceCities(): Promise<{ cities: string[] }> {
     return this.client.get('/maps/service-cities');
   }
+
+  /** The same list without sign-in, for the sign-up forms. */
+  publicServiceCities(): Promise<{ cities: string[] }> {
+    return this.client.get('/public/service-cities');
+  }
 }

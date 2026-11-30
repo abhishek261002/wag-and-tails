@@ -1,11 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
   TextInput, Alert, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Input, BottomSheet, DateField, Icon } from '@wag/ui-mobile';
+import { Button, Input, BottomSheet, DateField, Icon, PageState } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { BREEDS_BY_SPECIES, CORE_VACCINES_BY_SPECIES, DEFAULT_VACCINE_BY_SPECIES, SPECIES_LABEL } from '@wag/shared-types';
 import { wagApi } from '../../src/lib/api';
@@ -27,9 +27,13 @@ export default function EditPetScreen() {
   const [notVaccinated, setNotVaccinated] = useState(false);
   const [vaccError, setVaccError] = useState('');
 
-  useEffect(() => {
-    if (petId) wagApi.pets.get(petId).then(setPet).catch(() => {});
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
+    if (!petId) return;
+    setFailed(false);
+    wagApi.pets.get(petId).then(setPet).catch(() => setFailed(true));
   }, [petId]);
+  useEffect(() => { load(); }, [load]);
 
   // Pets with no vaccination answer yet can add one here (optional).
   const needsVaccination = pet?.vaccinationStatus === 'unknown';
@@ -64,13 +68,7 @@ export default function EditPetScreen() {
   };
 
   if (!pet) {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: colors.textMuted, fontFamily: 'Inter' }}>Loading…</Text>
-        </View>
-      </SafeAreaView>
-    );
+    return <PageState failed={failed} onRetry={load} onBack={() => goBack()} what="this pet" />;
   }
 
   return (

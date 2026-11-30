@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, Linking, KeyboardAvoidingView } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon, Badge, SUPPORT_CONTACT } from '@wag/ui-mobile';
+import { Button, Icon, Badge, SUPPORT_CONTACT, ListState } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import type { SupportTicket } from '@wag/api-client';
@@ -14,7 +14,7 @@ const FAQS = [
   { q: 'How do I track my dog\'s walk?', a: 'Once a walker accepts your request, tap the booking to see the live map.' },
   { q: 'What if my partner doesn\'t show up?', a: 'Contact support immediately — we\'ll reassign or fully refund your booking.' },
   { q: 'How do I change my delivery address?', a: 'Go to Account → Saved Addresses to add or manage your addresses.' },
-  { q: 'When will I receive my store order?', a: 'Orders are typically delivered in 2–4 business days within Bengaluru.' },
+  { q: 'When will I receive my store order?', a: 'Delivery time depends on your address. Open Account, then My orders, to see where your order is. For a date, call or WhatsApp us.' },
 ];
 
 const STATUS_VARIANT: Record<string, any> = { open: 'warning', in_progress: 'marigold', resolved: 'success' };
@@ -23,7 +23,8 @@ export default function SupportScreen() {
   // Sent by the booking confirmation screen: start a ticket for that booking straight away.
   const { bookingId } = useLocalSearchParams<{ bookingId?: string }>();
   const bookingRef = typeof bookingId === 'string' && /^[0-9a-f-]{36}$/i.test(bookingId) ? `#${bookingId.slice(-8).toUpperCase()}` : null;
-  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [tickets, setTickets] = useState<SupportTicket[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [showNewTicket, setShowNewTicket] = useState(!!bookingRef);
   const [subject, setSubject] = useState(bookingRef ? `Help with booking ${bookingRef}` : '');
@@ -31,7 +32,8 @@ export default function SupportScreen() {
   const [submitting, setSubmitting] = useState(false);
 
   const loadTickets = useCallback(() => {
-    wagApi.support.listTickets().then(setTickets).catch(() => {});
+    setFailed(false);
+    wagApi.support.listTickets().then(setTickets).catch(() => setFailed(true));
   }, []);
 
   useEffect(() => { loadTickets(); }, [loadTickets]);
@@ -119,7 +121,9 @@ export default function SupportScreen() {
           </View>
         )}
 
-        {tickets.length === 0 && !showNewTicket ? (
+        {!tickets ? (
+          <ListState loading={!failed} failed={failed} onRetry={loadTickets} what="your tickets" />
+        ) : tickets.length === 0 && !showNewTicket ? (
           <View style={styles.emptyTickets}>
             <Icon name="help" size={32} color={colors.textDisabled} />
             <Text style={styles.emptyTicketsText}>No support tickets yet</Text>

@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
-import { router } from 'expo-router';
+import React, { useCallback, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, KeyboardAvoidingView, Platform } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon, Input, PetAvatar } from '@wag/ui-mobile';
+import { Button, Icon, Input, PetAvatar, ListState } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import {
   INSURANCE_CALL_TIMES, INSURANCE_CALL_TIME_LABEL, INSURANCE_COVER_AMOUNTS, INSURANCE_COVER_LABEL, INSURANCE_PLAN_LABEL,
@@ -38,8 +38,11 @@ export default function InsuranceScreen() {
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const submitting = useRef(false);
+  const [failed, setFailed] = useState(false);
+  const filled = useRef(false);
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setFailed(false);
     Promise.all([
       wagApi.pets.list(),
       wagApi.client.get<any>('/users/me').catch(() => null),
@@ -48,14 +51,20 @@ export default function InsuranceScreen() {
       setPets(p);
       setMine(m);
       const open = new Set(m.filter((r) => r.status !== 'closed').map((r) => r.petId));
-      setPetId(p.find((x) => !open.has(x.id))?.id ?? null);
+      // A choice already made is kept.
+      setPetId((cur) => (cur && p.some((x) => x.id === cur) ? cur : p.find((x) => !open.has(x.id))?.id ?? null));
+      // Contact details are filled in once, so coming back never overwrites what was typed.
+      if (filled.current || !me) return;
+      filled.current = true;
       const prof = me?.profile;
       setOwnerName([prof?.firstName, prof?.lastName].filter(Boolean).join(' '));
       setPhone(me?.phone ? String(me.phone).replace(/^\+91/, '') : '');
       setEmail(me?.email ?? '');
       setCity(me?.customerProfile?.city ?? me?.addresses?.[0]?.city ?? '');
-    }).catch(() => setPets([]));
+    }).catch(() => setFailed(true));
   }, []);
+  // On every return, so a pet added from here shows up.
+  useFocusEffect(load);
 
   const openFor = (id: string) => mine.find((r) => r.petId === id && r.status !== 'closed');
   const clear = (k: keyof Errors) => setErrors((e) => ({ ...e, [k]: undefined }));
@@ -125,7 +134,7 @@ export default function InsuranceScreen() {
       </View>
 
       {pets === null ? (
-        <ActivityIndicator style={{ marginTop: spacing[10] }} color={colors.brandBrown} />
+        <ListState loading failed={failed} onRetry={load} what="your pets" />
       ) : pets.length === 0 ? (
         <View style={styles.doneWrap}>
           <Text style={styles.doneTitle}>Add a pet first</Text>

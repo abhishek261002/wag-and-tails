@@ -138,7 +138,7 @@ export default function WalkScheduleScreen() {
               <Icon name="spark" size={14} color={scheduleNow ? colors.white : colors.textPrimary} />
               <Text style={[styles.toggleText, scheduleNow && styles.toggleTextActive]}>Walk Now</Text>
             </View>
-            <Text style={[styles.toggleSub, scheduleNow && styles.toggleSubActive]}>Nearest partner in ~10 min</Text>
+            <Text style={[styles.toggleSub, scheduleNow && styles.toggleSubActive]}>As soon as a walker accepts</Text>
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.toggleBtn, !scheduleNow && styles.toggleBtnActive]}

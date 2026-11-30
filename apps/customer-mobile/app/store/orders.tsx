@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Card, Badge, Icon } from '@wag/ui-mobile';
+import { Card, Badge, Icon, ListState } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { format } from 'date-fns';
@@ -18,14 +18,15 @@ const STATUS_VARIANT: Record<string, 'success' | 'warning' | 'error' | 'info'> =
 };
 
 export default function OrdersScreen() {
-  const [orders, setOrders] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [orders, setOrders] = useState<any[] | null>(null);
+  const [failed, setFailed] = useState(false);
 
-  useEffect(() => {
-    wagApi.store.listOrders().then((data: any) => {
-      setOrders(data.data ?? data ?? []);
-    }).catch(() => {}).finally(() => setLoading(false));
+  const load = useCallback(() => {
+    setFailed(false);
+    wagApi.store.listOrders().then((data: any) => setOrders(data.data ?? data ?? [])).catch(() => setFailed(true));
   }, []);
+  // On every return: an order's status may have changed.
+  useFocusEffect(load);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -38,7 +39,7 @@ export default function OrdersScreen() {
       </View>
 
       <FlatList
-        data={orders}
+        data={orders ?? []}
         keyExtractor={(o) => o.id}
         contentContainerStyle={styles.list}
         renderItem={({ item: order }) => (
@@ -70,7 +71,7 @@ export default function OrdersScreen() {
           </TouchableOpacity>
         )}
         ListEmptyComponent={
-          !loading ? (
+          <ListState loading={!orders} failed={failed && !orders} onRetry={load} what="your orders">
             <View style={styles.empty}>
               <Icon name="bag" size={44} color={colors.textDisabled} />
               <Text style={styles.emptyText}>No orders yet</Text>
@@ -78,7 +79,7 @@ export default function OrdersScreen() {
                 <Text style={styles.shopLink}>Shop now</Text>
               </TouchableOpacity>
             </View>
-          ) : null
+          </ListState>
         }
       />
     </SafeAreaView>

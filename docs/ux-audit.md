@@ -1,6 +1,6 @@
 # Wag & Tails app audit (30 November 2026)
 
-Both apps, every screen. **Nothing in this list has been changed.** Pick the items you want by their number (for example "fix A1 to A9 and C3"). Anything marked **Design** gets PNG previews before it is built.
+Both apps, every screen. **Round 1 is built (30 November): A1, A2, A5, B1 to B9, C1, C2, C3, C5 and C7.** The tables below describe the app as it was audited; nothing else in this list has been changed. Pick the items you want by their number (for example "fix A1 to A9 and C3"). Anything marked **Design** gets PNG previews before it is built.
 
 **How it was checked:** I read the code of every screen in both apps. The store, cart, checkout, order page, add-address, sign-in and partner job screens were also used on the Android emulator against a copy of the system running on this PC. Findings elsewhere come from the code. **Not checked:** a real phone, iPhone, real payments, real SMS.
 

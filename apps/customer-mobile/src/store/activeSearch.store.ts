@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
-export type SearchPhase = 'searching' | 'found' | 'expired';
+/** 'slow' is still searching: it has just been long enough to say so and to point at the way out. */
+export type SearchPhase = 'searching' | 'slow' | 'found';
 
 interface ActiveSearchState {
   bookingId: string | null;
@@ -9,7 +10,7 @@ interface ActiveSearchState {
   partnerName: string | null;
   start: (args: { bookingId: string; petName: string }) => void;
   markFound: (partnerName: string) => void;
-  markExpired: () => void;
+  markSlow: () => void;
   dismiss: () => void;
 }
 
@@ -25,6 +26,6 @@ export const useActiveSearchStore = create<ActiveSearchState>((set) => ({
 
   start: ({ bookingId, petName }) => set({ bookingId, petName, phase: 'searching', partnerName: null }),
   markFound: (partnerName) => set({ phase: 'found', partnerName }),
-  markExpired: () => set({ phase: 'expired' }),
+  markSlow: () => set((s) => (s.phase === 'searching' ? { phase: 'slow' } : {})),
   dismiss: () => set({ bookingId: null, petName: null, phase: 'searching', partnerName: null }),
 }));

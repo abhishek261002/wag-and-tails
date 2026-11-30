@@ -13,7 +13,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { customerHistory } from './customer-history.js';
 import { DispatchService, dispatchState, directRequestTtlMinutes } from './dispatch.service.js';
 import { isLocationFilteringEnabled } from '../common/feature-flags.js';
-import { normalizeCity } from '../common/city.js';
+import { bookingCities, servesCity, websiteCityName } from '../common/city.js';
 import { isOverLimit, limitFor, loadActiveDiscounts, loadDues, loadSettings } from '../commission/queries.js';
 import { CouponsService } from '../coupons/coupons.service.js';
 import { assertGroomingTransition, assertWalkingTransition } from './booking-state-machine.js';
@@ -129,7 +129,7 @@ export class BookingsService {
   // actually take this booking. "Find anyone" is the default.
   private async resolveDispatch(
     input: { assignmentMode?: unknown; requestedPartnerId?: unknown },
-    ctx: { type: BookingType; species: string; city: string }
+    ctx: { type: BookingType; species: string; cities: string[] }
   ): Promise<{ assignmentMode: 'any' | 'specific'; requestedPartnerId: string | null }> {
     const mode = input.assignmentMode ?? 'any';
     if (mode !== 'any' && mode !== 'specific') throw new BadRequestException('assignmentMode must be "any" or "specific"');
@@ -141,7 +141,7 @@ export class BookingsService {
     return { assignmentMode: 'specific', requestedPartnerId: input.requestedPartnerId };
   }
 
-  private async assertSelectable(partnerId: string, ctx: { type: BookingType; species: string; city: string }) {
+  private async assertSelectable(partnerId: string, ctx: { type: BookingType; species: string; cities: string[] }) {
     const p = await this.prisma.partnerProfile.findUnique({ where: { userId: partnerId } });
     const bad = (m: string): never => {
       throw new UnprocessableEntityException({ code: 'PARTNER_NOT_AVAILABLE', message: m });
@@ -151,7 +151,7 @@ export class BookingsService {
     if (isOverLimit(dues.get(partnerId) ?? 0, limitFor(p.commissionLimitOverride, settings))) return bad('This partner is not taking new jobs right now');
     if (!p.modes.includes(ctx.type)) return bad(`This partner does not offer ${ctx.type}`);
     if (!(p.petSpecies as string[]).includes(ctx.species)) return bad(`This partner does not take ${ctx.species}s`);
-    if (isLocationFilteringEnabled() && normalizeCity(p.city ?? '') !== normalizeCity(ctx.city)) {
+    if (isLocationFilteringEnabled() && !servesCity(p.city, ctx.cities)) {
       return bad('This partner does not serve your area');
     }
   }
@@ -201,7 +201,7 @@ export class BookingsService {
   }
 
   // Partner cards for the checkout "choose a partner" and "past partners" lists.
-  async getPartnerOptions(customerId: string, q: { type?: string; petId?: string; addressId?: string }) {
+  async getPartnerOptions(customerId: string, q: { type?: string; petId?: string; addressId?: string; cityId?: string }) {
     if (q.type !== 'grooming' && q.type !== 'walking') throw new BadRequestException('type must be grooming or walking');
     const [pet, address] = await Promise.all([
       this.prisma.pet.findFirst({ where: { id: String(q.petId ?? ''), customerId } }),
@@ -213,12 +213,14 @@ export class BookingsService {
       throw new UnprocessableEntityException({ code: 'SPECIES_NOT_SUPPORTED', message: 'Walks are only available for dogs' });
     }
 
+    // cityId is the website city picked for this booking, where it can differ from the address's own city.
+    const cities = bookingCities(address.city, await websiteCityName(this.prisma, typeof q.cityId === 'string' ? q.cityId.slice(0, 80) : null));
     const partners = await this.prisma.partnerProfile.findMany({
       where: {
         status: 'approved',
         modes: { has: q.type },
         petSpecies: { has: pet.species },
-        ...(isLocationFilteringEnabled() ? { city: { equals: address.city, mode: 'insensitive' as const } } : {}),
+        ...(isLocationFilteringEnabled() ? { OR: cities.map((c) => ({ city: { equals: c, mode: 'insensitive' as const } })) } : {}),
       },
       include: { user: { include: { profile: true } } },
       take: 100,
@@ -272,7 +274,7 @@ export class BookingsService {
     const next = await this.resolveDispatch(input, {
       type: booking.type,
       species: booking.petSpecies,
-      city: booking.address?.city ?? '',
+      cities: bookingCities(booking.address?.city, await websiteCityName(this.prisma, booking.wpCityId)),
     });
 
     // Conditional on the state we read, so a partner accepting at this exact moment wins cleanly.
@@ -485,7 +487,7 @@ export class BookingsService {
     }
 
     const total = subtotal - discount;
-    const route = await this.resolveDispatch(data, { type: 'grooming', species: pet.species, city: address.city });
+    const route = await this.resolveDispatch(data, { type: 'grooming', species: pet.species, cities: bookingCities(address.city) });
 
     // Get care notes for this pet (latest)
     const careNote = await this.prisma.petCareNote.findFirst({
@@ -570,7 +572,7 @@ export class BookingsService {
       discount = couponResult.discount;
     }
 
-    const route = await this.resolveDispatch(data, { type: 'walking', species: pet.species, city: address.city });
+    const route = await this.resolveDispatch(data, { type: 'walking', species: pet.species, cities: bookingCities(address.city) });
     const careNote = await this.prisma.petCareNote.findFirst({
       where: { petId: data.petId },
       orderBy: { createdAt: 'desc' },
@@ -792,7 +794,7 @@ export class BookingsService {
       throw new UnprocessableEntityException({ code: 'ADDRESS_INCOMPLETE', message: 'Add the 6-digit pincode to this address first.' });
     }
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: customerId }, include: { profile: true } });
-    const route = await this.resolveDispatch(data, { type: 'grooming', species: pet.species, city: address.city });
+    const route = await this.resolveDispatch(data, { type: 'grooming', species: pet.species, cities: bookingCities(address.city, city.name) });
     const careNote = await this.prisma.petCareNote.findFirst({ where: { petId: pet.id }, orderBy: { createdAt: 'desc' } });
     const id = randomUUID();
     const payOnline = data.paymentMethod !== 'cash_after_service';

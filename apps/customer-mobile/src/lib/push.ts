@@ -70,6 +70,8 @@ export function openNotification(data: Record<string, any> | undefined) {
     if (data?.bookingId) {
       // navigate, not push: if this booking is already open it is not stacked a second time.
       router.navigate({ pathname: '/booking/[id]', params: { id: String(data.bookingId) } } as any);
+    } else if (data?.orderId) {
+      router.navigate({ pathname: '/store/order/[id]', params: { id: String(data.orderId) } } as any);
     } else if (data?.petId) {
       router.push({ pathname: '/pet/[id]', params: { id: String(data.petId) } } as any);
     } else {

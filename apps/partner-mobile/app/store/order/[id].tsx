@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Badge, Icon } from '@wag/ui-mobile';
+import { Badge, Icon, PageState } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { format } from 'date-fns';
@@ -13,8 +13,13 @@ export default function PartnerOrderDetailScreen() {
   const { id: orderId } = useLocalSearchParams<{ id: string }>();
   const [order, setOrder] = useState<any>(null);
   const [paying, setPaying] = useState(false);
+  const [failed, setFailed] = useState(false);
 
-  const load = () => { if (orderId) wagApi.store.getOrder(orderId).then(setOrder).catch(() => {}); };
+  const load = () => {
+    if (!orderId) return;
+    setFailed(false);
+    wagApi.store.getOrder(orderId).then(setOrder).catch(() => setFailed(true));
+  };
   useEffect(load, [orderId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -45,13 +50,7 @@ export default function PartnerOrderDetailScreen() {
   const STATUS_STEPS = ['placed', 'packed', 'out_for_delivery', 'delivered'];
 
   if (!order) {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <Text style={{ color: colors.textMuted, fontFamily: 'Inter' }}>Loading…</Text>
-        </View>
-      </SafeAreaView>
-    );
+    return <PageState failed={failed} onRetry={load} onBack={() => goBack()} what="this order" />;
   }
 
   const stepIndex = STATUS_STEPS.indexOf(order.status);

@@ -13,6 +13,7 @@ import {
 import { wagApi } from '../../src/lib/api';
 import { useAuthStore } from '../../src/store/auth.store';
 import { goBack } from '../../src/lib/nav';
+import { useServiceCities } from '../../src/lib/cities';
 
 type PetDraft = {
   key: string;
@@ -62,6 +63,7 @@ export default function RegisterScreen() {
   const [cityChoice, setCityChoice] = useState<string>('');
   const [otherCity, setOtherCity] = useState('');
   const [cityOpen, setCityOpen] = useState(false);
+  const { cities } = useServiceCities();
   const [errors, setErrors] = useState<{ name?: string; email?: string; city?: string }>({});
 
   const [pets, setPets] = useState<PetDraft[]>([newPet()]);
@@ -291,7 +293,8 @@ export default function RegisterScreen() {
       <OptionPicker
         visible={cityOpen}
         title="Choose your city"
-        options={[...OPERATING_CITIES, OTHER_CITY]}
+        options={[...(cities ?? OPERATING_CITIES), OTHER_CITY]}
+        pinned={[OTHER_CITY]}
         value={cityChoice}
         onSelect={(c) => { setCityChoice(c); setErrors((e) => ({ ...e, city: undefined })); }}
         onDismiss={() => setCityOpen(false)}

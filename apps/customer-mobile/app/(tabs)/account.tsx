@@ -14,12 +14,18 @@ export default function AccountScreen() {
   const { clearTokens } = useAuthStore();
   const cfg = useBookingConfig();
   const [points, setPoints] = useState<number | null>(null);
+  // null (shown as a dash) until the server answers, so a number on a tile is never a guess.
+  const [offers, setOffers] = useState<number | null>(null);
+  const [unread, setUnread] = useState<number | null>(null);
 
   // Reload whenever the tab is shown, so a name or photo changed on the profile screen appears straight away.
   useFocusEffect(useCallback(() => {
     wagApi.client.get('/users/me').then((d) => setProfile(d)).catch(() => {});
     wagApi.pets.list().then((p) => setPetCount(p.length)).catch(() => {});
     wagApi.website.rewards().then((r) => setPoints(r.connected ? r.points : null)).catch(() => {});
+    // The same list the Offers screen shows.
+    wagApi.client.get<any[]>('/coupons/active').then((c) => setOffers(c.length)).catch(() => {});
+    wagApi.client.get<{ count: number }>('/notifications/unread-count').then((r) => setUnread(r.count)).catch(() => {});
   }, []));
 
   const handleLogout = () => {
@@ -66,11 +72,12 @@ export default function AccountScreen() {
         {/* Stat tiles */}
         <View style={styles.statsRow}>
           <StatTile icon="paw" tone="ok" value={String(petCount)} label="Pets" onPress={() => router.push('/(tabs)/pets' as any)} />
-          <StatTile icon="gift" tone="accent" value="0" label="Offers" onPress={() => router.push('/account/offers')} />
-          <StatTile icon="bell" tone="brand" value="" label="Alerts" onPress={() => router.push('/account/notifications')} />
+          <StatTile icon="gift" tone="accent" value={offers == null ? '–' : String(offers)} label="Offers" onPress={() => router.push('/account/offers')} />
+          <StatTile icon="bell" tone="brand" value={unread == null ? '–' : String(unread)} label="New alerts" onPress={() => router.push('/account/notifications')} />
         </View>
 
         <Section title="Your details">
+          <RowItem icon="bag" title="My orders" sub="Store orders and where they are" onPress={() => router.push('/store/orders' as any)} />
           <RowItem icon="user" title="Personal information" sub="Photo, name, email, date of birth" onPress={() => router.push('/account/profile' as any)} />
           <RowItem icon="pin" title="Saved addresses" value={String(addressCount)} onPress={() => router.push('/account/addresses' as any)} />
           <RowItem icon="paw" title="My pets" value={String(petCount)} onPress={() => router.push('/(tabs)/pets' as any)} />

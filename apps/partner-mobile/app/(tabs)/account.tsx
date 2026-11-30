@@ -48,6 +48,10 @@ export default function PartnerAccountScreen() {
           </View>
         </View>
 
+        <MenuSection title="Store">
+          <RowItem icon="bag" title="My orders" sub="Store orders and where they are" onPress={() => router.push('/store/orders' as any)} />
+        </MenuSection>
+
         <MenuSection title="Service Settings">
           <RowItem icon="pin" title="Service City" onPress={() => router.push('/account/service-city' as any)} />
           <RowItem icon="cal" title="Working Hours" onPress={() => router.push('/account/working-hours' as any)} />

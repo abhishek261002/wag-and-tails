@@ -1,8 +1,8 @@
-import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Share, Animated, ScrollView } from 'react-native';
+import React, { useCallback, useEffect, useState, useRef } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, Share, Animated, ScrollView, Alert } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, LiveMapView, Icon } from '@wag/ui-mobile';
+import { Button, LiveMapView, Icon, PageState } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { useLiveRoute } from '../../src/hooks/useLiveRoute';
 import { wagApi } from '../../src/lib/api';
@@ -12,26 +12,62 @@ import { CodeTile } from '../../src/components/CodeTile';
 
 const WAITING_STATUSES = new Set(['pending_payment', 'confirmed', 'needs_partner', 'searching_partner']);
 const TRACKING_STATUSES = new Set(['assigned', 'accepted', 'partner_on_the_way', 'arrived', 'in_progress']);
+/** Over without the service happening. */
+const ENDED_STATUSES = new Set(['cancelled', 'refunded', 'expired']);
+
+/** The heading and line under it, from what has actually happened to the booking. */
+function headlineFor(booking: any): { title: string; line: string } {
+  const walk = booking.type === 'walking';
+  const who = walk ? 'walker' : 'groomer';
+  const pet = booking.petName ?? 'your pet';
+  switch (booking.status) {
+    case 'assigned':
+    case 'accepted':
+      return { title: 'Partner Assigned!', line: `Your ${who} is getting ready for ${pet}.` };
+    case 'partner_on_the_way':
+      return { title: `Your ${who} is on the way`, line: `They are heading to you for ${pet}.` };
+    case 'arrived':
+      return { title: `Your ${who} has arrived`, line: `Share the start code so they can begin with ${pet}.` };
+    case 'in_progress':
+      return { title: walk ? 'Walk in progress' : 'Grooming in progress', line: `Your ${who} is with ${pet} now.` };
+    case 'completed':
+      return { title: walk ? 'Walk finished' : 'Grooming finished', line: `${pet}'s ${walk ? 'walk' : 'grooming'} is complete.` };
+    case 'cancelled':
+      return { title: 'Booking cancelled', line: `The booking for ${pet} was cancelled.` };
+    case 'refunded':
+      return { title: 'Booking refunded', line: `The booking for ${pet} was cancelled and refunded.` };
+    case 'expired':
+      return { title: 'Booking expired', line: `No ${who} took this booking for ${pet} in time.` };
+    default:
+      return { title: 'Your booking', line: `Open the booking details to see where ${pet}'s booking is.` };
+  }
+}
 
 export default function BookingConfirmedScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [booking, setBooking] = useState<any>(null);
+  const [failed, setFailed] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [partnerLoc, setPartnerLoc] = useState<{ lat: number; lng: number; heading?: number; timestamp: string } | null>(null);
   const [socketEta, setSocketEta] = useState<number | null>(null);
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
-  useEffect(() => {
-    if (id) wagApi.bookings.get(id).then(setBooking).catch(() => {});
+  const load = useCallback(() => {
+    if (!id) return Promise.resolve();
+    setFailed(false);
+    return wagApi.bookings.get(id).then(setBooking).catch(() => setFailed(true));
   }, [id]);
+  useEffect(() => { load(); }, [load]);
 
-  // Poll as a fallback while waiting for assignment, in case the realtime
-  // connection drops — this is what actually surfaces "partner found"
-  // without the customer needing to manually refresh.
+  // Poll as a fallback while waiting for assignment or while the partner is on the job, in case the realtime
+  // connection drops — this is what actually surfaces "partner found" without the customer needing to manually refresh.
   useEffect(() => {
-    if (!id || !booking || !WAITING_STATUSES.has(booking.status)) return;
+    if (!id || !booking) return;
+    const every = WAITING_STATUSES.has(booking.status) ? 4000 : TRACKING_STATUSES.has(booking.status) ? 15000 : 0;
+    if (!every) return;
     const poll = setInterval(() => {
       wagApi.bookings.get(id).then(setBooking).catch(() => {});
-    }, 4000);
+    }, every);
     return () => clearInterval(poll);
   }, [id, booking?.status]);
 
@@ -78,11 +114,42 @@ export default function BookingConfirmedScreen() {
   // Opens Support with a new ticket already started for this booking (its short id is in the subject).
   const contactSupport = () => router.push({ pathname: '/support', params: { bookingId: id! } } as any);
 
+  // A walk nobody has accepted yet is still only a request.
+  const isRequest = booking?.type === 'walking' && booking?.status === 'searching_partner';
+  const cancelLabel = isRequest ? 'Cancel request' : 'Cancel booking';
+  const handleCancel = () => {
+    Alert.alert(cancelLabel, isRequest ? 'We will stop looking for a walker.' : 'Are you sure you want to cancel this booking?', [
+      { text: isRequest ? 'Keep looking' : 'No', style: 'cancel' },
+      {
+        text: 'Yes, cancel', style: 'destructive',
+        onPress: async () => {
+          setCancelling(true);
+          try {
+            await wagApi.bookings.cancel(id!);
+          } catch (err: any) {
+            Alert.alert('Could not cancel', err?.response?.data?.message ?? err?.message ?? 'Please try again.');
+          }
+          await load();
+          setCancelling(false);
+        },
+      },
+    ]);
+  };
+
   const isWaiting = booking && WAITING_STATUSES.has(booking.status);
   const isTracking = booking && TRACKING_STATUSES.has(booking.status);
   // The partner is still driving to the door: draw the road and show the ETA. After arrival neither applies.
   const heading = !!booking && ['assigned', 'accepted', 'partner_on_the_way'].includes(booking.status);
   const liveRoute = useLiveRoute(id, heading, partnerLoc ? { lat: partnerLoc.lat, lng: partnerLoc.lng } : null, heading ? socketEta : null);
+
+  // Nothing is claimed about the booking until the server has answered.
+  if (!booking) {
+    return <PageState failed={failed} onRetry={load} onBack={goHome} what="your booking" />;
+  }
+
+  const ended = ENDED_STATUSES.has(booking.status);
+  const who = booking.type === 'walking' ? 'walker' : 'groomer';
+  const headline = headlineFor(booking);
 
   if (isWaiting) {
     return (
@@ -106,6 +173,9 @@ export default function BookingConfirmedScreen() {
           <TouchableOpacity onPress={() => goHome()} accessibilityRole="button" style={{ marginTop: spacing[3] }}>
             <Text style={styles.homeLink}>Back to Home</Text>
           </TouchableOpacity>
+          <TouchableOpacity onPress={handleCancel} disabled={cancelling} accessibilityRole="button" style={{ marginTop: spacing[3] }}>
+            <Text style={styles.cancelLink}>{cancelling ? 'Cancelling…' : cancelLabel}</Text>
+          </TouchableOpacity>
         </View>
       </SafeAreaView>
     );
@@ -115,25 +185,15 @@ export default function BookingConfirmedScreen() {
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         {/* Success animation */}
-        <View style={styles.successCircle}>
-          <Icon name="check" size={40} color={colors.success} />
+        <View style={[styles.successCircle, ended && styles.endedCircle]}>
+          <Icon name={ended ? 'close' : 'check'} size={40} color={ended ? colors.error : colors.success} />
         </View>
 
-        <Text style={styles.headline}>
-          {booking?.status === 'in_progress'
-            ? (booking.type === 'walking' ? 'Walk in progress' : 'Grooming in progress')
-            : isTracking ? 'Partner Assigned!' : 'Booking Confirmed!'}
-        </Text>
-        <Text style={styles.sub}>
-          {booking?.status === 'in_progress'
-            ? `Your ${booking.type === 'walking' ? 'walker' : 'groomer'} is with ${booking.petName ?? 'your pet'} now.`
-            : isTracking
-              ? `Your ${booking?.type === 'walking' ? 'walker' : 'groomer'} is getting ready for ${booking?.petName ?? 'your pet'}.`
-              : `Your booking for ${booking?.petName ?? 'your pet'} has been confirmed.`}
-        </Text>
+        <Text style={styles.headline}>{headline.title}</Text>
+        <Text style={styles.sub}>{headline.line}</Text>
 
         {isTracking && booking?.startOtp && (
-          <CodeTile kind="start" code={booking.startOtp} hint={`Share this with your ${booking?.type === 'walking' ? 'walker' : 'groomer'} when they arrive`} />
+          <CodeTile kind="start" code={booking.startOtp} hint={booking.status === 'arrived' ? `Your ${who} needs this to start` : `Share this with your ${who} when they arrive`} />
         )}
 
         {/* End code — appears the moment the groomer verifies the start
@@ -148,7 +208,7 @@ export default function BookingConfirmedScreen() {
           partnerLoc || booking?.address ? (
             <View style={{ width: '100%', marginBottom: spacing[4] }}>
               <LiveMapView
-                partner={partnerLoc ? { lat: partnerLoc.lat, lng: partnerLoc.lng, heading: partnerLoc.heading, label: 'Groomer' } : null}
+                partner={partnerLoc ? { lat: partnerLoc.lat, lng: partnerLoc.lng, heading: partnerLoc.heading, label: who === 'walker' ? 'Walker' : 'Groomer' } : null}
                 route={liveRoute.route}
                 etaSeconds={heading ? liveRoute.etaSeconds : null}
                 destination={booking?.address ? { lat: booking.address.lat, lng: booking.address.lng, label: 'You' } : null}
@@ -157,7 +217,7 @@ export default function BookingConfirmedScreen() {
           ) : (
             <View style={styles.trackingCard}>
               <Icon name="pin" size={32} color={colors.textDisabled} />
-              <Text style={styles.trackingText}>Live location will appear here once your groomer heads out</Text>
+              <Text style={styles.trackingText}>Live location will appear here once your {who} heads out</Text>
             </View>
           )
         )}
@@ -193,14 +253,16 @@ export default function BookingConfirmedScreen() {
           >
             View Booking Details
           </Button>
-          <Button
-            variant="outline"
-            onPress={handleShare}
-            fullWidth
-            style={{ marginBottom: spacing[3] }}
-          >
-            Share Booking
-          </Button>
+          {!ended && (
+            <Button
+              variant="outline"
+              onPress={handleShare}
+              fullWidth
+              style={{ marginBottom: spacing[3] }}
+            >
+              Share Booking
+            </Button>
+          )}
           <Button
             variant="outline"
             onPress={contactSupport}
@@ -238,6 +300,8 @@ const styles = StyleSheet.create({
   innerCircle: { width: 116, height: 116, borderRadius: 58, backgroundColor: colors.marigold, alignItems: 'center', justifyContent: 'center' },
   successCircle: { width: 100, height: 100, borderRadius: 50, backgroundColor: colors.successLight, alignItems: 'center', justifyContent: 'center', marginBottom: spacing[5] },
   successEmoji: { fontSize: 48 },
+  endedCircle: { backgroundColor: colors.errorLight },
+  cancelLink: { fontFamily: 'Inter', fontSize: typography.fontSize.base, fontWeight: '700', color: colors.error, textAlign: 'center', paddingVertical: spacing[2] },
   headline: { fontFamily: 'Inter', fontSize: typography.fontSize['3xl'], fontWeight: '800', color: colors.textPrimary, textAlign: 'center', marginBottom: spacing[2] },
   sub: { fontFamily: 'Inter', fontSize: typography.fontSize.base, color: colors.textMuted, textAlign: 'center', lineHeight: 22, marginBottom: spacing[6] },
   trackingCard: { width: '100%', backgroundColor: colors.white, borderRadius: radii.xl, padding: spacing[5], alignItems: 'center', borderWidth: 1, borderColor: colors.borderLight, marginBottom: spacing[4] },

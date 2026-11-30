@@ -12,6 +12,7 @@ import { WpStoreService } from '../wp/wp-store.service.js';
 import { escalationDeadline } from '../wp/wp-link.js';
 import { expectedPayout } from '../commission/money.js';
 import { BUSINESS_CONFIG } from '../common/config.js';
+import { bookingCities, websiteCityName } from '../common/city.js';
 
 export type { PaymentProvider };
 
@@ -195,6 +196,7 @@ export class PaymentsService {
       return;
     }
     if (!booking.address) return;
+    const cities = bookingCities(booking.address.city, await websiteCityName(this.prisma, booking.wpCityId));
 
     const payload = {
       bookingId: booking.id,
@@ -221,7 +223,7 @@ export class PaymentsService {
           status: 'approved',
           isOnline: true,
           modes: { has: 'grooming' },
-          ...(booking.address.city ? { OR: [{ city: { equals: booking.address.city, mode: 'insensitive' } }, { city: null }] } : {}),
+          ...(cities.length ? { OR: [...cities.map((c) => ({ city: { equals: c, mode: 'insensitive' as const } })), { city: null }] } : {}),
         },
         select: { userId: true },
       });
@@ -232,7 +234,7 @@ export class PaymentsService {
     // City-based dispatch: every partner assigned to the booking's city
     // gets the job, not just the nearest few by distance — see
     // WalkingService.searchNearbyPartners for the walking equivalent.
-    const cityPartners = await this.mapsService.findPartnersInCity(booking.address.city);
+    const cityPartners = await this.mapsService.findPartnersInCity(cities);
     const eligible = cityPartners.filter((p) => p.modes.includes('grooming'));
 
     for (const partner of eligible) {

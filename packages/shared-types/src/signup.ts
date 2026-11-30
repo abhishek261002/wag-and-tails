@@ -1,7 +1,7 @@
 // Customer sign-up: the shape the app sends and the rules both sides share.
 import type { PetSpecies } from './species.js';
 
-/** Cities we operate in; the sign-up form offers these first (any other city can be typed). */
+/** Shown by the sign-up form only while the server's city list cannot be loaded (any other city can be typed). */
 export const OPERATING_CITIES = ['Kanpur', 'Lucknow', 'Delhi'] as const;
 
 /** At least one pet is required at sign-up; more can be added later from the Pets tab. */

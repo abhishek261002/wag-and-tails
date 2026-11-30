@@ -27,7 +27,7 @@ export class BookingsController {
 
   @Get('partner-options')
   @Roles('customer')
-  partnerOptions(@CurrentUser() user: { sub: string }, @Query() query: { type?: string; petId?: string; addressId?: string }) {
+  partnerOptions(@CurrentUser() user: { sub: string }, @Query() query: { type?: string; petId?: string; addressId?: string; cityId?: string }) {
     return this.bookingsService.getPartnerOptions(user.sub, query);
   }
 

@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, Linking, KeyboardAvoidingView } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon, Badge, SUPPORT_CONTACT } from '@wag/ui-mobile';
+import { Button, Icon, Badge, SUPPORT_CONTACT, ListState } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import type { SupportTicket } from '@wag/api-client';
@@ -12,14 +12,16 @@ import { goBack } from '../../../src/lib/nav';
 const STATUS_VARIANT: Record<string, any> = { open: 'warning', in_progress: 'marigold', resolved: 'success' };
 
 export default function PartnerSupportScreen() {
-  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [tickets, setTickets] = useState<SupportTicket[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [showNewTicket, setShowNewTicket] = useState(false);
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const loadTickets = useCallback(() => {
-    wagApi.support.listTickets().then(setTickets).catch(() => {});
+    setFailed(false);
+    wagApi.support.listTickets().then(setTickets).catch(() => setFailed(true));
   }, []);
 
   useEffect(() => { loadTickets(); }, [loadTickets]);
@@ -81,7 +83,9 @@ export default function PartnerSupportScreen() {
           </View>
         )}
 
-        {tickets.length === 0 && !showNewTicket ? (
+        {!tickets ? (
+          <ListState loading={!failed} failed={failed} onRetry={loadTickets} what="your tickets" />
+        ) : tickets.length === 0 && !showNewTicket ? (
           <View style={styles.emptyTickets}>
             <Icon name="help" size={32} color={colors.textDisabled} />
             <Text style={styles.emptyTicketsText}>No support tickets yet</Text>

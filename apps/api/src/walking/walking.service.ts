@@ -9,6 +9,7 @@ import { BUSINESS_CONFIG } from '../common/config.js';
 import { DispatchService, claimableBy } from '../bookings/dispatch.service.js';
 import { CommissionService } from '../commission/commission.service.js';
 import { addSeconds } from 'date-fns';
+import { bookingCities, websiteCityName } from '../common/city.js';
 
 function generateOtp(): string {
   return String(Math.floor(1000 + Math.random() * 9000));
@@ -53,7 +54,7 @@ export class WalkingService {
     // ignores distance when the flag is off) purely so local test accounts
     // don't need matching city AND lat/lng data.
     const nearbyPartners = locationFilteringEnabled
-      ? await this.mapsService.findPartnersInCity(booking.address.city)
+      ? await this.mapsService.findPartnersInCity(bookingCities(booking.address.city, await websiteCityName(this.prisma, booking.wpCityId)))
       : await this.mapsService.findNearbyPartners(booking.address.lat, booking.address.lng, 15);
 
     const eligiblePartners = nearbyPartners.filter((p) =>

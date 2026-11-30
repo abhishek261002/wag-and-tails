@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { PetAvatar, Icon } from '@wag/ui-mobile';
+import { PetAvatar, Icon, ListState } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
@@ -12,11 +12,15 @@ import { goBack } from '../../../src/lib/nav';
 export default function WalkSelectDogScreen() {
   const [allPets, setAllPets] = useState<Pet[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
   const { updateWalkDraft } = useBookingStore();
 
-  useEffect(() => {
-    wagApi.pets.list().then(setAllPets).catch(() => {}).finally(() => setLoaded(true));
+  const load = useCallback(() => {
+    setFailed(false);
+    wagApi.pets.list().then((list) => { setAllPets(list); setLoaded(true); }).catch(() => setFailed(true));
   }, []);
+  // On every return, so a dog added from here shows up straight away.
+  useFocusEffect(load);
 
   // Walks are for dogs only; cats can still be booked for grooming.
   const pets = allPets.filter((p) => !p.species || speciesSupportsService(p.species, 'walking'));
@@ -61,6 +65,7 @@ export default function WalkSelectDogScreen() {
           </TouchableOpacity>
         )}
         ListEmptyComponent={
+          <ListState loading={!loaded} failed={failed && !loaded} onRetry={load} what="your pets">
           <View style={styles.empty}>
             <Icon name="paw" size={40} color={colors.textDisabled} />
             <Text style={styles.emptyText}>
@@ -73,6 +78,7 @@ export default function WalkSelectDogScreen() {
               <Text style={styles.addPet}>{onlyCats ? 'Add a dog' : 'Add a dog first'}</Text>
             </TouchableOpacity>
           </View>
+          </ListState>
         }
       />
     </SafeAreaView>

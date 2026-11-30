@@ -13,11 +13,13 @@ export default function WebsiteBookingsScreen() {
   const [list, setList] = useState<WebsiteBooking[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useFocusEffect(useCallback(() => {
+  const load = useCallback(() => {
+    setError(null);
     wagApi.website.websiteBookings()
-      .then((r) => { setList(r.bookings ?? []); setError(null); })
-      .catch((e) => { setError(errorMessage(e, 'Could not load your bookings')); setList((l) => l ?? []); });
-  }, []));
+      .then((r) => setList(r.bookings ?? []))
+      .catch((e) => setError(errorMessage(e, 'Could not load your bookings')));
+  }, []);
+  useFocusEffect(load);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -27,7 +29,9 @@ export default function WebsiteBookingsScreen() {
         <View style={{ width: 50 }} />
       </View>
       {!list ? (
-        <ActivityIndicator color={colors.brandBrown} style={{ marginTop: spacing[8] }} />
+        error ? (
+          <TouchableOpacity onPress={load} accessibilityRole="button" style={{ padding: spacing[5] }}><Text style={styles.error}>{error}. Tap to try again.</Text></TouchableOpacity>
+        ) : <ActivityIndicator color={colors.brandBrown} style={{ marginTop: spacing[8] }} />
       ) : (
         <FlatList
           data={list}
