@@ -9,6 +9,25 @@ export interface ProductFilters {
   pageSize?: number;
 }
 
+/** A coupon listed at checkout: website coupons ticked "Show in app". */
+export interface StoreCouponOffer {
+  code: string;
+  /** 'percent' of the order, 'flat' amount off the order, or an amount off each eligible 'item'. */
+  discountType: 'percent' | 'flat' | 'item';
+  discountValue: number;
+  maxDiscount: number | null;
+  minOrderValue: number | null;
+  freeShipping: boolean;
+  description: string;
+  eligible: boolean;
+  /** Why it cannot be used yet; empty when it can. */
+  reason: string;
+  /** How much more must be added to reach the minimum order. */
+  shortBy: number;
+  /** What it saves on this cart now. */
+  discount: number;
+}
+
 /** What the cart costs now, as the website's shop works it out. */
 export interface StoreQuote {
   subtotal: number;
@@ -23,6 +42,8 @@ export interface StoreQuote {
   cod: boolean;
   /** The prices come from the website's shop (the app's own coupon list does not apply). */
   woo: boolean;
+  /** Always empty for partners; missing from servers that do not list coupons yet. */
+  offers?: StoreCouponOffer[];
 }
 
 export class StoreApi {

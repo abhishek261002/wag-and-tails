@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Image } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Image, Animated } from 'react-native';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon } from '@wag/ui-mobile';
+import { Button, Icon, QuantityStepper, useCart, useFlyToCart, cartErrorMessage, MAX_PER_LINE } from '@wag/ui-mobile';
+import { cart } from '../../src/store/cart';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
@@ -11,30 +12,32 @@ export default function PartnerProductDetailScreen() {
   const { id: productId } = useLocalSearchParams<{ id: string }>();
   const [product, setProduct] = useState<any>(null);
   const [selectedVariant, setSelectedVariant] = useState<any>(null);
-  const [adding, setAdding] = useState(false);
+  const { count: cartCount, lines } = useCart(cart);
+  const flyer = useFlyToCart();
+  const imageRef = useRef<View>(null);
+  useFocusEffect(useCallback(() => { cart.refresh().catch(() => {}); }, []));
 
   useEffect(() => {
     if (!productId) return;
     wagApi.store.getProduct(productId).then((p) => {
       setProduct(p);
-      if (p.variants?.length > 0) setSelectedVariant(p.variants[0]);
+      if (p.variants?.length > 0) setSelectedVariant(p.variants.find((v) => v.stockQty > 0) ?? p.variants[0]);
     }).catch(() => {});
   }, [productId]);
 
-  const addToCart = async () => {
+  // This size's quantity in the cart.
+  const inCart = lines.find((l) => l.productId === product?.id && (l.variantId ?? null) === (selectedVariant?.id ?? null))?.quantity ?? 0;
+  const stock: number = selectedVariant?.stockQty ?? MAX_PER_LINE;
+  const changeQuantity = (next: number) => {
     if (!product) return;
-    setAdding(true);
-    try {
-      await wagApi.store.addToCart(product.id, 1, selectedVariant?.id);
-      Alert.alert('Added to cart!', product.name, [
-        { text: 'Continue Shopping', style: 'cancel' },
-        { text: 'View Cart', onPress: () => router.push('/store/cart' as any) },
-      ]);
-    } catch (err: any) {
-      Alert.alert('Error', err?.message ?? 'Could not add to cart');
-    } finally {
-      setAdding(false);
-    }
+    if (next > inCart) flyer.fly(imageRef.current, selectedVariant?.imageUrl ?? product.imageUrls?.[0]);
+    cart.setQuantity(product.id, selectedVariant?.id, next, {
+      productName: product.name,
+      variantName: selectedVariant?.name ?? null,
+      imageUrl: selectedVariant?.imageUrl ?? product.imageUrls?.[0] ?? null,
+      unitPrice: Number(selectedVariant?.tradePrice ?? product.tradePrice),
+      mrp: Number(selectedVariant?.mrp ?? product.mrp),
+    }).catch((err) => Alert.alert('Cart not updated', cartErrorMessage(err)));
   };
 
   if (!product) {
@@ -62,13 +65,18 @@ export default function PartnerProductDetailScreen() {
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
           <Text style={styles.back}>← Back</Text>
         </TouchableOpacity>
-        <TouchableOpacity onPress={() => router.push('/store/cart' as any)} accessibilityLabel="View cart">
-          <Icon name="bag" size={22} color={colors.textPrimary} />
-        </TouchableOpacity>
+        <View ref={flyer.targetRef} collapsable={false}>
+          <Animated.View style={{ transform: [{ scale: flyer.bounce }] }}>
+            <TouchableOpacity style={styles.cartBtn} onPress={() => router.push('/store/cart' as any)} accessibilityLabel={`View cart, ${cartCount} items`}>
+              <Icon name="bag" size={22} color={colors.textPrimary} />
+              {cartCount > 0 && <View style={styles.cartBadge}><Text style={styles.cartBadgeText}>{cartCount > 99 ? '99+' : cartCount}</Text></View>}
+            </TouchableOpacity>
+          </Animated.View>
+        </View>
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.imageContainer}>
+        <View ref={imageRef} collapsable={false} style={styles.imageContainer}>
           {image
             ? <Image source={{ uri: image }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
             : <Icon name="bag" size={64} color={colors.textDisabled} />}
@@ -125,16 +133,23 @@ export default function PartnerProductDetailScreen() {
           <Text style={styles.footerPriceLabel}>{isPartnerPrice ? 'Partner price' : 'Price'}</Text>
           <Text style={styles.footerPriceValue}>₹{tradePrice}</Text>
         </View>
-        <Button
-          onPress={addToCart}
-          loading={adding}
-          style={{ flex: 1 }}
-          disabled={selectedVariant?.stockQty === 0}
-          leftIcon={selectedVariant?.stockQty === 0 ? undefined : <Icon name="bag" size={16} color={colors.white} />}
-        >
-          {selectedVariant?.stockQty === 0 ? 'Out of Stock' : 'Add to Cart'}
-        </Button>
+        {inCart > 0 ? (
+          <>
+            <QuantityStepper quantity={inCart} onChange={changeQuantity} label={product.name} max={Math.min(MAX_PER_LINE, stock)} trashAtOne style={styles.footerStepper} />
+            <Button onPress={() => router.push('/store/cart' as any)} style={{ flex: 1 }}>View cart</Button>
+          </>
+        ) : (
+          <Button
+            onPress={() => changeQuantity(1)}
+            style={{ flex: 1 }}
+            disabled={selectedVariant?.stockQty === 0}
+            leftIcon={selectedVariant?.stockQty === 0 ? undefined : <Icon name="bag" size={16} color={colors.white} />}
+          >
+            {selectedVariant?.stockQty === 0 ? 'Out of Stock' : 'Add to Cart'}
+          </Button>
+        )}
       </View>
+      {flyer.overlay}
     </SafeAreaView>
   );
 }
@@ -164,6 +179,10 @@ const styles = StyleSheet.create({
   variantTextActive: { color: colors.brandBrown },
   outOfStock: { fontFamily: 'Inter', fontSize: 10, color: colors.error },
   description: { fontFamily: 'Inter', fontSize: 14, color: colors.textSecondary, lineHeight: 22 },
+  cartBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  cartBadge: { position: 'absolute', top: 0, right: 0, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 3, backgroundColor: colors.marigold, alignItems: 'center', justifyContent: 'center' },
+  cartBadgeText: { fontFamily: 'Inter', fontSize: 10, fontWeight: '800', color: colors.white },
+  footerStepper: { height: 48, minWidth: 120 },
   footer: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], paddingHorizontal: spacing[5], paddingBottom: spacing[8], paddingTop: spacing[3], borderTopWidth: 1, borderTopColor: colors.borderLight, backgroundColor: colors.canvas },
   footerPrice: { alignItems: 'flex-start' },
   footerPriceLabel: { fontFamily: 'Inter', fontSize: 11, color: colors.textMuted },

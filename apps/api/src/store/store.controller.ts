@@ -54,6 +54,13 @@ export class StoreController {
     return this.storeService.updateCartItem(user.sub, itemId, body.quantity);
   }
 
+  // App versions already installed remove a product with DELETE.
+  @Delete('cart/items/:itemId')
+  @Roles('customer', 'partner')
+  removeCartItem(@CurrentUser() user: { sub: string }, @Param('itemId') itemId: string) {
+    return this.storeService.updateCartItem(user.sub, itemId, 0);
+  }
+
   @Post('cart/coupon')
   @Roles('customer', 'partner')
   applyCoupon(@CurrentUser() user: { sub: string; role: string }, @Body() body: { couponCode: string }) {

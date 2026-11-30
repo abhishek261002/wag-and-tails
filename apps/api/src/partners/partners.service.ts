@@ -13,6 +13,8 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { MessagingService } from '../messaging/messaging.service.js';
 import { DispatchService, claimableBy } from '../bookings/dispatch.service.js';
 import { CommissionService } from '../commission/commission.service.js';
+import { expectedPayout } from '../commission/money.js';
+import { loadSettings } from '../commission/queries.js';
 import { TrackingService } from '../routing/tracking.service.js';
 import { isLocationFilteringEnabled } from '../common/feature-flags.js';
 import { normalizeCity } from '../common/city.js';
@@ -193,6 +195,7 @@ export class PartnersService {
     if (await this.commission.isBlocked(partnerId)) return [];
 
     // Jobs that need a partner and match this partner's mode and radius
+    const myPct = await this.commissionPctOf(partnerId);
     const validModes = partner.modes.filter((m): m is BookingType =>
       Object.values(BookingType).includes(m as BookingType)
     );
@@ -260,7 +263,7 @@ export class PartnersService {
         packageName: b.package?.name,
         addOns: b.addOns.map((a) => a.addOn.name),
         durationMinutes: b.durationMinutes,
-        partnerPayout: Math.round(Number(b.total) * (1 - BUSINESS_CONFIG.PLATFORM_COMMISSION_RATE)),
+        partnerPayout: Math.round(expectedPayout(b, myPct)),
         status: b.status,
         isDirectRequest: b.assignmentMode === 'specific',
         requestExpiresAt: b.requestExpiresAt,
@@ -392,7 +395,18 @@ export class PartnersService {
     });
   }
 
+  /** The platform fee this partner is on (0 for salaried team members). */
+  private async commissionPctOf(partnerId: string) {
+    const [partner, settings] = await Promise.all([
+      this.prisma.partnerProfile.findUnique({ where: { userId: partnerId }, select: { commissionPct: true, employmentType: true } }),
+      loadSettings(this.prisma),
+    ]);
+    if (partner?.employmentType === 'team') return 0;
+    return partner?.commissionPct == null ? settings.defaultCommissionPct : Number(partner.commissionPct);
+  }
+
   async getMyJobs(partnerId: string, status?: string) {
+    const myPct = await this.commissionPctOf(partnerId);
     const where: Record<string, unknown> = { partnerId };
     if (status) where['status'] = status;
 
@@ -430,8 +444,10 @@ export class PartnersService {
       packageName: b.package?.name,
       addOns: b.addOns.map((a) => a.addOn.name),
       durationMinutes: b.durationMinutes,
-      partnerPayout: Math.round(Number(b.total) * (1 - BUSINESS_CONFIG.PLATFORM_COMMISSION_RATE)),
+      // Once a job is accepted its share is on the booking; it is paid on the value before any discount.
+      partnerPayout: Math.round(b.partnerShareAmount != null ? Number(b.partnerShareAmount) : expectedPayout(b, myPct)),
       status: b.status,
+      completedAt: b.completedAt,
       petAggression: b.petAggression,
       source: b.wpSource ?? 'App',
       bookingRef: b.wpRef,

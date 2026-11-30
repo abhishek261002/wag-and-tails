@@ -6,6 +6,7 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { WpClientService, WpError } from './wp-client.service.js';
 import { WpOutboxService } from './wp-outbox.service.js';
 import { toPluginPhone } from './wp-link.js';
+import type { StoreCouponOffer } from '../store/coupon-offers.js';
 
 // The apps' store is the website's WooCommerce shop (decided 25 Nov 2026).
 //  - The catalogue (products, variations, prices, stock) is copied every 10 minutes and when the website says a
@@ -25,8 +26,12 @@ interface WcProduct {
 }
 export interface WcOrderOut {
   id: number; number: string; status: string; paid: boolean; subtotal: number; discount: number; shipping: number; shippingMethod?: string;
-  tax: number; total: number; coupons: string[]; lines: { product: number; variation: number; name: string; qty: number; total: number }[];
+  tax: number; total: number; coupons: string[];
+  /** `subtotal` is the line before any coupon (plugin 1.18.0+); `total` is after it. */
+  lines: { product: number; variation: number; name: string; qty: number; total: number; subtotal?: number }[];
   couponError?: string; cod?: boolean; late?: boolean;
+  /** Quote only: website coupons ticked "Show in app" (plugin 1.18.0+). */
+  offers?: StoreCouponOffer[];
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -200,7 +205,7 @@ export class WpStoreService implements OnModuleInit, OnModuleDestroy {
   }
 
   /** What the cart costs now, as WooCommerce calculates it (coupon, shipping, cash on delivery). */
-  async quote(userId: string, role: string, addressId: string, coupon?: string) {
+  async quote(userId: string, role: string, addressId: string, coupon?: string): Promise<WcOrderOut> {
     const { lines } = await this.cartLines(userId);
     const w = await this.who(userId, addressId);
     try {
@@ -260,6 +265,8 @@ export class WpStoreService implements OnModuleInit, OnModuleDestroy {
         items: {
           create: wc.lines.map((l) => {
             const ci = byWc.get(`${l.product}:${l.variation}`);
+            // Item prices are shown before the coupon: the order has the coupon as its own line.
+            const lineTotal = l.subtotal ?? l.total;
             return {
               productId: ci?.productId ?? cart.items[0]!.productId,
               variantId: ci?.variantId ?? null,
@@ -267,8 +274,8 @@ export class WpStoreService implements OnModuleInit, OnModuleDestroy {
               variantName: ci?.variant?.name ?? null,
               imageUrl: ci?.variant?.imageUrl ?? ci?.product.imageUrls[0] ?? null,
               quantity: l.qty,
-              unitPrice: round2(l.total / Math.max(1, l.qty)),
-              totalPrice: l.total,
+              unitPrice: round2(lineTotal / Math.max(1, l.qty)),
+              totalPrice: lineTotal,
             };
           }),
         },

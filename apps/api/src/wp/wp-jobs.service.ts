@@ -299,8 +299,9 @@ export class WpJobsService {
       data: { bookingId, status: 'needs_partner', changedBy: actorId ?? partnerId, note: `${flag === 'released' ? RELEASED_NOTE : 'Partner removed:'} ${note}` },
     });
     // A partner discount may have lowered the price; the next partner prices the job again from the original.
+    // Website prices are left alone: partner discounts never apply there, and the desk may have changed the price.
     const b = await this.prisma.booking.findUniqueOrThrow({ where: { id: bookingId } });
-    if (Number(b.total) !== Number(b.subtotal) - Number(b.discount)) {
+    if (!b.wpRef && Number(b.total) !== Number(b.subtotal) - Number(b.discount)) {
       await this.prisma.booking.update({ where: { id: bookingId }, data: { total: Number(b.subtotal) - Number(b.discount) } });
     }
     this.realtime.emitToUser(partnerId, 'job:removed', { bookingId });

@@ -32,7 +32,8 @@ const STATUS_LABELS: Record<string, string> = {
 
 // A job is under way (or about to be): its status and codes can change while this page is open.
 const UNDER_WAY = ['assigned', 'accepted', 'partner_on_the_way', 'arrived', 'in_progress'];
-const CANCELLABLE = ['confirmed', 'needs_partner', 'assigned'];
+// Every stage before the partner sets off; a walk request is 'searching_partner', then 'accepted'.
+const CANCELLABLE = ['pending_payment', 'confirmed', 'needs_partner', 'searching_partner', 'assigned', 'accepted'];
 const RESCHEDULABLE = ['confirmed', 'needs_partner', 'assigned'];
 
 export default function BookingDetailScreen() {
@@ -88,9 +89,13 @@ export default function BookingDetailScreen() {
     }
   };
 
+  // A walk nobody has accepted yet is still only a request.
+  const isRequest = booking?.type === 'walking' && booking?.status === 'searching_partner';
+  const cancelLabel = isRequest ? 'Cancel Request' : 'Cancel Booking';
+
   const handleCancel = () => {
-    Alert.alert('Cancel Booking', 'Are you sure you want to cancel this booking?', [
-      { text: 'No', style: 'cancel' },
+    Alert.alert(cancelLabel, isRequest ? 'We will stop looking for a walker.' : 'Are you sure you want to cancel this booking?', [
+      { text: isRequest ? 'Keep looking' : 'No', style: 'cancel' },
       {
         text: 'Yes, Cancel', style: 'destructive',
         onPress: async () => {
@@ -99,7 +104,8 @@ export default function BookingDetailScreen() {
             await wagApi.bookings.cancel(id!);
             load();
           } catch (err: any) {
-            Alert.alert('Could not cancel', err?.message ?? 'Could not cancel booking');
+            Alert.alert('Could not cancel', err?.response?.data?.message ?? err?.message ?? 'Could not cancel booking');
+            load();
           } finally {
             setCancelling(false);
           }
@@ -356,7 +362,7 @@ export default function BookingDetailScreen() {
               loading={cancelling}
               style={styles.actionBtn}
             >
-              Cancel Booking
+              {cancelLabel}
             </Button>
           )}
         </View>

@@ -1,13 +1,16 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
-  TextInput, RefreshControl, Image, ActivityIndicator, Keyboard,
+  TextInput, RefreshControl, Image, ActivityIndicator, Keyboard, Animated,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
-import { Icon } from '@wag/ui-mobile';
+import { Icon, useFlyToCart } from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
+import { cart } from '../../src/store/cart';
+import { CartButton } from '../../src/components/CartButton';
+import { CartCountBadge } from '../../src/components/CartCountBadge';
 
 const PAGE_SIZE = 20;
 
@@ -18,7 +21,7 @@ export default function StoreScreen() {
   const [search, setSearch] = useState('');
   // What is actually searched for: follows `search` after a short pause, so typing doesn't fire a request per key.
   const [query, setQuery] = useState('');
-  const [cartCount, setCartCount] = useState(0);
+  const flyer = useFlyToCart();
   const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -39,17 +42,15 @@ export default function StoreScreen() {
     const mine = ++requestId.current;
     setLoading(true);
     try {
-      const [cats, prods, cart] = await Promise.all([
+      const [cats, prods] = await Promise.all([
         wagApi.store.listCategories(),
         wagApi.store.listProducts({ categoryId: selectedCategory ?? undefined, search: query || undefined, page: 1, pageSize: PAGE_SIZE }),
-        wagApi.store.getCart(),
       ]);
       if (mine !== requestId.current) return;
       setCategories(cats);
       setProducts(prods.data);
       setTotal(prods.total);
       nextPage.current = 2;
-      setCartCount(cart.items.length);
       setFailed(false);
     } catch {
       if (mine === requestId.current) setFailed(true);
@@ -59,6 +60,9 @@ export default function StoreScreen() {
   }, [selectedCategory, query]);
 
   useEffect(() => { load(); }, [load]);
+
+  // The cart may have changed on the product page, in the cart or after an order.
+  useFocusEffect(useCallback(() => { cart.refresh().catch(() => {}); }, []));
 
   const loadMore = async () => {
     if (fetchingMore.current || loading || products.length >= total) return;
@@ -82,30 +86,23 @@ export default function StoreScreen() {
 
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
 
-  const addToCart = async (productId: string) => {
-    try {
-      const cart = await wagApi.store.addToCart(productId, 1);
-      setCartCount(cart.items.length);
-    } catch {}
-  };
-
   return (
     <SafeAreaView style={styles.safe}>
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.title}>Pet Store</Text>
-        <TouchableOpacity
-          style={styles.cartBtn}
-          onPress={() => router.push('/store/cart' as any)}
-          accessibilityLabel={`Cart with ${cartCount} items`}
-        >
-          <Icon name="bag" size={20} color={colors.textPrimary} />
-          {cartCount > 0 && (
-            <View style={styles.cartBadge}>
-              <Text style={styles.cartBadgeText}>{cartCount}</Text>
-            </View>
-          )}
-        </TouchableOpacity>
+        <View ref={flyer.targetRef} collapsable={false}>
+          <Animated.View style={{ transform: [{ scale: flyer.bounce }] }}>
+            <TouchableOpacity
+              style={styles.cartBtn}
+              onPress={() => router.push('/store/cart' as any)}
+              accessibilityLabel="Open cart"
+            >
+              <Icon name="bag" size={20} color={colors.textPrimary} />
+              <CartCountBadge style={styles.cartBadge} textStyle={styles.cartBadgeText} />
+            </TouchableOpacity>
+          </Animated.View>
+        </View>
       </View>
 
       {/* Search */}
@@ -196,13 +193,7 @@ export default function StoreScreen() {
                 </Text>
               )}
             </View>
-            <TouchableOpacity
-              style={styles.addToCartBtn}
-              onPress={() => addToCart(product.id)}
-              accessibilityLabel={`Add ${product.name} to cart`}
-            >
-              <Text style={styles.addToCartText}>+ Cart</Text>
-            </TouchableOpacity>
+            <CartButton product={product} onFly={flyer.fly} />
           </TouchableOpacity>
         )}
         ListEmptyComponent={
@@ -222,6 +213,7 @@ export default function StoreScreen() {
           </View>
         }
       />
+      {flyer.overlay}
     </SafeAreaView>
   );
 }

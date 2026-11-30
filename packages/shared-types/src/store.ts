@@ -62,6 +62,8 @@ export interface CartItem {
   imageUrl: string | null;
   quantity: number;
   unitPrice: number;
+  /** Printed price of one unit (cart lines only). */
+  mrp?: number;
   totalPrice: number;
 }
 

@@ -80,6 +80,34 @@ function wt_store_cod_on() {
 	return isset( $g['cod'] ) && 'yes' === $g['cod']->enabled;
 }
 
+/** A WooCommerce message as plain text: its prices and quotes arrive as HTML ("&#8377;1,999"), which an app shows literally. */
+function wt_store_plain( $message ) {
+	return trim( html_entity_decode( wp_strip_all_tags( (string) $message ), ENT_QUOTES, 'UTF-8' ) );
+}
+
+/**
+ * Throws away an order that will never be placed. WooCommerce counts a coupon as used as soon as it is applied to an
+ * order and does not take that back when the order is deleted, so a limited coupon would run out just from people
+ * checking prices.
+ */
+function wt_store_discard( $order ) {
+	$store = $order->get_data_store();
+	if ( $store->has_callable( 'get_recorded_coupon_usage_counts' ) && $store->get_recorded_coupon_usage_counts( $order ) ) {
+		$used_by = $order->get_customer_id() ? $order->get_customer_id() : $order->get_billing_email();
+		foreach ( $order->get_coupon_codes() as $code ) {
+			( new WC_Coupon( $code ) )->decrease_usage_count( $used_by );
+		}
+		$store->set_recorded_coupon_usage_counts( $order, false );
+	}
+	$order->delete( true );
+}
+
+/** While a price is being worked out, its draft order is not counted at all (WooCommerce 9.0 and later). */
+function wt_store_uncounted_drafts( $statuses ) {
+	$statuses[] = 'checkout-draft';
+	return $statuses;
+}
+
 /**
  * Builds a WooCommerce order from the app's cart. Prices, stock, coupon and shipping all come from WooCommerce.
  * $in: items [{product, variation?, qty}], coupon?, partner (bool), customer {name, phone, email?}, address {...}
@@ -183,7 +211,7 @@ function wt_store_build( $in, $status ) {
 		} else {
 			$r = $order->apply_coupon( $code );
 			if ( is_wp_error( $r ) ) {
-				$coupon_error = wp_strip_all_tags( $r->get_error_message() );
+				$coupon_error = wt_store_plain( $r->get_error_message() );
 			}
 		}
 	}
@@ -252,6 +280,8 @@ function wt_store_out( $order, $extra = array() ) {
 			'name'      => $item->get_name(),
 			'qty'       => $item->get_quantity(),
 			'total'     => round( (float) $item->get_total(), 2 ),
+			// Before any coupon: what the app shows against each item, with the coupon as its own line.
+			'subtotal'  => round( (float) $item->get_subtotal(), 2 ),
 		);
 	}
 	return array_merge(
@@ -276,15 +306,161 @@ function wt_store_out( $order, $extra = array() ) {
 	);
 }
 
+/* ---------- coupons listed in the app ---------- */
+
+/** A coupon limited to some email addresses (WooCommerce allows * wildcards) is only listed for those. */
+function wt_store_coupon_email_ok( $coupon, $email ) {
+	$allowed = (array) $coupon->get_email_restrictions();
+	if ( ! $allowed ) {
+		return true;
+	}
+	$email = strtolower( trim( (string) $email ) );
+	foreach ( $allowed as $pattern ) {
+		$regex = '/^' . str_replace( '\*', '.*', preg_quote( strtolower( trim( $pattern ) ), '/' ) ) . '$/';
+		if ( '' !== $email && preg_match( $regex, $email ) ) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
+ * Coupons ticked "Show in app", each checked against this order with WooCommerce's own rules, so a coupon the app
+ * shows as usable is accepted when the order is placed. Expired and used-up coupons are left out; the rest that
+ * cannot be used yet are listed with the reason.
+ */
+function wt_store_offers( $order ) {
+	if ( function_exists( 'wc_coupons_enabled' ) && ! wc_coupons_enabled() ) {
+		return array();
+	}
+	$ids      = get_posts(
+		array(
+			'post_type'   => 'shop_coupon',
+			'post_status' => 'publish',
+			'numberposts' => 30,
+			'fields'      => 'ids',
+			'meta_key'    => '_wt_show_in_app',
+			'meta_value'  => 'yes',
+		)
+	);
+	$subtotal = (float) $order->get_subtotal();
+	$out      = array();
+	foreach ( $ids as $id ) {
+		$c       = new WC_Coupon( (int) $id );
+		$expires = $c->get_date_expires();
+		if ( ( $expires && time() > $expires->getTimestamp() ) || ( $c->get_usage_limit() > 0 && $c->get_usage_count() >= $c->get_usage_limit() ) ) {
+			continue;
+		}
+		if ( ! wt_store_coupon_email_ok( $c, $order->get_billing_email() ) ) {
+			continue;
+		}
+		$discounts = new WC_Discounts( $order );
+		$result    = $discounts->apply_coupon( $c );
+		$reason    = is_wp_error( $result ) ? wt_store_plain( $result->get_error_message() ) : '';
+		// WooCommerce checks "once per customer" for people without a website account only when the order is changed.
+		if ( '' === $reason && ! $order->get_customer_id() && $order->get_billing_email() && $c->get_usage_limit_per_user() > 0
+			&& $c->get_data_store()->get_usage_by_email( $c, $order->get_billing_email() ) >= $c->get_usage_limit_per_user() ) {
+			$reason = 'You have already used this coupon';
+		}
+		$by_code  = '' === $reason ? $discounts->get_discounts_by_coupon() : array();
+		$discount = round( (float) array_sum( $by_code ), 2 );
+		if ( '' === $reason && $discount <= 0 && ! $c->get_free_shipping() ) {
+			$reason = 'Does not apply to the products in your cart';
+		}
+		$minimum = (float) $c->get_minimum_amount();
+		$types   = array(
+			'percent'       => 'percent',
+			'fixed_product' => 'item',
+		);
+		$out[]   = array(
+			'code'          => strtoupper( $c->get_code() ),
+			'discountType'  => $types[ $c->get_discount_type() ] ?? 'flat',
+			'discountValue' => (float) $c->get_amount(),
+			'maxDiscount'   => null,
+			'minOrderValue' => $minimum > 0 ? $minimum : null,
+			'freeShipping'  => (bool) $c->get_free_shipping(),
+			'description'   => trim( wp_strip_all_tags( $c->get_description() ) ),
+			'eligible'      => '' === $reason,
+			'reason'        => $reason,
+			'shortBy'       => $minimum > $subtotal ? round( $minimum - $subtotal, 2 ) : 0,
+			'discount'      => '' === $reason ? $discount : 0,
+		);
+	}
+	// Usable ones first, biggest saving first.
+	usort(
+		$out,
+		function ( $a, $b ) {
+			return array( $b['eligible'], $b['discount'] ) <=> array( $a['eligible'], $a['discount'] );
+		}
+	);
+	return $out;
+}
+
+/** The "Show in app" tick box on the WooCommerce coupon screen, and its column in the coupon list. */
+add_action(
+	'woocommerce_coupon_options',
+	function ( $coupon_id, $coupon ) {
+		woocommerce_wp_checkbox(
+			array(
+				'id'          => '_wt_show_in_app',
+				'label'       => 'Show in app',
+				'description' => 'List this coupon at checkout in the Wag & Tails customer app. Customers see the code and the description. Leave it unticked for private codes: they still work when typed in.',
+				'value'       => 'yes' === $coupon->get_meta( '_wt_show_in_app' ) ? 'yes' : 'no',
+			)
+		);
+	},
+	10,
+	2
+);
+add_action(
+	'woocommerce_coupon_options_save',
+	function ( $coupon_id, $coupon ) {
+		// WooCommerce has already checked the permission and the form's nonce.
+		$coupon->update_meta_data( '_wt_show_in_app', isset( $_POST['_wt_show_in_app'] ) ? 'yes' : 'no' ); // phpcs:ignore WordPress.Security.NonceVerification
+		$coupon->save_meta_data();
+	},
+	10,
+	2
+);
+add_filter(
+	'manage_edit-shop_coupon_columns',
+	function ( $columns ) {
+		$columns['wt_app'] = 'In app';
+		return $columns;
+	},
+	20
+);
+add_action(
+	'manage_shop_coupon_posts_custom_column',
+	function ( $column, $post_id ) {
+		if ( 'wt_app' === $column ) {
+			echo 'yes' === get_post_meta( $post_id, '_wt_show_in_app', true ) ? 'Yes' : '–';
+		}
+	},
+	10,
+	2
+);
+
 /** What the order would cost now. Built as a hidden draft and deleted at once. */
 function wt_conn_store_quote( $in ) {
+	add_filter( 'woocommerce_update_coupon_usage_invalid_statuses', 'wt_store_uncounted_drafts' );
 	$r = wt_store_build( $in, 'checkout-draft' );
+	remove_filter( 'woocommerce_update_coupon_usage_invalid_statuses', 'wt_store_uncounted_drafts' );
 	if ( is_wp_error( $r ) ) {
 		return $r;
 	}
-	$out = wt_store_out( $r['order'], array( 'couponError' => $r['couponError'], 'cod' => wt_store_cod_on() ) );
+	$offers = array();
+	if ( empty( $in['partner'] ) ) {
+		try {
+			$offers = wt_store_offers( $r['order'] );
+		} catch ( \Throwable $e ) {
+			// A broken coupon must never stop anyone checking out.
+			error_log( 'Wag & Tails: could not list app coupons: ' . $e->getMessage() ); // phpcs:ignore
+		}
+	}
+	$out = wt_store_out( $r['order'], array( 'couponError' => $r['couponError'], 'cod' => wt_store_cod_on(), 'offers' => $offers ) );
 	unset( $out['id'], $out['number'], $out['status'], $out['paid'] );
-	$r['order']->delete( true );
+	wt_store_discard( $r['order'] );
 	return $out;
 }
 
@@ -325,13 +501,13 @@ function wt_conn_store_create_locked( $in, $app_id ) {
 			}
 			$order = $r['order'];
 			if ( '' !== $r['couponError'] ) {
-				$order->delete( true );
+				wt_store_discard( $order );
 				return new WP_Error( 'wt_coupon', $r['couponError'], array( 'status' => 409 ) );
 			}
 			$expected = isset( $in['expectedTotal'] ) ? (float) $in['expectedTotal'] : null;
 			if ( null !== $expected && abs( (float) $order->get_total() - $expected ) > 0.5 ) {
 				$out = wt_store_out( $order );
-				$order->delete( true );
+				wt_store_discard( $order );
 				return new WP_Error( 'wt_price', 'The price changed. Please check the new total.', array( 'status' => 409, 'quote' => $out ) );
 			}
 			$order->update_meta_data( '_wt_app_order', $app_id );
@@ -349,7 +525,7 @@ function wt_conn_store_create_locked( $in, $app_id ) {
 				try {
 					( new \Automattic\WooCommerce\Checkout\Helpers\ReserveStock() )->reserve_stock_for_order( $order, (int) get_option( 'woocommerce_hold_stock_minutes', 60 ) ?: 60 );
 				} catch ( \Exception $e ) {
-					$order->delete( true );
+					wt_store_discard( $order );
 					return new WP_Error( 'wt_stock', 'Some items are no longer available.', array( 'status' => 409, 'problems' => array( array( 'reason' => 'out of stock' ) ) ) );
 				}
 			}

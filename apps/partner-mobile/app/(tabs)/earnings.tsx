@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIn
 import { useFocusEffect } from 'expo-router';
 import type { PartnerEarnings } from '@wag/shared-types';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Icon, type IconName } from '@wag/ui-mobile';
+import { Button, Card, Icon, type IconName, inr } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { DuesBanner } from '../../src/components/DuesBanner';
@@ -81,13 +81,18 @@ export default function EarningsScreen() {
             </View>
             <View style={styles.splitDivider} />
             <View style={styles.splitCol}>
-              <Text style={[styles.splitValue, { color: colors.textMuted }]}>₹{earnings?.companyShare ?? 0}</Text>
+              <Text style={[styles.splitValue, { color: colors.textMuted }]}>{inr(earnings?.companyShare ?? 0)}</Text>
               <Text style={styles.kpiLabel}>Company share</Text>
             </View>
           </View>
           <Text style={styles.splitNote}>
             {earnings?.completedJobs ?? 0} jobs · ₹{earnings?.collectedInCash ?? 0} paid to you directly, ₹{earnings?.collectedOnline ?? 0} paid online
           </Text>
+          {!!earnings?.discountsCovered && (
+            <Text style={styles.splitNote}>
+              Wag & Tails paid for {inr(earnings.discountsCovered)} of customer discounts. They come out of the company share, never yours.
+            </Text>
+          )}
         </Card>
 
         {/* Summary cards */}
@@ -118,7 +123,7 @@ export default function EarningsScreen() {
                   <Text style={styles.payoutNet}>{j.petName} · ₹{j.total}</Text>
                   <Text style={styles.payoutDate}>
                     {j.paymentMethod === 'cash_after_service' ? 'Paid to you' : 'Paid online'}
-                    {j.discountSource === 'partner' ? ` · ₹${j.discountAmount} discount` : ''}
+                    {j.discountAmount > 0 ? ` · ${inr(j.discountAmount)} discount, paid by Wag & Tails` : ''}
                   </Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>

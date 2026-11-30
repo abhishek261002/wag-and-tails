@@ -1,0 +1,114 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, type FlatList, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { colors, spacing, radii } from '@wag/design-tokens';
+import { Icon } from './Icon';
+import { inr } from './bill';
+import type { CartLine } from './cart';
+
+/** "You are saving ₹453 on this cart", shown only when there is a saving. */
+export function SavingsBanner({ amount }: { amount: number }) {
+  if (amount <= 0) return null;
+  return (
+    <View style={styles.banner}>
+      <Icon name="gift" size={16} color={colors.success} />
+      <Text style={styles.bannerText}>You are saving {inr(amount)} on this cart</Text>
+    </View>
+  );
+}
+
+/**
+ * Products to suggest under the cart. They are chosen once, when the cart first shows: a card that vanished as it
+ * was added would put its neighbour under the customer's finger.
+ */
+export function useCartSuggestions<P extends { id: string; variants?: unknown[] }>(load: () => Promise<P[]>, lines: CartLine[], ready: boolean): P[] {
+  const [products, setProducts] = useState<P[]>([]);
+  const loader = useRef(load);
+  useEffect(() => {
+    let alive = true;
+    // Suggestions are extra: if they cannot load, the cart shows without them.
+    loader.current().then((list) => { if (alive) setProducts(list); }, () => {});
+    return () => { alive = false; };
+  }, []);
+
+  const chosen = useRef<P[] | null>(null);
+  if (!chosen.current && ready && products.length) {
+    const inCart = new Set(lines.map((l) => l.productId));
+    // The store list only includes sizes that are in stock, so a product without any is sold out.
+    chosen.current = products.filter((p) => !inCart.has(p.id) && p.variants?.length !== 0).slice(0, 8);
+  }
+  return chosen.current ?? [];
+}
+
+/**
+ * Keeps the suggestions where they are on screen when adding one makes the cart above them grow.
+ * Spread `list` onto the FlatList and call `hold` when the suggestions are touched.
+ */
+export function useHoldScroll() {
+  const ref = useRef<FlatList<any>>(null);
+  const offset = useRef(0);
+  const height = useRef(0);
+  const until = useRef(0);
+  return {
+    hold: () => { until.current = Date.now() + 4000; },
+    list: {
+      ref,
+      scrollEventThrottle: 16,
+      onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => { offset.current = e.nativeEvent.contentOffset.y; },
+      onContentSizeChange: (_: number, next: number) => {
+        const grown = next - height.current;
+        height.current = next;
+        if (!grown || Date.now() > until.current) return;
+        offset.current = Math.max(0, offset.current + grown);
+        ref.current?.scrollToOffset({ offset: offset.current, animated: false });
+      },
+    },
+  };
+}
+
+export interface SuggestedProduct {
+  id: string;
+  name: string;
+  imageUrls?: string[];
+}
+
+export function SuggestionStrip<P extends SuggestedProduct>({ products, priceOf, priceColor = colors.brandBrown, onOpen, renderAction, onTouch }: {
+  products: P[];
+  priceOf: (p: P) => number;
+  priceColor?: string;
+  onOpen: (p: P) => void;
+  renderAction: (p: P) => React.ReactNode;
+  onTouch?: () => void;
+}) {
+  if (!products.length) return null;
+  return (
+    <View onTouchStart={onTouch}>
+      <Text style={styles.heading} accessibilityRole="header">You may also like</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.strip}>
+        {products.map((p) => (
+          <View key={p.id} style={styles.card}>
+            <TouchableOpacity onPress={() => onOpen(p)} activeOpacity={0.7} accessibilityRole="link" accessibilityLabel={`View ${p.name}`}>
+              <View style={styles.image}>
+                {p.imageUrls?.[0] ? <Image source={{ uri: p.imageUrls[0] }} style={styles.photo} /> : <Icon name="bag" size={24} color={colors.textDisabled} />}
+              </View>
+              <Text style={styles.name} numberOfLines={2}>{p.name}</Text>
+              <Text style={[styles.price, { color: priceColor }]}>{inr(priceOf(p))}</Text>
+            </TouchableOpacity>
+            {renderAction(p)}
+          </View>
+        ))}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  banner: { flexDirection: 'row', gap: spacing[2], alignItems: 'center', justifyContent: 'center', backgroundColor: colors.successLight, borderRadius: radii.lg, paddingVertical: spacing[3] },
+  bannerText: { fontFamily: 'Inter', fontSize: 12.5, fontWeight: '800', color: colors.success },
+  heading: { fontFamily: 'Inter', fontSize: 15, fontWeight: '800', color: colors.textPrimary, marginBottom: spacing[3] },
+  strip: { gap: spacing[3] },
+  card: { width: 144, backgroundColor: colors.white, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.borderLight, overflow: 'hidden' },
+  image: { height: 96, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceAlt },
+  photo: { width: '100%', height: '100%', resizeMode: 'cover' },
+  name: { fontFamily: 'Inter', fontSize: 12, fontWeight: '600', color: colors.textPrimary, paddingHorizontal: spacing[2], marginTop: spacing[2], height: 34 },
+  price: { fontFamily: 'Inter', fontSize: 13, fontWeight: '800', paddingHorizontal: spacing[2], marginVertical: 4 },
+});

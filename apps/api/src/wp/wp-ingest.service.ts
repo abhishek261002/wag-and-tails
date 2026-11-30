@@ -9,6 +9,7 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { WpClientService } from './wp-client.service.js';
 import { WpJobsService } from './wp-jobs.service.js';
 import { WpStoreService } from './wp-store.service.js';
+import { splitJob } from '../commission/money.js';
 import { appRules, channelForSource, dateToIst, dobFromAge, escalationDeadline, istToDate, toAppPhone, toPluginPhone } from './wp-link.js';
 
 // B2: every booking made on the website or at the desk becomes a job partners can take, linked by its WT reference.
@@ -51,6 +52,8 @@ export interface PluginBooking {
   subtotal?: number;
   discount?: number;
   ptsDiscount?: number;
+  /** A discount the booking desk gave afterwards. */
+  extraDiscount?: number;
   total?: number;
   pay?: string;
   payStatus?: string;
@@ -65,6 +68,9 @@ export interface PluginBooking {
 }
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+/** Everything the website took off a booking: coupon, reward points and any discount the desk gave. */
+export const websiteDiscounts = (rec: { discount?: unknown; ptsDiscount?: unknown; extraDiscount?: unknown }) =>
+  num(rec.discount) + num(rec.ptsDiscount) + num(rec.extraDiscount);
 
 /** True when the website's address text is a different address from every form the app knows for the booking. */
 export function addressChanged(known: string[], incoming: string): boolean {
@@ -212,7 +218,7 @@ export class WpIngestService {
     const pkg = rec.pkg ? await this.prisma.groomingPackage.findUnique({ where: { wpId: rec.pkg } }) : null;
     const paid = rec.payStatus === 'Paid';
     const payLater = rec.pay !== 'online';
-    const discount = num(rec.discount) + num(rec.ptsDiscount);
+    const discount = websiteDiscounts(rec);
     const notes = [rec.notes, rec.customNote].filter((s) => typeof s === 'string' && s.trim()).join(' · ') || null;
     const now = new Date();
 
@@ -295,7 +301,7 @@ export class WpIngestService {
         where: { id: b.id, status: { notIn: ['completed', 'cancelled', 'refunded', 'expired'] } },
         data: {
           wpRev: (data.wpRev as number | null) ?? null, wpStatus: rec.status, ...(money as any), status: 'completed', completedAt: new Date(),
-          total: num(rec.total) || b.total, startOtp: null, endOtp: null, staffFlag: null, staffFlagNote: null, reconfirmBy: null,
+          total: num(rec.total) || b.total, ...(rec.total !== undefined ? { discount: websiteDiscounts(rec) } : {}), startOtp: null, endOtp: null, staffFlag: null, staffFlagNote: null, reconfirmBy: null,
         },
       });
       if (!done.count) return { action: 'noted', bookingId: b.id };
@@ -327,10 +333,16 @@ export class WpIngestService {
     // Price
     const total = num(rec.total);
     if (rec.total !== undefined && Math.abs(total - Number(b.total)) > 0.009 && !b.partnerDiscountAmount?.gt?.(0)) {
-      const discount = num(rec.discount) + num(rec.ptsDiscount);
+      const discount = websiteDiscounts(rec);
       data.total = total;
       data.subtotal = num(rec.subtotal) || total + discount;
       data.discount = discount;
+      // The partner's side of an accepted job follows the new price.
+      if (b.partnerId && b.commissionPct != null && Number(b.commissionPct) > 0) {
+        const split = splitJob(total, discount, Number(b.commissionPct));
+        data.commissionAmount = split.commissionAmount;
+        data.partnerShareAmount = split.partnerShareAmount;
+      }
       changes.push('price');
     }
     if (rec.payStatus === 'Paid' && b.paymentStatus !== 'paid') {

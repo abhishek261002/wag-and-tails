@@ -54,6 +54,8 @@ export interface PartnerEarnings {
   totalCollected: number;
   yourShare: number;
   companyShare: number;
+  /** Customer discounts on completed jobs; the company pays for them (missing from older servers). */
+  discountsCovered?: number;
   collectedInCash: number;
   collectedOnline: number;
   dues: DuesStatus;

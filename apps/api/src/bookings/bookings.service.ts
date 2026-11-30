@@ -389,6 +389,8 @@ export class BookingsService {
         partner: { include: { user: { include: { profile: true } } } },
         address: true,
         addOns: { include: { addOn: true } },
+        // The partner app builds the grooming checklist from the package's services.
+        package: { include: { items: { orderBy: { order: 'asc' } } } },
         statusHistory: { orderBy: { changedAt: 'desc' } },
         payment: true,
       },
@@ -807,7 +809,7 @@ export class BookingsService {
       expectTotal: typeof data.expectTotal === 'number' ? data.expectTotal : null,
     });
 
-    const discount = Number(rec.discount ?? 0) + Number(rec.ptsDiscount ?? 0);
+    const discount = Number(rec.discount ?? 0) + Number(rec.ptsDiscount ?? 0) + Number(rec.extraDiscount ?? 0);
     try {
       return await this.prisma.booking.create({
         data: {

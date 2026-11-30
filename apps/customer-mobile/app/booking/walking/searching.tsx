@@ -66,8 +66,10 @@ export default function SearchingPartnerScreen() {
         onPress: async () => {
           try {
             await wagApi.bookings.cancel(bookingId!);
-          } catch {}
-          goHome();
+            goHome();
+          } catch (err: any) {
+            Alert.alert('Could not cancel', err?.response?.data?.message ?? err?.message ?? 'Please try again.');
+          }
         },
       },
     ]);
@@ -127,6 +129,9 @@ export default function SearchingPartnerScreen() {
             <Text style={styles.sub}>No walkers are available nearby right now. Try again in a few minutes.</Text>
             <TouchableOpacity style={styles.retryBtn} onPress={handleRetry}>
               <Text style={styles.retryText}>Try Again</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.cancelBtn} onPress={handleCancel}>
+              <Text style={styles.cancelText}>Cancel request</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.homeBtn} onPress={() => goHome()}>
               <Text style={styles.homeText}>Back to Home</Text>

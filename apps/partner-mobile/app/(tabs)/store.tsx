@@ -1,16 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, ActivityIndicator } from 'react-native';
-import { router } from 'expo-router';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, ActivityIndicator, Animated } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
-import { Icon } from '@wag/ui-mobile';
+import { Icon, useFlyToCart } from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
+import { cart } from '../../src/store/cart';
+import { CartButton } from '../../src/components/CartButton';
+import { CartCountBadge } from '../../src/components/CartCountBadge';
 
 const PAGE_SIZE = 20;
 
 export default function PartnerStoreScreen() {
   const [products, setProducts] = useState<any[]>([]);
-  const [cartCount, setCartCount] = useState(0);
+  const flyer = useFlyToCart();
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -22,14 +25,10 @@ export default function PartnerStoreScreen() {
     setLoading(true);
     setFailed(false);
     try {
-      const [prods, cart] = await Promise.all([
-        wagApi.store.listProducts({ page: 1, pageSize: PAGE_SIZE }),
-        wagApi.store.getCart(),
-      ]);
+      const prods = await wagApi.store.listProducts({ page: 1, pageSize: PAGE_SIZE });
       setProducts(prods.data);
       setTotal(prods.total);
       nextPage.current = 2;
-      setCartCount(cart.items.length);
     } catch {
       setFailed(true);
     } finally {
@@ -38,6 +37,9 @@ export default function PartnerStoreScreen() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // The cart may have changed on the product page, in the cart or after an order.
+  useFocusEffect(useCallback(() => { cart.refresh().catch(() => {}); }, []));
 
   const loadMore = async () => {
     if (fetchingMore.current || loading || products.length >= total) return;
@@ -59,22 +61,19 @@ export default function PartnerStoreScreen() {
   // The plugin's "Partner discount %" decides this. At 0 partners pay the website's price, so nothing claims otherwise.
   const partnerPrices = products.some((p) => Number(p.tradePrice) < Number(p.retailPrice));
 
-  const addToCart = async (productId: string) => {
-    try {
-      const cart = await wagApi.store.addToCart(productId, 1);
-      setCartCount(cart.items.length);
-    } catch {}
-  };
-
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
         <Text style={styles.title}>Partner Store</Text>
         {partnerPrices && <View style={styles.tradeBadge}><Text style={styles.tradeText}>Partner prices</Text></View>}
-        <TouchableOpacity style={styles.cartBtn} onPress={() => router.push('/store/cart' as any)} accessibilityLabel={`Cart, ${cartCount} items`}>
-          <Icon name="bag" size={20} color={colors.textPrimary} />
-          {cartCount > 0 && <View style={styles.cartBadge}><Text style={styles.cartBadgeText}>{cartCount}</Text></View>}
-        </TouchableOpacity>
+        <View ref={flyer.targetRef} collapsable={false}>
+          <Animated.View style={{ transform: [{ scale: flyer.bounce }] }}>
+            <TouchableOpacity style={styles.cartBtn} onPress={() => router.push('/store/cart' as any)} accessibilityLabel="Open cart">
+              <Icon name="bag" size={20} color={colors.textPrimary} />
+              <CartCountBadge style={styles.cartBadge} textStyle={styles.cartBadgeText} />
+            </TouchableOpacity>
+          </Animated.View>
+        </View>
       </View>
       <Text style={styles.tradeSub}>Grooming supplies and pet products{partnerPrices ? ' at partner prices' : ''}</Text>
 
@@ -108,12 +107,11 @@ export default function PartnerStoreScreen() {
                 {struckPrice(p.tradePrice, p.retailPrice, p.mrp) != null && <Text style={styles.retailPrice}>₹{struckPrice(p.tradePrice, p.retailPrice, p.mrp)}</Text>}
               </View>
             </View>
-            <TouchableOpacity style={styles.addBtn} onPress={() => addToCart(p.id)} accessibilityLabel={`Add ${p.name} to cart`}>
-              <Text style={styles.addBtnText}>+ Cart</Text>
-            </TouchableOpacity>
+            <CartButton product={p} onFly={flyer.fly} />
           </TouchableOpacity>
         )}
       />
+      {flyer.overlay}
     </SafeAreaView>
   );
 }

@@ -25,3 +25,9 @@ apps_build_apk/
 
 # The plugin as downloaded from the live website (reference copy for merging; not part of the project)
 wag-live-plugin/
+
+# Documents made to send to the client (kept on this PC only)
+docs/Wag-and-Tails-Go-Live-Requirements*.pdf
+
+# Screen recordings shared as design references
+addtocart_animation_ref/

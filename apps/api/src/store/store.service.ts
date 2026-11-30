@@ -2,10 +2,15 @@ import { Injectable, NotFoundException, BadRequestException, ConflictException }
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CouponsService } from '../coupons/coupons.service.js';
 import { WpStoreService } from '../wp/wp-store.service.js';
+import { offerFromAppCoupon, type StoreCouponOffer } from './coupon-offers.js';
 
 // When the website is connected (WP_CONNECTOR_*), the store is the website's WooCommerce shop: the products here are
 // a copy of it (wp-store.service), and quotes, coupons and orders are made by WooCommerce. Without the connection the
 // old app-only store below still works (development).
+
+// Cheapest size first, in a fixed order: the price on a product card is its cheapest size, and that is the size the
+// app picks by default. Sizes at one price keep the website's order.
+const SIZE_ORDER = [{ retailPrice: 'asc' as const }, { wcId: 'asc' as const }, { name: 'asc' as const }];
 
 @Injectable()
 export class StoreService {
@@ -35,9 +40,13 @@ export class StoreService {
           couponError = (e as Error).message;
         }
       }
-      return { subtotal: cart.subtotal, discount, shipping: 0, tax: 0, total: cart.subtotal - discount, coupons: couponCode && !couponError ? [couponCode] : [], couponError, cod: true, woo: false, lines: [] };
+      // Partner prices are already discounted: no coupons are listed for partners (the website refuses them too).
+      const offers: StoreCouponOffer[] = role === 'partner' ? [] : (await this.couponsService.listAvailable('store', cart.subtotal, userId)).map((c) => offerFromAppCoupon(c, cart.subtotal));
+      return { subtotal: cart.subtotal, discount, shipping: 0, tax: 0, total: cart.subtotal - discount, coupons: couponCode && !couponError ? [couponCode] : [], couponError, cod: true, woo: false, lines: [], offers };
     }
-    return { ...(await this.wpStore.quote(userId, role, addressId ?? (await this.defaultAddress(userId)), couponCode)), woo: true };
+    const q = await this.wpStore.quote(userId, role, addressId ?? (await this.defaultAddress(userId)), couponCode);
+    // `offers` are the website coupons ticked "Show in app"; a plugin older than 1.18.0 does not send them.
+    return { ...q, offers: q.offers ?? [], woo: true };
   }
 
   async listCategories() {
@@ -62,7 +71,7 @@ export class StoreService {
         where,
         skip,
         take: pageSize,
-        include: { category: true, variants: { where: { stockQty: { gt: 0 } } } },
+        include: { category: true, variants: { where: { stockQty: { gt: 0 } }, orderBy: SIZE_ORDER } },
         // Most products share a rating, so name and id break the tie: without them pages can repeat or skip products.
         orderBy: [{ rating: 'desc' }, { name: 'asc' }, { id: 'asc' }],
       }),
@@ -75,7 +84,7 @@ export class StoreService {
   async getProduct(productId: string) {
     const product = await this.prisma.product.findUnique({
       where: { id: productId },
-      include: { category: true, variants: true, reviews: { take: 20, orderBy: { createdAt: 'desc' } } },
+      include: { category: true, variants: { orderBy: SIZE_ORDER }, reviews: { take: 20, orderBy: { createdAt: 'desc' } } },
     });
     if (!product) throw new NotFoundException('Product not found');
     return product;
@@ -84,13 +93,13 @@ export class StoreService {
   async getOrCreateCart(userId: string) {
     let cart = await this.prisma.cart.findUnique({
       where: { userId },
-      include: { items: { include: { product: true, variant: true } } },
+      include: { items: { include: { product: true, variant: true }, orderBy: { id: 'asc' } } }, // same order every time
     });
 
     if (!cart) {
       cart = await this.prisma.cart.create({
         data: { userId },
-        include: { items: { include: { product: true, variant: true } } },
+        include: { items: { include: { product: true, variant: true }, orderBy: { id: 'asc' } } }, // same order every time
       });
     }
 
@@ -100,7 +109,7 @@ export class StoreService {
   async addToCart(userId: string, productId: string, quantity: number, variantId?: string, isTradeUser = false) {
     const product = await this.prisma.product.findUnique({
       where: { id: productId },
-      include: { variants: true },
+      include: { variants: { orderBy: SIZE_ORDER } },
     });
     if (!product || !product.isActive) throw new NotFoundException('Product not found');
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20) throw new BadRequestException('Quantity must be between 1 and 20');
@@ -149,9 +158,14 @@ export class StoreService {
   }
 
   async updateCartItem(userId: string, cartItemId: string, quantity: number) {
+    if (!Number.isInteger(quantity) || quantity < 0 || quantity > 20) throw new BadRequestException('Quantity must be between 0 and 20');
     const cart = await this.prisma.cart.findUniqueOrThrow({ where: { userId } });
-    const item = await this.prisma.cartItem.findFirst({ where: { id: cartItemId, cartId: cart.id } });
+    const item = await this.prisma.cartItem.findFirst({ where: { id: cartItemId, cartId: cart.id }, include: { variant: true } });
     if (!item) throw new NotFoundException('Cart item not found');
+    // Stock is checked only when asking for more, so a quantity can always be brought down.
+    if (item.variant && quantity > item.quantity && quantity > item.variant.stockQty) {
+      throw new ConflictException(item.variant.stockQty > 0 ? `Only ${item.variant.stockQty} left` : 'Out of stock');
+    }
 
     if (quantity === 0) {
       await this.prisma.cartItem.delete({ where: { id: cartItemId } });
@@ -260,6 +274,8 @@ export class StoreService {
       imageUrl: i.product?.imageUrls?.[0] ?? null,
       quantity: i.quantity,
       unitPrice: Number(i.unitPrice),
+      // The printed price, for the "you save" figures. Never below what is charged.
+      mrp: Math.max(Number(i.variant?.mrp ?? i.product?.mrp ?? 0), Number(i.unitPrice)),
       totalPrice: Number(i.unitPrice) * i.quantity,
     }));
 

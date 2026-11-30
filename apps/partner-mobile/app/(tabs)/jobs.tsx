@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { PetAvatar, Button, Icon, type IconName } from '@wag/ui-mobile';
+import { PetAvatar, Button, Icon, inr, type IconName } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { useModeStore } from '../../src/store/mode.store';
@@ -31,6 +31,7 @@ type PartnerJobCard = {
   durationMinutes?: number;
   partnerPayout: number;
   status: string;
+  completedAt?: string | null;
   isDirectRequest?: boolean;
   requestExpiresAt?: string | null;
   petAggression?: string | null;
@@ -243,8 +244,9 @@ export default function JobsScreen() {
 
   // Finished jobs stay in myJobs only so today's earnings can add them up; they are not 'left'.
   const activeJobs = myJobs.filter((j) => j.status !== 'completed' && j.status !== 'cancelled');
+  const today = new Date().toDateString();
   const todayEarnings = myJobs
-    .filter((j) => j.status === 'completed')
+    .filter((j) => j.status === 'completed' && !!j.completedAt && new Date(j.completedAt).toDateString() === today)
     .reduce((s, j) => s + j.partnerPayout, 0);
 
   return (
@@ -311,7 +313,7 @@ export default function JobsScreen() {
 
               {/* metrics row */}
               <View style={styles.metrics}>
-                <Metric v={`₹${todayEarnings}`} k="Today" />
+                <Metric v={inr(todayEarnings)} k="Today" />
                 <Metric v={String(activeJobs.length)} k="Jobs left" />
                 <Metric v={ratingText} k="Rating" />
               </View>
@@ -361,7 +363,7 @@ export default function JobsScreen() {
               <Icon name="pin" size={13} color={colors.textMuted} />
               <Text style={styles.incomingAddress}>{incomingJob.addressLine}</Text>
             </View>
-            <Text style={styles.incomingPayout}>₹{incomingJob.partnerPayout}</Text>
+            <Text style={styles.incomingPayout}>{inr(incomingJob.partnerPayout)}</Text>
             <View style={styles.incomingActions}>
               <Button variant="outline" size="sm" onPress={handleDismissIncoming} style={{ flex: 1 }}>
                 {incomingJob.direct ? 'Decline' : 'Dismiss'}
@@ -413,7 +415,7 @@ function OpenJobCard({ job, claiming, onClaim, onDecline }: { job: PartnerJobCar
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={styles.jobcardTitleRow}>
             <Text style={styles.jobcardName} numberOfLines={1}>{job.packageName ?? job.petBreed}</Text>
-            <Text style={styles.jobcardPayout}>{job.salaried ? 'Team job' : `₹${job.partnerPayout}`}</Text>
+            <Text style={styles.jobcardPayout}>{job.salaried ? 'Team job' : inr(job.partnerPayout)}</Text>
           </View>
           <Text style={styles.jobcardMeta} numberOfLines={1}>{job.petName} · {job.petSpecies === 'cat' ? 'Cat' : 'Dog'} · {job.petBreed} · {job.petSize}{job.petWeightKg ? `, ${job.petWeightKg}kg` : ''}</Text>
           <View style={styles.pillRow}>
@@ -458,7 +460,7 @@ function AssignedJobCard({ job }: { job: PartnerJobCard }) {
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={styles.jobcardTitleRow}>
             <Text style={styles.jobcardName} numberOfLines={1}>{job.packageName ?? `${job.durationMinutes ?? ''} min walk`}</Text>
-            <Text style={styles.jobcardPayout}>₹{job.partnerPayout}</Text>
+            <Text style={styles.jobcardPayout}>{inr(job.partnerPayout)}</Text>
           </View>
           <Text style={styles.jobcardMeta} numberOfLines={1}>{job.petName} · {job.petSpecies === 'cat' ? 'Cat' : 'Dog'} · {job.petBreed} · {job.customerName}</Text>
           <View style={styles.pillRow}>

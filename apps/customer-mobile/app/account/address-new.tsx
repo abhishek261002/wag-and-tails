@@ -160,7 +160,7 @@ export default function AddAddressScreen() {
   const serviceBanner = place && (
     place.serviceable
       ? <Text style={[styles.banner, styles.bannerOk]}>✓ We serve {place.serviceCity}</Text>
-      : <Text style={[styles.banner, styles.bannerWarn]}>We are not in {place.city || 'this area'} yet. We serve Kanpur, Lucknow and Delhi. You can still save it.</Text>
+      : <Text style={[styles.banner, styles.bannerWarn]}>Grooming and dog walking are not available in {place.city || 'this area'} yet. You can still save this address.</Text>
   );
 
   // ------------------------------------------------------------------ step 2

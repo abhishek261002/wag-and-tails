@@ -77,6 +77,8 @@ export const useAuthStore = create<AuthState>((set) => ({
       storage.deleteItem(USER_KEY),
       storage.deleteItem(ROLE_KEY),
     ]);
+    // The next person to sign in must not see this account's cart.
+    await import('./cart').then((m) => m.cart.reset()).catch(() => {});
     set({ accessToken: null, refreshToken: null, userId: null, role: null, isAuthenticated: false });
   },
 

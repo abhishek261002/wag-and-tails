@@ -10,6 +10,8 @@ import { WpBookingsService } from '../wp/wp-bookings.service.js';
 import { WpJobsService } from '../wp/wp-jobs.service.js';
 import { WpStoreService } from '../wp/wp-store.service.js';
 import { escalationDeadline } from '../wp/wp-link.js';
+import { expectedPayout } from '../commission/money.js';
+import { BUSINESS_CONFIG } from '../common/config.js';
 
 export type { PaymentProvider };
 
@@ -201,7 +203,7 @@ export class PaymentsService {
       petBreed: booking.petBreed,
       scheduledAt: booking.scheduledAt ? booking.scheduledAt.toISOString() : null,
       addressLine: booking.addressLine,
-      partnerPayout: Math.round(Number(booking.total) * 0.8),
+      partnerPayout: Math.round(expectedPayout(booking, BUSINESS_CONFIG.PLATFORM_COMMISSION_RATE * 100)),
     };
 
     if (!isLocationFilteringEnabled()) {

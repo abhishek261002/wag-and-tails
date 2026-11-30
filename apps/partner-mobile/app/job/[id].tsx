@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking, Image, TextInput, KeyboardAvoidingView } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, SlideToComplete, LiveMapView, Icon, useElapsedSeconds } from '@wag/ui-mobile';
+import { Button, Card, SlideToComplete, LiveMapView, Icon, useElapsedSeconds, inr } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import { CollectPaymentCard } from '../../src/components/CollectPaymentCard';
@@ -490,31 +490,7 @@ export default function JobDetailScreen() {
             <Icon name="wallet" size={15} color={colors.textPrimary} />
             <Text style={styles.sectionTitle}>Your Payout</Text>
           </View>
-          <View style={styles.payoutRow}>
-            <Text style={styles.payoutLabel}>Booking total{booking.paymentStatus === 'paid' ? ' (paid)' : ' (collect after service)'}</Text>
-            <Text style={styles.payoutValue}>₹{Number(booking.total)}</Text>
-          </View>
-          {booking.commissionPct != null && Number(booking.commissionPct) === 0 ? (
-            <View style={[styles.payoutRow, styles.payoutTotal]}>
-              <Text style={styles.payoutTotalLabel}>Team job</Text>
-              <Text style={[styles.payoutValue, { color: colors.textMuted }]}>Salaried, no per-job split</Text>
-            </View>
-          ) : (
-            <>
-              <View style={styles.payoutRow}>
-                <Text style={styles.payoutLabel}>Platform fee{booking.commissionPct != null ? ` (${Number(booking.commissionPct)}%)` : ''}</Text>
-                <Text style={[styles.payoutValue, { color: colors.error }]}>
-                  -₹{booking.commissionAmount != null ? Number(booking.commissionAmount) : Math.round(Number(booking.total) * 0.20)}
-                </Text>
-              </View>
-              <View style={[styles.payoutRow, styles.payoutTotal]}>
-                <Text style={styles.payoutTotalLabel}>Your earnings</Text>
-                <Text style={styles.payoutTotalValue}>
-                  ₹{booking.partnerShareAmount != null ? Number(booking.partnerShareAmount) : Math.round(Number(booking.total) * 0.80)}
-                </Text>
-              </View>
-            </>
-          )}
+          <JobPayout booking={booking} />
         </Card>
 
         {/* Action buttons */}
@@ -649,6 +625,51 @@ export default function JobDetailScreen() {
         </View>
       </ScrollView>
     </KeyboardAvoidingView></SafeAreaView>
+  );
+}
+
+/**
+ * Who gets what. Coupons, reward points and discounts are paid for by Wag & Tails, so the partner's share is worked
+ * out on the full service value, which is what the customer pays plus any discount.
+ */
+function JobPayout({ booking }: { booking: any }) {
+  const total = Number(booking.total);
+  const discount = Number((booking.discountSource === 'partner' ? booking.partnerDiscountAmount : booking.discount) ?? 0);
+  const value = total + discount;
+  const pct = booking.commissionPct != null ? Number(booking.commissionPct) : null;
+  const team = pct === 0;
+  const fee = booking.commissionAmount != null ? Number(booking.commissionAmount) : Math.round(value * 0.2);
+  const earnings = booking.partnerShareAmount != null ? Number(booking.partnerShareAmount) : value - fee;
+  const paid = booking.paymentStatus === 'paid';
+  const row = (label: string, amount: string, tone?: string) => (
+    <View style={styles.payoutRow}>
+      <Text style={[styles.payoutLabel, { flex: 1, paddingRight: spacing[3] }]}>{label}</Text>
+      <Text style={[styles.payoutValue, tone ? { color: tone } : null]}>{amount}</Text>
+    </View>
+  );
+  return (
+    <>
+      {discount > 0 && row('Service value', inr(value))}
+      {discount > 0 && row('Customer discount, paid by Wag & Tails', inr(discount), colors.success)}
+      {row(`${discount > 0 ? 'Customer pays' : 'Booking total'}${paid ? ' (paid)' : ' (collect after service)'}`, inr(total))}
+      {team ? (
+        <View style={[styles.payoutRow, styles.payoutTotal]}>
+          <Text style={styles.payoutTotalLabel}>Team job</Text>
+          <Text style={[styles.payoutValue, { color: colors.textMuted }]}>Salaried, no per-job split</Text>
+        </View>
+      ) : (
+        <>
+          {row(`Platform fee${pct != null ? ` (${pct}%${discount > 0 ? ` of ${inr(value)}` : ''})` : ''}`, `− ${inr(fee)}`, colors.error)}
+          <View style={[styles.payoutRow, styles.payoutTotal]}>
+            <Text style={styles.payoutTotalLabel}>Your earnings</Text>
+            <Text style={styles.payoutTotalValue}>{inr(earnings)}</Text>
+          </View>
+          {earnings > total && booking.paymentMethod === 'cash_after_service' && (
+            <Text style={styles.payoutLabel}>You collect {inr(total)} from the customer. Wag & Tails owes you the other {inr(earnings - total)}.</Text>
+          )}
+        </>
+      )}
+    </>
   );
 }
 

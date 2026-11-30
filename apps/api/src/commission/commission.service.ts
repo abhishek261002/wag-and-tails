@@ -11,7 +11,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
-import { priceBooking } from './money.js';
+import { discountsOn, priceBooking, splitJob } from './money.js';
 import { isOverLimit, limitFor, loadActiveDiscounts, loadDues, loadSettings } from './queries.js';
 
 export interface Actor {
@@ -220,9 +220,10 @@ export class CommissionService {
     // Team partners are salaried (decision 8A): no commission split, no dues, no payout share.
     const salaried = partner.employmentType === 'team';
     const price = priceBooking({
-      // Website price as charged (after coupon and points); our own bookings start from subtotal and coupon.
-      subtotal: booking.wpRef ? Number(booking.total) : Number(booking.subtotal),
-      couponDiscount: booking.wpRef ? 0 : Number(booking.discount),
+      // The website's price is final: its full value is what is charged plus the discounts already taken off.
+      // Our own bookings start from the subtotal and coupon.
+      subtotal: booking.wpRef ? Number(booking.total) + Number(booking.discount) : Number(booking.subtotal),
+      couponDiscount: Number(booking.discount),
       partnerDiscountPct: !booking.wpRef && !salaried && pct && pct <= settings.maxPartnerDiscountPct ? pct : null,
       commissionPct: salaried ? 0 : partner.commissionPct == null ? settings.defaultCommissionPct : Number(partner.commissionPct),
     });
@@ -283,38 +284,56 @@ export class CommissionService {
         });
         return { mode: 'team' as const };
       }
-      let { commissionPct, commissionAmount, partnerShareAmount } = booking;
-      if (commissionAmount == null || partnerShareAmount == null || commissionPct == null) {
+      // The percentage is the one agreed when the job was accepted. The amounts are worked out again from the final
+      // price, which the desk may have changed since then.
+      let pct = booking.commissionPct == null ? null : Number(booking.commissionPct);
+      if (pct == null) {
         const [partner, settings] = await Promise.all([
           this.prisma.partnerProfile.findUniqueOrThrow({ where: { userId: partnerId }, select: { commissionPct: true } }),
           loadSettings(this.prisma),
         ]);
-        const p = priceBooking({
-          subtotal: Number(booking.total),
-          couponDiscount: 0,
-          partnerDiscountPct: null,
-          commissionPct: partner.commissionPct == null ? settings.defaultCommissionPct : Number(partner.commissionPct),
-        });
-        commissionPct = new Prisma.Decimal(p.commissionPct);
-        commissionAmount = new Prisma.Decimal(p.commissionAmount);
-        partnerShareAmount = new Prisma.Decimal(p.partnerShareAmount);
-        await this.prisma.booking.update({ where: { id: bookingId }, data: { commissionPct, commissionAmount, partnerShareAmount } });
+        pct = partner.commissionPct == null ? settings.defaultCommissionPct : Number(partner.commissionPct);
       }
+      const split = splitJob(Number(booking.total), discountsOn(booking), pct);
+      const commissionPct = new Prisma.Decimal(split.commissionPct);
+      const commissionAmount = new Prisma.Decimal(split.commissionAmount);
+      const partnerShareAmount = new Prisma.Decimal(split.partnerShareAmount);
+      await this.prisma.booking.update({ where: { id: bookingId }, data: { commissionPct, commissionAmount, partnerShareAmount } });
+      const ref = bookingId.slice(-8).toUpperCase();
 
       // Money the partner collected themselves (COD-style) is commission owed; only money the company holds
       // (paid online) becomes a payout.
       const paidOnline = booking.collectedAt == null && booking.paymentMethod !== 'cash_after_service' && booking.paymentStatus === 'paid';
       if (!paidOnline) {
         const dueBefore = (await loadDues(this.prisma, [partnerId])).get(partnerId) ?? 0;
-        await this.prisma.$transaction([
-          this.prisma.partnerLedgerEntry.create({
-            data: { partnerId, bookingId, type: 'commission_due', amount: commissionAmount, note: `Commission on booking #${bookingId.slice(-8).toUpperCase()}` },
-          }),
+        // The partner has the customer's money and keeps their share of the full value: the rest is the company's.
+        // With a big enough discount the customer paid less than that share, and the company owes the difference.
+        const owedByPartner = round2(Number(booking.total) - split.partnerShareAmount);
+        const owedToPartner = Math.max(0, -owedByPartner);
+        const fromDues = Math.min(Math.max(0, dueBefore), owedToPartner);
+        const toPayOut = round2(owedToPartner - fromDues);
+        const ledgerAmount = owedByPartner >= 0 ? owedByPartner : fromDues > 0 ? -fromDues : 0;
+        await this.prisma.$transaction(async (tx) => {
+          await tx.partnerLedgerEntry.create({
+            data: {
+              partnerId, bookingId, type: 'commission_due', amount: ledgerAmount,
+              note: owedByPartner >= 0 ? `Commission on booking #${ref}` : `Discount on #${ref} covered by Wag & Tails, taken off your dues`,
+            },
+          });
+          if (toPayOut > 0) {
+            await tx.payout.create({
+              data: {
+                partnerId, bookingId, grossAmount: split.serviceValue, commissionRate: split.commissionPct,
+                commissionAmount, netAmount: toPayOut, status: 'pending',
+                notes: `Customer discount on #${ref} covered by Wag & Tails (partner collected ₹${Number(booking.total)})`,
+              },
+            });
+          }
           // Legacy jobs completed before collection was tracked: mark the payment as collected.
-          this.prisma.booking.update({ where: { id: bookingId }, data: { paymentStatus: 'paid', collectedAt: booking.collectedAt ?? new Date(), collectedMethod: booking.collectedMethod ?? 'cash', collectedAmount: booking.collectedAmount ?? booking.total } }),
-        ]);
-        await this.notifyThresholds(partnerId, dueBefore, dueBefore + Number(commissionAmount));
-        return { mode: 'cash', commissionDue: Number(commissionAmount) };
+          await tx.booking.update({ where: { id: bookingId }, data: { paymentStatus: 'paid', collectedAt: booking.collectedAt ?? new Date(), collectedMethod: booking.collectedMethod ?? 'cash', collectedAmount: booking.collectedAmount ?? booking.total } });
+        });
+        await this.notifyThresholds(partnerId, dueBefore, dueBefore + ledgerAmount);
+        return { mode: 'cash', commissionDue: Math.max(0, owedByPartner), owedToPartner };
       }
 
       // Online booking: partner is owed their share, less anything they still owe the company.
@@ -327,9 +346,9 @@ export class CommissionService {
           data: {
             partnerId,
             bookingId,
-            grossAmount: booking.total,
+            grossAmount: split.serviceValue,
             commissionRate: Number(commissionPct),
-            commissionAmount: commissionAmount!,
+            commissionAmount,
             netAmount: net,
             status: net === 0 ? 'paid' : 'pending',
             paidAt: net === 0 ? new Date() : null,
@@ -490,19 +509,21 @@ export class CommissionService {
         select: {
           id: true, type: true, petName: true, completedAt: true, total: true, paymentMethod: true,
           commissionPct: true, commissionAmount: true, partnerShareAmount: true,
-          partnerDiscountAmount: true, discountSource: true,
+          discount: true, partnerDiscountAmount: true, discountSource: true,
         },
       }),
       this.prisma.payout.findMany({ where: { partnerId }, orderBy: { createdAt: 'desc' }, take: 20 }),
       this.getDuesStatus(partnerId),
     ]);
-    let collected = 0, share = 0, company = 0, cash = 0, online = 0;
+    let collected = 0, share = 0, company = 0, covered = 0, cash = 0, online = 0;
     for (const j of jobs) {
       const total = Number(j.total);
-      const c = j.commissionAmount == null ? 0 : Number(j.commissionAmount);
+      const mine = j.partnerShareAmount == null ? total - Number(j.commissionAmount ?? 0) : Number(j.partnerShareAmount);
       collected += total;
-      company += c;
-      share += j.partnerShareAmount == null ? total - c : Number(j.partnerShareAmount);
+      share += mine;
+      // What the company keeps once it has paid for the discounts; below zero when they were bigger than its fee.
+      company += total - mine;
+      covered += discountsOn(j);
       if (j.paymentMethod === 'cash_after_service') cash += total; else online += total;
     }
     const paid = payouts.filter((p) => p.status === 'paid').reduce((s, p) => s + Number(p.netAmount), 0);
@@ -517,6 +538,7 @@ export class CommissionService {
       totalCollected: round2(collected),
       yourShare: round2(share),
       companyShare: round2(company),
+      discountsCovered: round2(covered),
       collectedInCash: round2(cash),
       collectedOnline: round2(online),
       dues,
@@ -530,7 +552,7 @@ export class CommissionService {
         commissionPct: j.commissionPct == null ? null : Number(j.commissionPct),
         commissionAmount: j.commissionAmount == null ? null : Number(j.commissionAmount),
         yourShare: j.partnerShareAmount == null ? null : Number(j.partnerShareAmount),
-        discountAmount: Number(j.partnerDiscountAmount),
+        discountAmount: discountsOn(j),
         discountSource: j.discountSource,
       })),
     };

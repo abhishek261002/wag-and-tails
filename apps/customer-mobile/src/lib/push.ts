@@ -1,7 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
-import { router } from 'expo-router';
+import { router, useSegments } from 'expo-router';
 import { wagApi } from './api';
 import { getNotifications } from './notifications-module';
 import { useAuthStore } from '../store/auth.store';
@@ -68,7 +68,8 @@ export async function unregisterPush(): Promise<void> {
 export function openNotification(data: Record<string, any> | undefined) {
   try {
     if (data?.bookingId) {
-      router.push({ pathname: '/booking/[id]', params: { id: String(data.bookingId) } } as any);
+      // navigate, not push: if this booking is already open it is not stacked a second time.
+      router.navigate({ pathname: '/booking/[id]', params: { id: String(data.bookingId) } } as any);
     } else if (data?.petId) {
       router.push({ pathname: '/pet/[id]', params: { id: String(data.petId) } } as any);
     } else {
@@ -80,8 +81,23 @@ export function openNotification(data: Record<string, any> | undefined) {
 }
 
 /** Mount once in the root layout: registers the device after sign-in and routes taps. */
+// Taps already acted on. Android can hand the tap that started the app to both the listener and the "last
+// notification" check, and keeps answering the latter for as long as the app runs.
+const handledTaps = new Set<string>();
+
 export function usePushSetup() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
+  const [tapped, setTapped] = useState<{ data?: Record<string, any> } | null>(null);
+  // A tap that started the app waits until the app has landed on a real screen: opening one while it is still
+  // starting up does the work twice and can leave Back with nowhere to go.
+  const segments = useSegments() as string[];
+  const ready = !!segments[0] && segments[0] !== '(auth)';
+
+  useEffect(() => {
+    if (!tapped || !ready) return;
+    setTapped(null);
+    openNotification(tapped.data);
+  }, [tapped, ready]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -89,16 +105,20 @@ export function usePushSetup() {
     if (!Notifications) return;
     ensureHandler();
     registerPush();
-    const sub = Notifications.addNotificationResponseReceivedListener((resp) => {
+    const take = (resp: { notification: { request: { identifier: string; content: { data?: unknown } } } }) => {
+      const key = resp.notification.request.identifier;
+      if (handledTaps.has(key)) return;
+      handledTaps.add(key);
       const data = resp.notification.request.content.data as Record<string, any> | undefined;
-      openNotification(data);
+      setTapped({ data });
       const id = data?.notificationId;
       if (id) wagApi.client.patch(`/notifications/${id}/read`, {}).catch(() => {});
-    });
+    };
+    const sub = Notifications.addNotificationResponseReceivedListener(take);
     // App opened by tapping a notification while it was closed.
     Notifications.getLastNotificationResponseAsync()
       .then((resp) => {
-        if (resp) openNotification(resp.notification.request.content.data as Record<string, any>);
+        if (resp) take(resp);
       })
       .catch(() => {});
     return () => sub.remove();

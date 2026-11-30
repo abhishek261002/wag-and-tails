@@ -449,3 +449,42 @@ Method: today's preview APKs (commit b3daaf5) with only `assets/index.android.bu
 Checked on the emulator with the quick APKs and our own 30-minute walk #DAE28B99: customer sign-in, Bookings, start-code card (viewed on another tester's booking), Track during the walk, both timers (also after force-closing), end code appearing by itself at 30 minutes on the tracking screen and on the details page (matched the server), partner recording cash. No app crashes in the logs checked. The emulator camera froze at the after-photo; the user added the photo and finished the walk from their own app, and the server shows it completed and paid.
 
 Not checked: the duplicate job alert and walk notification tap in these APKs.
+
+## Round 14: tester feedback on the store, coupons and walks (29 Nov)
+
+| # | Where | What happens | Severity | Status |
+|---|---|---|---|---|
+| B65 | Both carts | Quantity could not reach 0: the app sent DELETE, the server had no DELETE route, and the error was hidden. | **High** | fixed: the app sends quantity 0; DELETE route added (needs deploy, fixes installed apps) |
+| B66 | Both stores | Adding to cart gave no visible sign. | Medium | fly-to-cart animation, "Added" state, quantity controls on cards and product pages |
+| B67 | Offers & Coupons | No way to copy a code. | Low | Copy button; paste checked |
+| B68 | Walk details | No cancel button while searching or accepted (the server allowed it). | **High** | fixed; checked on device |
+| B69 | Walk "Finding a walker" screen | A failed cancel was hidden and went Home; no cancel after the search timed out. | Medium | fixed in code; not checked on device |
+| B70 | Cart badge / Store tab | Badge counted products, not units; Store did not refresh after leaving the cart. | Medium | fixed: one shared cart |
+| B71 | Cart | Rows changed order after a quantity change, so the next tap hit another product (found while testing). | **High** | fixed in the app; server ordering added (needs deploy) |
+| B72 | Server cart | Quantity change accepted negative values and more than stock. | Medium | fixed, unit tests; needs deploy |
+
+Checked on the emulator (customer development build, test customer +919000000102): removal to 0 matches the server, animation (screen recordings), second size, "2 in cart · View", Copy, walk Cancel Request (#98CEB9BC cancelled). Cart logic checked with a script (rapid taps, refusal rollback, row order, sign-out). Partner store: same code, type-checked only, not opened on a device yet. Remove-button design (A corner cross, B side trash, C minus becomes trash) waiting for the user's choice; `REMOVE_STYLE` in packages/ui-mobile/src/CartRow.tsx is temporary.
+
+Test data added: customer +919000000102 (pet CartPup, cart, address), walks #1E8394C8, #102FD6D6, #3D59F1BE, #98CEB9BC (all cancelled). The shared QA customer's cart was left as the tester had it.
+
+### Round 14 follow-up (29 Nov)
+- User picked cart design B4 ("Remove" under a line); applied to both carts. Tapping a cart item's photo or name now opens the product (B73, missed before). Checked on the customer emulator: open by name, by photo, Back, Remove (matches server).
+- Checkout and My Cart redesign: PNG options only, in apps_build_apk/screens/checkout/ (made from a temporary preview; real checkout restored). Not built until approved.
+- Store coupons: /coupons/available?service=store returns none in website mode and the plugin has no list of WooCommerce coupons; FESTIVAL/PAMPER are grooming coupons.
+- address-new.tsx out-of-area text still says "We serve Kanpur, Lucknow and Delhi" (10 service cities now).
+- Test data: second address "Work" on +919000000102.
+
+## Round 15 (30 Nov): checkout redesign, three client reports, audit
+
+Local stack (API + local WordPress/WooCommerce); nothing on the VPS was touched.
+
+**Built (approved S1, C1, P1, M2 + "Show in app"):** My Cart savings banner and "You may also like"; checkout address card, drawer and add-address, order summary, coupons (Copy + Apply), payment list, bill details. Plugin 1.18.0 sends coupons ticked "Show in app". Checked on the customer app and the partner app (partner has no coupons), including one cash order each.
+
+**Found while testing and fixed:** checking a price with a coupon used up its usage limit; coupon messages showed HTML codes; "+ Cart" added a different size than the card's price on 35 of 124 products; the order page showed item prices after the coupon and then took it off again.
+
+**Client reports:**
+1. Lag when opened from a notification: partner notification taps stacked a new tab bar each time (3 taps needed 7 Back presses; now 1). Taps are handled once, after start-up; partner start-up no longer waits for the server. **Speed itself not measured: needs a real phone.**
+2. No checklist after the start code: the server did not send the package's services. Fixed on the server; seen on screen.
+3. Discounts and points taken from groomer pay: pay is now on the full service value; the company covers discounts (a cash shortfall is netted against dues, then paid out). Desk discounts were also not counted. **Jobs settled before the fix are not changed.**
+
+**Audit:** `docs/ux-audit.md` (report only).
