@@ -70,19 +70,39 @@ export class CancelMoneyService {
     }
 
     // 3. The coupon comes back (an app coupon is counted as used again; website coupons have no use limit).
-    if (d.couponBack && b.couponCode) await this.restoreCoupon(b.id, b.couponCode).catch((e) => this.logger.warn(`Coupon restore failed for ${b.id}: ${(e as Error).message}`));
+    if (d.couponBack && b.couponCode) await this.restoreCoupon(b.id, b.couponCode, b.customerId, d.couponReplacementIfExpired).catch((e) => this.logger.warn(`Coupon restore failed for ${b.id}: ${(e as Error).message}`));
 
     return out;
   }
 
   /** Give an app coupon back: the use stops counting for the customer and for the coupon's total. */
-  private async restoreCoupon(bookingId: string, code: string) {
-    const red = await this.prisma.couponRedemption.findFirst({ where: { bookingId, coupon: { code } } });
+  private async restoreCoupon(bookingId: string, code: string, customerId: string, replaceIfExpired: boolean) {
+    const red = await this.prisma.couponRedemption.findFirst({ where: { bookingId, coupon: { code } }, include: { coupon: true } });
     if (!red) return;
     await this.prisma.$transaction([
       this.prisma.couponRedemption.delete({ where: { id: red.id } }),
       this.prisma.coupon.update({ where: { id: red.couponId }, data: { timesUsed: { decrement: 1 } } }),
     ]);
+    // Our fault (the partner or we cancelled) and the coupon has run out: give the customer a fresh one of the same value.
+    if (replaceIfExpired && red.coupon.validUntil.getTime() < Date.now()) await this.replacementCoupon(red.coupon, customerId);
+  }
+
+  /** A new single-use copy of an expired app coupon, valid for 30 days, sent to the customer. */
+  private async replacementCoupon(c: { code: string; description: string; discountType: any; discountValue: any; maxDiscount: any; minOrderValue: any; applicableServices: string[] }, customerId: string) {
+    const code = `${c.code.slice(0, 12)}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+    const until = new Date(Date.now() + 30 * 86_400_000);
+    await this.prisma.coupon.create({
+      data: {
+        code, description: `Replacement for ${c.code}: ${c.description}`.slice(0, 200), discountType: c.discountType, discountValue: c.discountValue,
+        maxDiscount: c.maxDiscount, minOrderValue: c.minOrderValue, applicableServices: c.applicableServices,
+        usageLimitTotal: 1, usageLimitPerUser: 1, validFrom: new Date(), validUntil: until, isActive: true, source: 'app',
+      },
+    });
+    await this.notifications.sendPush(customerId, {
+      title: 'Here is a new coupon',
+      body: `Sorry about the cancellation. ${c.code} had expired, so use ${code} instead. It is valid for 30 days.`,
+      data: { type: 'coupon:replacement', code },
+    }).catch(() => {});
   }
 
   // ── Charges on the next booking ──────────────────────────────────────────────────────────────────────────────────

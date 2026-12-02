@@ -1,3 +1,4 @@
+import { createHmac, timingSafeEqual } from 'crypto';
 import { Injectable, Logger, BadRequestException, ForbiddenException, NotFoundException, ConflictException } from '@nestjs/common';
 import { createPaymentProvider, type PaymentProvider } from './payment-provider.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -98,10 +99,17 @@ export class PaymentsService {
     const ok = await this.provider.verifyPayment(providerPaymentId ?? '', existing.providerPaymentId ?? '', signature ?? '');
     if (!ok) throw new BadRequestException('Payment could not be verified');
 
-    // Only one caller flips pending -> paid; a concurrent duplicate confirm is a no-op.
+    return this.markPaid(paymentId, method, providerPaymentId ?? existing.providerPaymentId ?? undefined);
+  }
+
+  /**
+   * The money has arrived (the app confirmed it with a valid signature, or Razorpay told us itself by webhook).
+   * Only one caller flips pending -> paid, so the app and the webhook arriving together act once.
+   */
+  async markPaid(paymentId: string, method: string, providerPaymentId?: string) {
     const flipped = await this.prisma.payment.updateMany({
       where: { id: paymentId, status: { not: 'paid' } },
-      data: { status: 'paid', method, providerPaymentId: providerPaymentId ?? existing.providerPaymentId },
+      data: { status: 'paid', method, ...(providerPaymentId ? { providerPaymentId } : {}) },
     });
     const payment = await this.prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
     if (flipped.count === 0) return payment;
@@ -252,6 +260,71 @@ export class PaymentsService {
         this.logger.warn(`grooming job push to ${id} failed: ${(err as Error).message}`);
       }
     }
+  }
+
+  // ── Razorpay webhook ──────────────────────────────────────────────────────────────────────────────────────────
+
+  /** True when the webhook is switched on: a webhook secret is set. Without the secret no event can be trusted. */
+  get webhookEnabled() {
+    return !!process.env['RAZORPAY_WEBHOOK_SECRET'];
+  }
+
+  /** The signature Razorpay puts in X-Razorpay-Signature: HMAC-SHA256 of the exact bytes it sent, with the webhook secret. */
+  verifyWebhookSignature(rawBody: string, signature: string) {
+    const secret = process.env['RAZORPAY_WEBHOOK_SECRET'];
+    if (!secret || !signature) return false;
+    const expected = createHmac('sha256', secret).update(rawBody).digest('hex');
+    const a = Buffer.from(expected);
+    const b = Buffer.from(signature);
+    return a.length === b.length && timingSafeEqual(a, b);
+  }
+
+  /**
+   * One Razorpay event. Safe to receive twice and in any order with the app's own confirm call.
+   *   payment.captured / order.paid  mark the booking, order or partner dues paid even if the app was closed
+   *   refund.processed / refund.failed  update our record of the refund
+   * Everything else is acknowledged and ignored.
+   */
+  async handleWebhookEvent(ev: any): Promise<{ handled: string }> {
+    const type = String(ev?.event ?? '');
+    if (type === 'payment.captured' || type === 'order.paid') {
+      const pay = ev?.payload?.payment?.entity;
+      const orderId = String(pay?.order_id ?? ev?.payload?.order?.entity?.id ?? '');
+      const providerPaymentId = String(pay?.id ?? '');
+      if (!orderId || !providerPaymentId) return { handled: 'ignored' };
+      // The order id is kept in providerPaymentId until the payment is confirmed.
+      // (After the app has confirmed, it holds the payment id instead, so look for both.)
+      const payment = await this.prisma.payment.findFirst({ where: { providerPaymentId: { in: [orderId, providerPaymentId] } } });
+      if (payment) {
+        if (payment.status === 'paid') return { handled: 'already_paid' };
+        await this.markPaid(payment.id, String(pay?.method ?? 'upi'), providerPaymentId);
+        return { handled: 'payment_paid' };
+      }
+      // A partner paying commission dues.
+      const dues = await this.prisma.commissionPayment.findFirst({ where: { providerOrderId: orderId } });
+      if (dues) {
+        if (dues.status === 'paid') return { handled: 'already_paid' };
+        const flipped = await this.prisma.commissionPayment.updateMany({ where: { id: dues.id, status: 'pending' }, data: { status: 'paid', paidAt: new Date(), providerPaymentId } });
+        if (flipped.count) {
+          await this.prisma.partnerLedgerEntry.create({ data: { partnerId: dues.partnerId, type: 'commission_paid', amount: -Number(dues.amount), note: 'Paid online', createdBy: dues.partnerId } });
+        }
+        return { handled: 'dues_paid' };
+      }
+      return { handled: 'unknown_order' };
+    }
+    if (type === 'refund.processed' || type === 'refund.failed') {
+      const r = ev?.payload?.refund?.entity;
+      const id = String(r?.id ?? '');
+      if (!id) return { handled: 'ignored' };
+      const status = type === 'refund.processed' ? 'processed' : 'failed';
+      await this.prisma.refund.updateMany({ where: { providerRefundId: id }, data: { status } });
+      if (status === 'failed') {
+        // The money did not reach the customer: put the request back on the team's list.
+        await this.prisma.refundRequest.updateMany({ where: { providerRefundId: id }, data: { status: 'failed', failureReason: 'Razorpay could not complete this refund. Try again or refund by hand.' } });
+      }
+      return { handled: `refund_${status}` };
+    }
+    return { handled: 'ignored' };
   }
 
   async refund(paymentId: string, amount: number, reason: string) {

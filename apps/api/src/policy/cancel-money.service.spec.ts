@@ -7,6 +7,7 @@ const R = DEFAULT_APP_RULES;
 const NOW = new Date('2026-12-04T12:00:00Z');
 const inHours = (h: number) => new Date(NOW.getTime() + h * 3_600_000);
 
+const baseCoupon = { code: 'FIRST100', description: '₹100 off', discountType: 'flat', discountValue: 100, maxDiscount: null, minOrderValue: null, applicableServices: ['grooming'] };
 function fakePrisma(over: Record<string, unknown> = {}) {
   const created: Record<string, any[]> = { refundRequest: [], customerFee: [] };
   const p: any = {
@@ -16,8 +17,8 @@ function fakePrisma(over: Record<string, unknown> = {}) {
       create: jest.fn(async ({ data }: any) => { created['customerFee']!.push(data); return { id: 'fee1', ...data }; }),
       findMany: jest.fn(async () => []),
     },
-    couponRedemption: { findFirst: jest.fn(async () => ({ id: 'cr1', couponId: 'c1' })), delete: jest.fn(async () => ({})) },
-    coupon: { update: jest.fn(async () => ({})) },
+    couponRedemption: { findFirst: jest.fn(async () => ({ id: 'cr1', couponId: 'c1', coupon: { ...baseCoupon, validUntil: new Date(Date.now() + 86_400_000) } })), delete: jest.fn(async () => ({})) },
+    coupon: { update: jest.fn(async () => ({})), create: jest.fn(async ({ data }: any) => ({ id: 'c2', ...data })) },
     $transaction: jest.fn(async (ops: unknown[]) => Promise.all(ops)),
     ...over,
   };
@@ -30,7 +31,8 @@ const facts = (o: Record<string, unknown> = {}) => ({
   type: 'grooming' as const, status: 'assigned', paymentMethod: 'upi', paymentStatus: 'paid', total: 1200, couponCode: 'FIRST100',
   scheduledAt: inHours(30), firstStatus: 'pending_payment', acceptedAt: inHours(-5), ...o,
 });
-const svc = (p: any) => new CancelMoneyService(p, { sendPush: jest.fn(async () => undefined) } as any);
+const push = jest.fn(async () => undefined);
+const svc = (p: any) => new CancelMoneyService(p, { sendPush: push } as any);
 
 describe('cancellation money', () => {
   it('free cancel of a paid booking: full refund waits for approval, no charge, coupon returns', async () => {
@@ -73,6 +75,30 @@ describe('cancellation money', () => {
     await svc(p).settle(booking({ total: 800 }), cancelledByUs(800), { reason: 'Cancelled by the desk', kind: 'late_cancel' });
     expect(created['refundRequest']![0]).toMatchObject({ amount: 800 });
     expect(created['customerFee']).toHaveLength(0);
+  });
+
+  it('our fault and the coupon had expired: a fresh single-use coupon is made and sent; not when the coupon is still valid', async () => {
+    push.mockClear();
+    const expired = fakePrisma({
+      couponRedemption: { findFirst: jest.fn(async () => ({ id: 'cr1', couponId: 'c1', coupon: { ...baseCoupon, validUntil: new Date(Date.now() - 86_400_000) } })), delete: jest.fn(async () => ({})) },
+    });
+    await svc(expired.p).settle(booking(), cancelledByUs(1200), { reason: 'Partner withdrew', kind: 'late_cancel' });
+    const made = expired.p.coupon.create.mock.calls[0][0].data;
+    expect(made).toMatchObject({ discountValue: 100, usageLimitTotal: 1, usageLimitPerUser: 1, source: 'app', isActive: true });
+    expect(made.code).toMatch(/^FIRST100-[A-Z0-9]+$/);
+    expect(made.validUntil.getTime()).toBeGreaterThan(Date.now() + 29 * 86_400_000);
+    expect(push).toHaveBeenCalledWith('u1', expect.objectContaining({ data: expect.objectContaining({ type: 'coupon:replacement' }) }));
+    const valid = fakePrisma();
+    await svc(valid.p).settle(booking(), cancelledByUs(1200), { reason: 'Partner withdrew', kind: 'late_cancel' });
+    expect(valid.p.coupon.create).not.toHaveBeenCalled();
+  });
+
+  it('a customer-caused free cancel never makes a replacement, even for an expired coupon', async () => {
+    const expired = fakePrisma({
+      couponRedemption: { findFirst: jest.fn(async () => ({ id: 'cr1', couponId: 'c1', coupon: { ...baseCoupon, validUntil: new Date(Date.now() - 86_400_000) } })), delete: jest.fn(async () => ({})) },
+    });
+    await svc(expired.p).settle(booking(), decideCancel(facts(), NOW, R).d, { reason: 'Plans changed', kind: 'late_cancel' });
+    expect(expired.p.coupon.create).not.toHaveBeenCalled();
   });
 
   it('a repeated cancel does not create a second refund request', async () => {

@@ -65,6 +65,9 @@ describe('refunds wait for the team', () => {
     expect(m.b.refund).toMatchObject({ status: 'pending', amount: total });
     expect(m.b.fee).toBeNull();
 
+    const ov = await signedApi('GET', `${PANEL}/overview`);
+    expect(ov.b.refunds.count).toBeGreaterThanOrEqual(1);
+    expect(ov.b.refunds.amount).toBeGreaterThanOrEqual(total);
     const list = await signedApi('GET', `${PANEL}/refunds`, { query: { status: 'pending' } });
     expect(list.s).toBe(200);
     expect(list.b.items.some((x: any) => x.booking?.id === b.id)).toBe(true);

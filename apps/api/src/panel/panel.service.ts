@@ -80,12 +80,14 @@ export class PanelService {
       this.prisma.partnerProfile.count({ where: { status: { in: ['pending', 'approved'] }, aadhaarEnc: null } }),
     ]);
     const dues = await this.prisma.partnerLedgerEntry.aggregate({ _sum: { amount: true } });
+    const refunds = await this.prisma.refundRequest.aggregate({ where: { status: { in: ['pending', 'failed'] } }, _sum: { amount: true }, _count: true });
     return {
       partners: { pending, approved, online, aadhaarMissing },
       tickets: { open: openTickets, escalated },
       payouts: { count: payoutsDue._count, amount: round2(Number(payoutsDue._sum.netAmount ?? 0)) },
       duesOwed: round2(Math.max(0, Number(dues._sum.amount ?? 0))),
       insuranceNew,
+      refunds: { count: refunds._count, amount: round2(Number(refunds._sum.amount ?? 0)) },
     };
   }
 

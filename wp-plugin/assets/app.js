@@ -3293,6 +3293,7 @@ ADMIN.dashboard = function () {
       ['Partners waiting', o.partners.pending, 'partners', o.partners.pending > 0],
       ['Partners online now', `${o.partners.online} of ${o.partners.approved}`, 'partners', false],
       ['App support open', `${o.tickets.open}${o.tickets.escalated ? ' (' + o.tickets.escalated + ' escalated)' : ''}`, 'support', o.tickets.escalated > 0],
+      ['Refunds to approve', o.refunds ? `${money(o.refunds.amount)} (${o.refunds.count})` : '0', 'refunds', !!(o.refunds && o.refunds.count > 0)],
       ['Payouts due', `${money(o.payouts.amount)} (${o.payouts.count})`, 'payouts', false],
       ['Dues owed by partners', money(o.duesOwed), 'payouts', false],
       ['Partners without Aadhaar', o.partners.aadhaarMissing, 'partners', o.partners.aadhaarMissing > 0],

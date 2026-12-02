@@ -45,7 +45,8 @@ export class RazorpayPaymentProvider implements PaymentProvider {
   readonly name = 'razorpay';
   private readonly logger = new Logger('RazorpayPaymentProvider');
 
-  constructor(private keyId: string, private keySecret: string) {}
+  // `baseUrl` exists so tests can point this at a local fake Razorpay; production always uses Razorpay's own address.
+  constructor(private keyId: string, private keySecret: string, private baseUrl: string = RZP) {}
   get publicKey() {
     return this.keyId;
   }
@@ -55,7 +56,7 @@ export class RazorpayPaymentProvider implements PaymentProvider {
   }
 
   private async call(path: string, body: Record<string, unknown>): Promise<Record<string, any>> {
-    const res = await timedFetch(`${RZP}${path}`, {
+    const res = await timedFetch(`${this.baseUrl}${path}`, {
       method: 'POST',
       headers: { Authorization: this.auth(), 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
