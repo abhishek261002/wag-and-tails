@@ -21,6 +21,7 @@ import { PanelModule } from './panel/panel.module.js';
 import { ScheduleModule } from '@nestjs/schedule';
 import { RemindersModule } from './reminders/reminders.module.js';
 import { CommissionModule } from './commission/commission.module.js';
+import { PolicyModule } from './policy/policy.module.js';
 import { CouponsModule } from './coupons/coupons.module.js';
 import { MessagingModule } from './messaging/messaging.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
@@ -57,6 +58,7 @@ import { InsuranceModule } from './insurance/insurance.module.js';
     PaymentsModule,
     PayoutsModule,
     CommissionModule,
+    PolicyModule,
     CatalogImportModule,
     RemindersModule,
     CouponsModule,

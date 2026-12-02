@@ -736,6 +736,8 @@ model Booking {
   subtotal Decimal @default(0) @db.Decimal(10, 2)
   discount Decimal @default(0) @db.Decimal(10, 2)
   total    Decimal @default(0) @db.Decimal(10, 2)
+  // Earlier cancellation charges added to this booking's bill (already inside total).
+  feesAmount Decimal @default(0) @map("fees_amount") @db.Decimal(10, 2)
 
   // Payment
   couponCode    String?        @map("coupon_code")
@@ -1280,6 +1282,68 @@ model Refund {
   payment Payment @relation(fields: [paymentId], references: [id])
 
   @@map("refunds")
+}
+
+// ─── Cancellation money (policy/cancellation-policy.ts decides the numbers) ─────────────────────────────────────────────
+
+// A refund the team must approve before any money moves. Approve sends it to the payment provider (online payments) or
+// records a UPI payment made by hand (cash payments).
+model RefundRequest {
+  id               String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  bookingId        String?   @map("booking_id") @db.Uuid
+  orderId          String?   @map("order_id") @db.Uuid
+  customerId       String    @map("customer_id") @db.Uuid
+  paymentId        String?   @map("payment_id") @db.Uuid
+  // online = back to the original payment; cash = the team pays the customer by UPI.
+  mode             String    @default("online")
+  amount           Decimal   @db.Decimal(10, 2)
+  // What the policy asked for, before the team changed it.
+  amountAsked      Decimal   @map("amount_asked") @db.Decimal(10, 2)
+  // pending | paid | rejected | failed
+  status           String    @default("pending")
+  reason           String
+  decidedBy        String?   @map("decided_by") @db.Uuid
+  decidedByName    String?   @map("decided_by_name")
+  decidedAt        DateTime? @map("decided_at")
+  note             String?
+  upiRef           String?   @map("upi_ref")
+  providerRefundId String?   @map("provider_refund_id")
+  failureReason    String?   @map("failure_reason")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  @@unique([bookingId])
+  @@index([status, createdAt])
+  @@index([customerId])
+  @@map("refund_requests")
+}
+
+// A charge on a customer after a late cancellation, a missed visit or an arrived walker.
+//   owed    pay-after customer: added to their next booking's bill
+//   applied it is on a booking's bill, not paid yet
+//   kept    taken from an online payment already made
+//   waived  the team removed it
+model CustomerFee {
+  id               String    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  customerId       String    @map("customer_id") @db.Uuid
+  bookingId        String    @map("booking_id") @db.Uuid
+  // late_cancel | walk_now | walker_arrived | unavailable
+  kind             String
+  amount           Decimal   @db.Decimal(10, 2)
+  status           String    @default("owed")
+  appliedBookingId String?   @map("applied_booking_id") @db.Uuid
+  waivedBy         String?   @map("waived_by")
+  waivedNote       String?   @map("waived_note")
+  waivedAt         DateTime? @map("waived_at")
+  // What the partner of the cancelled booking earns once this fee is collected.
+  partnerId        String?   @map("partner_id") @db.Uuid
+  partnerPay       Decimal   @default(0) @map("partner_pay") @db.Decimal(10, 2)
+  partnerPaidAt    DateTime? @map("partner_paid_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  @@unique([bookingId, kind])
+  @@index([customerId, status])
+  @@map("customer_fees")
 }
 
 // ─── Payouts ─────────────────────────────────────────────────────────────────

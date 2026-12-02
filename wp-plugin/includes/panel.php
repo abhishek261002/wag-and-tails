@@ -172,6 +172,43 @@ function wt_api_panel_batch_paid( $in ) {
 	return $id ? wt_apps_call( 'POST', 'connector/panel/payouts/batches/' . $id . '/paid', array(), array_merge( array( 'reference' => sanitize_text_field( (string) ( $in['reference'] ?? '' ) ) ), wt_panel_who() ) ) : wt_err( 'Not found.', 'wt_404', 404 );
 }
 
+/* Refunds waiting for approval and charges on customers (cancellation money). */
+function wt_api_panel_refunds( $in ) {
+	$q = array();
+	if ( ! empty( $in['status'] ) ) {
+		$q['status'] = sanitize_key( $in['status'] );
+	}
+	return wt_apps_call( 'GET', 'connector/panel/refunds', $q );
+}
+
+function wt_api_panel_refund_action( $in ) {
+	$id     = wt_panel_id( $in['id'] ?? '' );
+	$action = sanitize_key( $in['action'] ?? '' );
+	if ( ! $id || ! in_array( $action, array( 'approve', 'reject', 'upi' ), true ) ) {
+		return wt_err( 'Not found.', 'wt_404', 404 );
+	}
+	$body = array();
+	foreach ( array( 'amount', 'note', 'upiRef' ) as $k ) {
+		if ( isset( $in[ $k ] ) ) {
+			$body[ $k ] = is_numeric( $in[ $k ] ) && 'amount' === $k ? (float) $in[ $k ] : sanitize_text_field( (string) $in[ $k ] );
+		}
+	}
+	return wt_apps_call( 'POST', 'connector/panel/refunds/' . $id . '/' . $action, array(), array_merge( $body, wt_panel_who() ) );
+}
+
+function wt_api_panel_fees( $in ) {
+	$q = array();
+	if ( ! empty( $in['status'] ) ) {
+		$q['status'] = sanitize_key( $in['status'] );
+	}
+	return wt_apps_call( 'GET', 'connector/panel/fees', $q );
+}
+
+function wt_api_panel_fee_waive( $in ) {
+	$id = wt_panel_id( $in['id'] ?? '' );
+	return $id ? wt_apps_call( 'POST', 'connector/panel/fees/' . $id . '/waive', array(), array_merge( array( 'note' => sanitize_text_field( (string) ( $in['note'] ?? '' ) ) ), wt_panel_who() ) ) : wt_err( 'Not found.', 'wt_404', 404 );
+}
+
 function wt_api_panel_tickets( $in ) {
 	$q = array();
 	if ( ! empty( $in['status'] ) ) {
@@ -235,6 +272,10 @@ add_action(
 			array( 'GET', 'panel/payouts', 'wt_panel_can', 'wt_api_panel_payouts' ),
 			array( 'POST', 'panel/payouts/batch', 'wt_can_admin', 'wt_api_panel_batch' ),
 			array( 'POST', 'panel/payouts/batches/' . $uuid . '/paid', 'wt_can_admin', 'wt_api_panel_batch_paid' ),
+			array( 'GET', 'panel/refunds', 'wt_panel_can', 'wt_api_panel_refunds' ),
+			array( 'POST', 'panel/refunds/' . $uuid . '/(?P<action>[a-z]+)', 'wt_panel_can', 'wt_api_panel_refund_action' ),
+			array( 'GET', 'panel/fees', 'wt_panel_can', 'wt_api_panel_fees' ),
+			array( 'POST', 'panel/fees/' . $uuid . '/waive', 'wt_panel_can', 'wt_api_panel_fee_waive' ),
 			array( 'GET', 'panel/tickets', 'wt_panel_can', 'wt_api_panel_tickets' ),
 			array( 'GET', 'panel/tickets/' . $uuid, 'wt_panel_can', 'wt_api_panel_ticket' ),
 			array( 'POST', 'panel/tickets/' . $uuid . '/(?P<action>[a-z]+)', 'wt_panel_can', 'wt_api_panel_ticket_action' ),

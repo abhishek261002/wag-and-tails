@@ -26,7 +26,7 @@
       ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#F07B2C"
+        "backgroundColor": "#4B1E01"
       }
     },
     "web": {
@@ -55,7 +55,7 @@
           "image": "./assets/splash.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#4A1E0B"
+          "backgroundColor": "#4B1E01"
         }
       ],
       "@maplibre/maplibre-react-native"

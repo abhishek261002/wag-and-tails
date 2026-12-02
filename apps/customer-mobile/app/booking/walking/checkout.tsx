@@ -13,6 +13,7 @@ import { OptionRow } from '../../../src/components/OptionRow';
 import { BookingFooter } from '../../../src/components/BookingFooter';
 import { PolicySheet } from '../../../src/components/CancelSheet';
 import { useWalkPrice } from '../../../src/lib/walkPrice';
+import { useOwedFees } from '../../../src/lib/owedFees';
 import { goBack, goTab } from '../../../src/lib/nav';
 import { useBookingConfig, websiteCity } from '../../../src/lib/website';
 
@@ -64,7 +65,8 @@ export default function WalkCheckoutScreen() {
   // A chosen walker's offer comes off the price when they accept; the server works it out again then.
   const pct = walkDraft.assignmentMode === 'specific' ? walkDraft.requestedPartnerDiscountPct : null;
   const discount = price !== null && pct ? Math.round(price * pct) / 100 : 0;
-  const total = price === null ? null : price - discount;
+  const owed = useOwedFees();
+  const total = price === null ? null : price - discount + owed.total;
 
   const handleConfirm = async () => {
     if (walkingOff) return;
@@ -169,6 +171,7 @@ export default function WalkCheckoutScreen() {
             <>
               <BillRow label={`${walkDraft.durationMinutes}-minute walk`} value={inr(price)} />
               {discount > 0 && <BillRow label={`${walkDraft.requestedPartnerName ?? 'Walker'} offers ${pct}% off`} value={`− ${inr(discount)}`} good />}
+              {owed.lines.map((l) => <BillRow key={l.label} label={l.label} value={inr(l.price)} />)}
               <View style={styles.rule} />
               <View style={styles.billRow}>
                 <Text style={styles.toPay}>You pay the walker</Text>

@@ -25,8 +25,9 @@ import { WpBookingsService } from '../wp/wp-bookings.service.js';
 import { WpJobsService } from '../wp/wp-jobs.service.js';
 import { WpOutboxService } from '../wp/wp-outbox.service.js';
 import { appRules, dateToIst, escalationDeadline } from '../wp/wp-link.js';
-import { reschedule as reschedulePolicy, stageOf } from '../policy/cancellation-policy.js';
-import { buildCancelQuote, cancelRecordText, CLOSED_STATUSES, type CancelFacts } from '../policy/cancel-quote.js';
+import { reschedule as reschedulePolicy, stageOf, cancelledByUs, refundTimingText } from '../policy/cancellation-policy.js';
+import { CancelMoneyService, type FeeKind } from '../policy/cancel-money.service.js';
+import { buildCancelQuote, cancelRecordText, decideCancel, CLOSED_STATUSES, type CancelFacts } from '../policy/cancel-quote.js';
 
 // App customers may move a booking themselves up to this many hours before it (set in the website's admin panel under
 // "Cancellations and refunds", or APP_SELF_SERVICE_CUTOFF_HOURS). Cancelling has its own rule: see policy/cancel-quote.ts.
@@ -122,7 +123,8 @@ export class BookingsService {
     private routing: RoutingService,
     private wpBookings: WpBookingsService,
     private wpJobs: WpJobsService,
-    private wpOutbox: WpOutboxService
+    private wpOutbox: WpOutboxService,
+    private money: CancelMoneyService
   ) {}
 
   // Turns the customer's dispatch choice into booking fields, after checking the chosen partner can
@@ -457,6 +459,11 @@ export class BookingsService {
   }) {
     const scheduledAt = this.assertSchedulable(data.scheduledAt);
 
+    // Too many late cancellations: only online payment is accepted.
+    if (data.paymentMethod === 'cash_after_service' && (await this.money.mustPayOnline(customerId))) {
+      throw new ConflictException({ code: 'PAY_ONLINE_REQUIRED', message: 'Pay after service is switched off for now because of recent late cancellations. Please pay online.' });
+    }
+
     // Validate pet ownership
     const pet = await this.prisma.pet.findFirst({ where: { id: data.petId, customerId } });
     if (!pet) throw new NotFoundException('Pet not found or not owned by customer');
@@ -495,7 +502,9 @@ export class BookingsService {
       discount = couponResult.discount;
     }
 
-    const total = subtotal - discount;
+    const feeLines = await this.money.owedLines(customerId);
+    const feesTotal = feeLines.reduce((s, f) => s + f.price, 0);
+    const total = subtotal - discount + feesTotal;
     const route = await this.resolveDispatch(data, { type: 'grooming', species: pet.species, cities: bookingCities(address.city) });
 
     // Get care notes for this pet (latest)
@@ -526,6 +535,7 @@ export class BookingsService {
         notes: data.notes ?? null,
         subtotal,
         discount,
+        feesAmount: feesTotal,
         total,
         couponCode: data.couponCode ?? null,
         paymentMethod: data.paymentMethod as PaymentMethod,
@@ -539,6 +549,7 @@ export class BookingsService {
       },
       include: { addOns: { include: { addOn: true } }, pet: true },
     });
+    if (feesTotal > 0) await this.money.applyOwed(customerId, booking.id).catch((e) => console.error(`Applying charges to ${booking.id} failed: ${(e as Error).message}`));
 
     return booking;
   }
@@ -580,6 +591,8 @@ export class BookingsService {
       const couponResult = await this.couponsService.apply(data.couponCode, 'walking', subtotal, customerId);
       discount = couponResult.discount;
     }
+    // Charges from earlier cancellations are added to the walker's bill.
+    const walkFees = (await this.money.owedLines(customerId)).reduce((s, f) => s + f.price, 0);
 
     const route = await this.resolveDispatch(data, { type: 'walking', species: pet.species, cities: bookingCities(address.city) });
     const careNote = await this.prisma.petCareNote.findFirst({
@@ -606,7 +619,8 @@ export class BookingsService {
         channel: 'app' as BookingChannel,
         subtotal,
         discount,
-        total: subtotal - discount,
+        feesAmount: walkFees,
+        total: subtotal - discount + walkFees,
         couponCode: data.couponCode ?? null,
         // There is no online payment step for walks: the walker collects cash or UPI before finishing the walk.
         // Set here rather than taken from the app, because older app versions still send "upi".
@@ -621,6 +635,7 @@ export class BookingsService {
       },
       include: { pet: true },
     });
+    if (walkFees > 0) await this.money.applyOwed(customerId, booking.id).catch((e) => console.error(`Applying charges to ${booking.id} failed: ${(e as Error).message}`));
     await this.wpBookings.walkChanged(booking.id, 'Booked');
 
     return booking;
@@ -740,6 +755,21 @@ export class BookingsService {
     return buildCancelQuote(await this.cancelFacts(booking));
   }
 
+  /** For the customer's booking page: the refund (waiting, approved, rejected) and any charge on a cancelled booking. */
+  async moneyStatus(bookingId: string, customerId: string) {
+    const booking = await this.prisma.booking.findFirst({ where: { id: bookingId, customerId }, select: { id: true } });
+    if (!booking) throw new NotFoundException('Booking not found');
+    const [refund, fee] = await Promise.all([
+      this.prisma.refundRequest.findUnique({ where: { bookingId } }),
+      this.prisma.customerFee.findUnique({ where: { bookingId_kind: { bookingId, kind: 'late_cancel' } } }).then((f) => f ?? this.prisma.customerFee.findFirst({ where: { bookingId } })),
+    ]);
+    return {
+      refund: refund ? { amount: Number(refund.amount), status: refund.status, note: refund.status === 'rejected' ? refund.note : null, mode: refund.mode } : null,
+      fee: fee ? { amount: Number(fee.amount), status: fee.status, kind: fee.kind } : null,
+      timing: refundTimingText(),
+    };
+  }
+
   async cancel(bookingId: string, requesterId: string, requesterRole: string, reason?: string) {
     const booking = await this.prisma.booking.findUniqueOrThrow({ where: { id: bookingId } });
 
@@ -749,20 +779,35 @@ export class BookingsService {
     }
 
     let note = reason;
+    let decision = cancelledByUs(booking.paymentStatus === 'paid' ? Number(booking.total) : 0);
+    let feeKind: FeeKind = 'late_cancel';
     if (requesterRole === 'customer') {
       // One rule for every customer cancel: what it costs, and when only the team can do it (policy/cancellation-policy.ts).
       const why = typeof reason === 'string' ? reason.trim().slice(0, 200) : '';
       if (!why) throw new BadRequestException({ code: 'REASON_REQUIRED', message: 'Please tell us why you are cancelling.' });
       if (CLOSED_STATUSES.includes(booking.status)) throw new BadRequestException('This booking is already finished.');
-      const quote = buildCancelQuote(await this.cancelFacts(booking));
+      const facts = await this.cancelFacts(booking);
+      const quote = buildCancelQuote(facts);
       if (!quote.canCancel) {
         throw new ForbiddenException({ code: 'SELF_SERVICE_CLOSED', message: quote.body });
       }
       note = cancelRecordText(quote, why);
+      const decided = decideCancel(facts);
+      decision = decided.d;
+      feeKind = booking.type === 'walking' ? (decided.walkKind === 'now' ? 'walk_now' : 'walker_arrived') : 'late_cancel';
     }
 
     const updated = await this.transition(bookingId, 'cancelled', requesterId, requesterRole, note);
-    if (booking.wpRef) await this.wpJobs.cancelled(bookingId, note || 'No reason given', requesterRole === 'customer' ? 'Customer (app)' : requesterRole);
+    // The money side: a refund for the team to approve, a charge kept or put on the next booking, the coupon back, and the
+    // partner's pay. A failure here must not undo the cancel; the desk sees the note and can fix the money by hand.
+    try {
+      await this.money.releaseApplied(bookingId);
+      await this.money.settle({ ...booking, partnerId: booking.partnerId }, decision, { reason: note || 'Cancelled', kind: feeKind });
+    } catch (e) {
+      console.error(`Cancel money for ${bookingId} failed: ${(e as Error).message}`);
+      if (booking.wpRef) await this.wpJobs.flag(bookingId, 'stopped', 'Cancelled, but the refund or charge could not be recorded. Please check it by hand.').catch(() => {});
+    }
+    if (booking.wpRef) await this.wpJobs.cancelled(bookingId, note || 'No reason given', requesterRole === 'customer' ? 'Customer (app)' : requesterRole, { keepPoints: !decision.pointsBack });
     if (booking.type === 'walking') await this.wpBookings.walkChanged(bookingId, 'Cancelled');
     if (booking.partnerId) {
       await this.wpJobs.tellPartner(booking.partnerId, bookingId, 'job:removed', 'Booking cancelled', `${booking.petName}'s ${booking.type} was cancelled${reason ? ': ' + reason : ''}.`, { status: 'cancelled' });
@@ -837,19 +882,22 @@ export class BookingsService {
     const name = user.profile ? `${user.profile.firstName} ${user.profile.lastName}`.trim() : 'App customer';
     const addressText = [address.line1, address.line2, address.city].filter(Boolean).join(', ');
 
+    // Charges from earlier cancellations are added to this bill as their own lines.
+    const feeLines = await this.money.owedLines(customerId);
+    const feesTotal = feeLines.reduce((s, f) => s + f.price, 0);
     const rec = await this.wpBookings.reserve({
       jobId: id, cityId: city.id, pkgWpId: pkg.wpId, petType: pet.species === 'cat' ? 'Cat' : 'Dog', petName: pet.name, breed: pet.breed,
       gender: pet.sex === 'female' ? 'Female' : 'Male', age: ageText(pet.dateOfBirth), aggression: pet.temperament,
       name: name.length >= 2 ? name : 'App customer', email: user.email, phone: user.phone, address: addressText, pincode: String(address.pincode),
       lat: address.lat, lng: address.lng, scheduledAt, coupon: data.couponCode ?? null, usePts: !!data.usePoints,
       notes: [data.notes, careNote?.note].filter(Boolean).join(' · ') || null,
-      extras: addOns.map((a) => ({ name: a.name, price: Number(a.price) })), payOnline,
+      extras: [...addOns.map((a) => ({ name: a.name, price: Number(a.price) })), ...feeLines.map((f) => ({ name: f.label, price: f.price }))], payOnline,
       expectTotal: typeof data.expectTotal === 'number' ? data.expectTotal : null,
     });
 
     const discount = Number(rec.discount ?? 0) + Number(rec.ptsDiscount ?? 0) + Number(rec.extraDiscount ?? 0);
     try {
-      return await this.prisma.booking.create({
+      const created = await this.prisma.booking.create({
         data: {
           id,
           type: 'grooming' as BookingType,
@@ -859,15 +907,16 @@ export class BookingsService {
           petCareNotes: careNote?.note ?? null,
           petAggression: rec.aggression ?? null,
           ...route,
-          packageId: pkg.id, packageName: pkg.name, packagePrice: Number(rec.subtotal ?? pkg.price) - addOns.reduce((s, a) => s + Number(a.price), 0),
+          packageId: pkg.id, packageName: pkg.name, packagePrice: Number(rec.subtotal ?? pkg.price) - addOns.reduce((s, a) => s + Number(a.price), 0) - feesTotal,
           scheduledAt,
           addressId: address.id,
           addressLine: `${address.line1}, ${address.city}`,
           channel: 'app' as BookingChannel,
           notes: data.notes ?? null,
-          subtotal: Number(rec.subtotal ?? 0),
+          subtotal: Number(rec.subtotal ?? 0) - feesTotal,
           discount,
           total: Number(rec.total ?? 0),
+          feesAmount: feesTotal,
           couponCode: rec.coupon || null,
           paymentMethod: data.paymentMethod as PaymentMethod,
           paymentStatus: 'pending' as const,
@@ -877,6 +926,9 @@ export class BookingsService {
         },
         include: { addOns: { include: { addOn: true } }, pet: true },
       });
+      // The charges are now on this booking's bill.
+      if (feesTotal > 0) await this.money.applyOwed(customerId, id).catch((e) => console.error(`Applying charges to ${id} failed: ${(e as Error).message}`));
+      return created;
     } catch (e) {
       // The slot is held on the website but our job could not be saved: release it so nobody is blocked.
       await this.wpOutbox.enqueue('action', `action:${id}:cancel`, { path: `bookings/${rec.id}/action`, body: { action: 'cancel', reason: 'Other', details: 'App booking could not be completed', actor: 'App' } }, null);

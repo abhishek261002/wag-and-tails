@@ -20,6 +20,12 @@ export interface PaginatedResponse<T> {
 }
 
 /** What cancelling or moving a booking costs right now, with the words to show (from the server's one rule set). */
+export interface BookingMoney {
+  refund: { amount: number; status: 'pending' | 'processing' | 'paid' | 'rejected' | 'failed'; note: string | null; mode: string } | null;
+  fee: { amount: number; status: 'owed' | 'applied' | 'kept' | 'waived'; kind: string } | null;
+  timing: string;
+}
+
 export interface CancelQuote {
   outcome: 'free' | 'fee' | 'contact_team' | 'team_decides' | 'not_allowed';
   canCancel: boolean;
@@ -153,6 +159,11 @@ export class BookingsApi {
   /** The charge, refund and wording if the customer cancels this booking now, and whether they can move it. */
   cancelQuote(bookingId: string): Promise<CancelQuote> {
     return this.client.get(`/bookings/${bookingId}/cancel-quote`);
+  }
+
+  /** Where the money stands on a cancelled booking: the refund and any charge. */
+  money(bookingId: string): Promise<BookingMoney> {
+    return this.client.get(`/bookings/${bookingId}/money`);
   }
 
   /** The cancellation policy text for the checkout screens. */

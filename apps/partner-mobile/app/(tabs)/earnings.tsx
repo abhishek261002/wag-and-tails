@@ -135,6 +135,21 @@ export default function EarningsScreen() {
           </>
         )}
 
+        {(earnings?.cancellationPay ?? []).length > 0 && (
+          <>
+            <Text style={styles.sectionTitle}>Cancellation pay</Text>
+            {earnings!.cancellationPay!.slice(0, 10).map((c) => (
+              <Card key={c.id} style={styles.payoutRow}>
+                <View style={styles.payoutLeft}>
+                  <Text style={styles.payoutNet}>Customer cancelled late</Text>
+                  <Text style={styles.payoutDate}>{new Date(c.paidAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</Text>
+                </View>
+                <Text style={styles.payoutNet}>+₹{c.amount}</Text>
+              </Card>
+            ))}
+          </>
+        )}
+
         {/* Recent payouts */}
         <Text style={styles.sectionTitle}>Recent Payouts</Text>
         {(earnings?.payouts ?? []).length === 0 ? (

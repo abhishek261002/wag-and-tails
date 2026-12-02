@@ -8,6 +8,7 @@ import { WpBookingsService } from './wp-bookings.service.js';
 import { WpConfigSyncService } from './wp-config-sync.service.js';
 import { selfServiceCutoffHours } from '../bookings/bookings.service.js';
 import { cancellationPolicyText } from '../policy/cancel-quote.js';
+import { CancelMoneyService } from '../policy/cancel-money.service.js';
 
 // Customer app (A1, B8): booking setup from the website, a price quote, points, website booking history, complaints.
 
@@ -16,12 +17,20 @@ import { cancellationPolicyText } from '../policy/cancel-quote.js';
 @UseGuards(AuthGuard('jwt'), RolesGuard)
 @Controller()
 export class WpCustomerController {
-  constructor(private prisma: PrismaService, private wp: WpBookingsService, private sync: WpConfigSyncService) {}
+  constructor(private prisma: PrismaService, private wp: WpBookingsService, private sync: WpConfigSyncService, private money: CancelMoneyService) {}
 
   private async phone(userId: string) {
     const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { phone: true } });
     if (!u?.phone) throw new NotFoundException('No mobile number on your account');
     return u.phone;
+  }
+
+  /** Charges from earlier cancellations that will be added to the next booking's bill. */
+  @Get('me/fees')
+  @Roles('customer')
+  async myFees(@CurrentUser() user: { sub: string }) {
+    const lines = await this.money.owedLines(user.sub);
+    return { lines, total: lines.reduce((s, l) => s + l.price, 0), mustPayOnline: await this.money.mustPayOnline(user.sub) };
   }
 
   /** The cancellation policy in plain words, from the numbers the client set in the website panel. */
@@ -63,11 +72,12 @@ export class WpCustomerController {
     const city = await this.wp.requireCity(addr?.city, body.cityId);
     const pet = body.petId ? await this.prisma.pet.findFirst({ where: { id: body.petId, customerId: user.sub } }) : null;
     const addOns = body.addOnIds?.length ? await this.prisma.addOn.findMany({ where: { id: { in: body.addOnIds }, isActive: true } }) : [];
+    const feeLines = await this.money.owedLines(user.sub);
     const q = await this.wp.quote({
       cityId: city.id, pkgWpId: pkg.wpId, petType: pet?.species === 'cat' ? 'Cat' : 'Dog', coupon: body.couponCode, usePts: !!body.usePoints,
-      phone: await this.phone(user.sub), extras: addOns.map((a) => ({ name: a.name, price: Number(a.price) })),
+      phone: await this.phone(user.sub), extras: [...addOns.map((a) => ({ name: a.name, price: Number(a.price) })), ...feeLines.map((f) => ({ name: f.label, price: f.price }))],
     });
-    return { ...q, cityId: city.id, cityName: city.name };
+    return { ...q, cityId: city.id, cityName: city.name, fees: { lines: feeLines, total: feeLines.reduce((s, f) => s + f.price, 0) } };
   }
 
   /** Points balance, history and the rules (B8, decision 10A). */

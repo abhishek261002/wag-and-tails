@@ -4,7 +4,7 @@ export { AuthApi } from './auth.api';
 export { PetsApi } from './pets.api';
 export type { GroomingHistoryEntry } from './pets.api';
 export { BookingsApi } from './bookings.api';
-export type { PaginatedResponse, BookingFilters, AvailableCoupon, CancelQuote, CancellationPolicyText } from './bookings.api';
+export type { PaginatedResponse, BookingFilters, AvailableCoupon, CancelQuote, CancellationPolicyText, BookingMoney } from './bookings.api';
 export { StoreApi } from './store.api';
 export { PartnerApi } from './partner.api';
 export type { ToolMedia, ToolsResponse } from './partner.api';

@@ -17,6 +17,8 @@ export interface BookingConfig {
 export interface WebsiteQuote {
   base: number; subtotal: number; coupon: string; discount: number; pointsUsed: number; ptsDiscount: number; total: number;
   points: number; mins: number; cityId: string; cityName: string;
+  /** Charges from earlier cancellations already inside subtotal and total. */
+  fees?: { lines: { label: string; price: number }[]; total: number };
 }
 export interface PointsEntry { id: string; pts: number; reason: string; created?: string; at?: string; ref?: string }
 export interface WebsiteBooking {
@@ -34,6 +36,11 @@ export class WebsiteApi {
 
   quote(input: { packageId: string; addressId: string; cityId?: string; couponCode?: string; usePoints?: boolean; addOnIds?: string[]; petId?: string }): Promise<WebsiteQuote> {
     return this.client.post('/grooming/quote', input);
+  }
+
+  /** Charges from earlier cancellations that will be added to the next booking's bill. */
+  myFees(): Promise<{ lines: { label: string; price: number }[]; total: number; mustPayOnline: boolean }> {
+    return this.client.get('/me/fees');
   }
 
   rewards(): Promise<{ connected: boolean; points: number; ledger: PointsEntry[]; rules?: RewardRules | null }> {

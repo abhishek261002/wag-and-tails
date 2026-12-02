@@ -13,7 +13,9 @@ import { goBack } from '../../src/lib/nav';
 import { LiveTrackingTile } from '../../src/components/LiveTrackingTile';
 import { CodeTile } from '../../src/components/CodeTile';
 import { CancelSheet, TeamSheet } from '../../src/components/CancelSheet';
-import type { CancelQuote } from '@wag/api-client';
+import type { BookingMoney, CancelQuote } from '@wag/api-client';
+
+const inr = (n: number) => `₹${Number.isInteger(n) ? n.toLocaleString('en-IN') : n.toFixed(2)}`;
 
 const STATUS_LABELS: Record<string, string> = {
   draft: 'Draft',
@@ -45,6 +47,7 @@ export default function BookingDetailScreen() {
   const [failed, setFailed] = useState(false);
   const [sheet, setSheet] = useState<'cancel' | 'reschedule' | null>(null);
   const [quote, setQuote] = useState<CancelQuote | null>(null);
+  const [money, setMoney] = useState<BookingMoney | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [redispatching, setRedispatching] = useState(false);
   const [pick, setPick] = useState<PartnerChoiceValue>({ assignmentMode: 'any', requestedPartnerId: null, requestedPartnerName: null, requestedPartnerDiscountPct: null });
@@ -58,6 +61,9 @@ export default function BookingDetailScreen() {
       // What cancelling or moving costs right now (also tells us if the partner is late). Not needed for finished bookings.
       if (CANCELLABLE.includes(b.status)) wagApi.bookings.cancelQuote(id).then(setQuote).catch(() => setQuote(null));
       else setQuote(null);
+      // A cancelled booking: where the refund or charge stands.
+      if (b.status === 'cancelled') wagApi.bookings.money(id).then(setMoney).catch(() => setMoney(null));
+      else setMoney(null);
     } catch {
       setFailed(true);
     }
@@ -179,6 +185,31 @@ export default function BookingDetailScreen() {
           </View>
         </Card>
 
+        {/* A cancelled booking: where the refund or the charge stands. */}
+        {isCancelled && money && (money.refund || money.fee) && (
+          <View style={styles.moneyCard}>
+            {money.refund && (
+              <>
+                <Text style={styles.moneyTitle}>
+                  {money.refund.status === 'paid' ? `Refund of ${inr(money.refund.amount)} approved`
+                    : money.refund.status === 'rejected' ? 'Refund not approved'
+                    : `Refund of ${inr(money.refund.amount)} · waiting for approval`}
+                </Text>
+                <Text style={styles.moneySub}>
+                  {money.refund.status === 'rejected' ? (money.refund.note || 'Please contact our team.') : money.refund.status === 'paid' && money.refund.mode !== 'online' ? 'Sent to you by UPI.' : money.timing}
+                </Text>
+              </>
+            )}
+            {money.fee && money.fee.status !== 'applied' && (
+              <Text style={[styles.moneySub, money.refund ? { marginTop: spacing[2] } : null]}>
+                {money.fee.status === 'waived' ? 'The cancellation charge was removed.'
+                  : money.fee.status === 'owed' ? `A ${inr(money.fee.amount)} cancellation charge will be added to your next booking.`
+                  : `A ${inr(money.fee.amount)} cancellation charge was kept.`}
+              </Text>
+            )}
+          </View>
+        )}
+
         {/* Only when the partner is more than 30 minutes late: the one thing worth a card on this page. */}
         {quote?.partnerLate && (
           <View style={styles.lateCard}>
@@ -299,6 +330,7 @@ export default function BookingDetailScreen() {
           ) : Number(booking.discount) > 0 ? (
             <Row label="Coupon discount" value={`-₹${booking.discount}`} valueColor={colors.success} />
           ) : null}
+          {Number(booking.feesAmount ?? 0) > 0 && <Row label="Earlier cancellation charges" value={`+₹${booking.feesAmount}`} />}
           <Row label={booking.paymentMethod === 'cash_after_service' ? 'You pay the partner' : 'Total'} value={`₹${booking.total}`} bold />
           <Row label="Payment" value={booking.paymentMethod?.replace(/_/g, ' ') ?? '—'} />
           <Row label="Status" value={booking.paymentStatus ?? '—'} />
@@ -443,6 +475,9 @@ const styles = StyleSheet.create({
   timelineNote: { fontFamily: 'Inter', fontSize: 12, color: colors.textSecondary, fontStyle: 'italic' },
   actions: { gap: spacing[3], marginTop: spacing[2] },
   actionBtn: {},
+  moneyCard: { backgroundColor: colors.biscuitLighter, borderRadius: radii.xl, padding: spacing[4], marginBottom: spacing[4] },
+  moneyTitle: { fontFamily: 'Inter', fontSize: 15, fontWeight: '800', color: colors.textPrimary },
+  moneySub: { fontFamily: 'Inter', fontSize: 12.5, color: colors.textSecondary, lineHeight: 18, marginTop: 3 },
   lateCard: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], backgroundColor: colors.marigoldBg, borderRadius: radii.xl, padding: spacing[4], marginBottom: spacing[4], borderWidth: 1, borderColor: colors.marigold },
   lateIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
   lateTitle: { fontFamily: 'Inter', fontSize: 15, fontWeight: '800', color: colors.textPrimary },

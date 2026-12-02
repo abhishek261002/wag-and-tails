@@ -10,6 +10,8 @@ import { WpClientService } from './wp-client.service.js';
 import { WpJobsService } from './wp-jobs.service.js';
 import { WpStoreService } from './wp-store.service.js';
 import { splitJob } from '../commission/money.js';
+import { CancelMoneyService } from '../policy/cancel-money.service.js';
+import { cancelledByUs } from '../policy/cancellation-policy.js';
 import { appRules, channelForSource, dateToIst, dobFromAge, escalationDeadline, istToDate, toAppPhone, toPluginPhone } from './wp-link.js';
 
 // B2: every booking made on the website or at the desk becomes a job partners can take, linked by its WT reference.
@@ -92,7 +94,8 @@ export class WpIngestService {
     private store: WpStoreService,
     private realtime: RealtimeGateway,
     private notifications: NotificationsService,
-    private moduleRef: ModuleRef
+    private moduleRef: ModuleRef,
+    private money: CancelMoneyService
   ) {}
 
   /** A signed message from the plugin: { type, ref, op, fromApp }. */
@@ -285,6 +288,10 @@ export class WpIngestService {
       });
       if (!done.count) return { action: 'noted', bookingId: b.id };
       await this.prisma.bookingStatusHistory.create({ data: { bookingId: b.id, status: 'cancelled', changedBy: b.customerId, note: `Cancelled on the desk: ${rec.cancelReason ?? ''}` } });
+      // Cancelled by the team: a full refund waits for approval and the coupon comes back (the team may change the amount there).
+      await this.money.releaseApplied(b.id).catch(() => {});
+      await this.money.settle(b, cancelledByUs(b.paymentStatus === 'paid' ? Number(b.total) : 0), { reason: `Cancelled by the desk: ${rec.cancelReason ?? ''}`.trim(), kind: 'late_cancel' })
+        .catch((e) => console.error(`Cancel money for ${b.id} failed: ${(e as Error).message}`));
       await this.tellParties(b, 'cancelled', 'Booking cancelled', `${b.petName}'s grooming was cancelled by the desk.`);
       return { action: 'cancelled', bookingId: b.id };
     }

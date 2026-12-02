@@ -634,6 +634,10 @@ function wt_desk_action( $ref, $in ) {
 			$b['cancelReason'] = $reason . ( $details ? ': ' . $details : '' );
 			$b['cancelledBy']  = $by;
 			$b['cancelledAt']  = wt_now_label();
+			if ( ! empty( $in['keepPoints'] ) && ! empty( $b['pointsUsed'] ) ) {
+				// A late cancellation: the points used are not given back (the apps' policy). Points earned are still reversed.
+				$b['ptsRefunded'] = true;
+			}
 			wt_booking_refund_points( $b );
 			wt_whatsapp( $b['phone'], 'cancelled', array( $first, $b['id'], $b['cancelReason'] ), sprintf( 'Hi %s, your grooming %s on %s at %s has been cancelled. Reason: %s.', $first, $b['id'], wt_fmt_date( $b['date'] ), $b['slot'], $b['cancelReason'] ) );
 			if ( ! empty( $b['email'] ) ) {

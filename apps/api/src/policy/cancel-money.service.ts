@@ -1,0 +1,164 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { mustPayOnline, round2, type Decision } from './cancellation-policy.js';
+import { appRules } from '../wp/wp-link.js';
+
+/** What the money side needs to know about a cancelled booking. */
+export interface CancelledBooking {
+  id: string;
+  customerId: string;
+  partnerId: string | null;
+  type: 'grooming' | 'walking';
+  paymentMethod: string | null;
+  paymentStatus: string;
+  total: number | { toString(): string };
+  couponCode: string | null;
+}
+
+export type FeeKind = 'late_cancel' | 'walk_now' | 'walker_arrived' | 'unavailable';
+
+const rs = (n: number) => `₹${Number.isInteger(n) ? n.toLocaleString('en-IN') : n.toFixed(2)}`;
+
+/**
+ * Everything that happens to money when a booking is cancelled, decided by policy/cancellation-policy.ts:
+ * a refund waits for the team to approve it, a charge is kept or put on the customer's next booking, the coupon comes
+ * back, and the partner is paid for a late cancel once the charge is collected.
+ * Safe to call twice for the same booking: each part is keyed on the booking.
+ */
+@Injectable()
+export class CancelMoneyService {
+  private readonly logger = new Logger(CancelMoneyService.name);
+
+  constructor(private prisma: PrismaService, private notifications: NotificationsService) {}
+
+  async settle(b: CancelledBooking, d: Decision, ctx: { reason: string; kind: FeeKind }) {
+    const out: { refundRequestId?: string; feeId?: string } = {};
+    const online = b.paymentStatus === 'paid';
+
+    // 1. A refund the team must approve.
+    if (online && d.refund > 0) {
+      const payment = await this.prisma.payment.findUnique({ where: { bookingId: b.id }, select: { id: true } });
+      const existing = await this.prisma.refundRequest.findUnique({ where: { bookingId: b.id }, select: { id: true } });
+      if (existing) out.refundRequestId = existing.id;
+      else {
+        const r = await this.prisma.refundRequest.create({
+          data: { bookingId: b.id, customerId: b.customerId, paymentId: payment?.id ?? null, mode: 'online', amount: d.refund, amountAsked: d.refund, reason: ctx.reason.slice(0, 300) },
+        });
+        out.refundRequestId = r.id;
+      }
+    }
+
+    // 2. A charge: kept from what was paid, or added to the next booking.
+    if (d.fee > 0) {
+      const status = d.feeOnNextBooking ? 'owed' : 'kept';
+      const partnerPay = b.partnerId ? round2(d.partnerPay) : 0;
+      try {
+        const fee = await this.prisma.customerFee.create({
+          data: {
+            customerId: b.customerId, bookingId: b.id, kind: ctx.kind, amount: d.fee, status,
+            partnerId: b.partnerId, partnerPay,
+            // Kept from an online payment: collected already, so the partner is credited now.
+            partnerPaidAt: status === 'kept' && partnerPay > 0 ? new Date() : null,
+          },
+        });
+        out.feeId = fee.id;
+      } catch (e) {
+        // The unique key means this booking already has its charge (a repeated call).
+        this.logger.warn(`Fee for ${b.id} was already recorded: ${(e as Error).message}`);
+      }
+    }
+
+    // 3. The coupon comes back (an app coupon is counted as used again; website coupons have no use limit).
+    if (d.couponBack && b.couponCode) await this.restoreCoupon(b.id, b.couponCode).catch((e) => this.logger.warn(`Coupon restore failed for ${b.id}: ${(e as Error).message}`));
+
+    return out;
+  }
+
+  /** Give an app coupon back: the use stops counting for the customer and for the coupon's total. */
+  private async restoreCoupon(bookingId: string, code: string) {
+    const red = await this.prisma.couponRedemption.findFirst({ where: { bookingId, coupon: { code } } });
+    if (!red) return;
+    await this.prisma.$transaction([
+      this.prisma.couponRedemption.delete({ where: { id: red.id } }),
+      this.prisma.coupon.update({ where: { id: red.couponId }, data: { timesUsed: { decrement: 1 } } }),
+    ]);
+  }
+
+  // ── Charges on the next booking ──────────────────────────────────────────────────────────────────────────────────
+
+  /** Unpaid charges that will be added to this customer's next booking. */
+  async owedFees(customerId: string) {
+    const rows = await this.prisma.customerFee.findMany({ where: { customerId, status: 'owed' }, orderBy: { createdAt: 'asc' } });
+    return { total: round2(rows.reduce((s, f) => s + Number(f.amount), 0)), fees: rows.map((f) => ({ id: f.id, kind: f.kind, amount: Number(f.amount), createdAt: f.createdAt, bookingId: f.bookingId })) };
+  }
+
+  /** The charges as bill lines for the checkout: "Late cancellation fee (12 Dec) ₹300". Many are combined into one line. */
+  async owedLines(customerId: string): Promise<{ label: string; price: number }[]> {
+    const rows = await this.prisma.customerFee.findMany({ where: { customerId, status: 'owed' }, orderBy: { createdAt: 'asc' } });
+    if (!rows.length) return [];
+    const day = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
+    const name: Record<string, string> = { late_cancel: 'Late cancellation fee', walk_now: 'Cancellation fee', walker_arrived: 'Walker arrived fee', unavailable: 'Missed visit fee' };
+    if (rows.length > 3) return [{ label: `Earlier cancellation charges (${rows.length})`, price: round2(rows.reduce((s, f) => s + Number(f.amount), 0)) }];
+    return rows.map((f) => ({ label: `${name[f.kind] ?? 'Cancellation fee'} (${day(f.createdAt)})`, price: Number(f.amount) }));
+  }
+
+  /** Put the customer's owed charges on a new booking's bill. Returns what was added. */
+  async applyOwed(customerId: string, bookingId: string) {
+    const owed = await this.prisma.customerFee.findMany({ where: { customerId, status: 'owed' } });
+    if (!owed.length) return 0;
+    await this.prisma.customerFee.updateMany({ where: { id: { in: owed.map((f) => f.id) }, status: 'owed' }, data: { status: 'applied', appliedBookingId: bookingId } });
+    return round2(owed.reduce((s, f) => s + Number(f.amount), 0));
+  }
+
+  /** The booking carrying the charges was cancelled before it was paid: they go back to "owed". */
+  async releaseApplied(bookingId: string) {
+    await this.prisma.customerFee.updateMany({ where: { appliedBookingId: bookingId, status: 'applied' }, data: { status: 'owed', appliedBookingId: null } });
+  }
+
+  /** The booking carrying the charges was paid or completed: the charges are collected and the partner is credited. */
+  async markCollected(bookingId: string) {
+    const rows = await this.prisma.customerFee.findMany({ where: { appliedBookingId: bookingId, status: 'applied' } });
+    if (!rows.length) return;
+    const now = new Date();
+    for (const f of rows) {
+      await this.prisma.customerFee.update({
+        where: { id: f.id },
+        data: { status: 'kept', partnerPaidAt: Number(f.partnerPay) > 0 && f.partnerId ? now : null },
+      });
+    }
+  }
+
+  /** The team removes a charge. Not collected means the partner is not paid for it either. */
+  async waive(feeId: string, by: { id: string; name: string }, note: string) {
+    const f = await this.prisma.customerFee.findUnique({ where: { id: feeId } });
+    if (!f) return null;
+    if (f.status === 'waived') return f;
+    const done = await this.prisma.customerFee.update({
+      where: { id: feeId },
+      data: { status: 'waived', waivedBy: by.name, waivedNote: note.slice(0, 300), waivedAt: new Date(), ...(f.status === 'kept' ? {} : { partnerPaidAt: null }) },
+    });
+    await this.notifications.sendPush(f.customerId, {
+      title: 'A charge was removed', body: `We removed the ${rs(Number(f.amount))} charge from your account.`, data: { type: 'fee:waived' },
+    }).catch(() => {});
+    return done;
+  }
+
+  // ── Repeated late cancellations ──────────────────────────────────────────────────────────────────────────────────
+
+  /** Late cancellations and missed visits in the last `lateCancelDays` days that were not waived. */
+  async lateTimes(customerId: string, now = new Date()): Promise<Date[]> {
+    const r = appRules();
+    const since = new Date(now.getTime() - r.lateCancelDays * 86_400_000);
+    const rows = await this.prisma.customerFee.findMany({
+      where: { customerId, createdAt: { gte: since }, status: { not: 'waived' }, kind: { in: ['late_cancel', 'unavailable'] } },
+      select: { createdAt: true },
+    });
+    return rows.map((x) => x.createdAt);
+  }
+
+  /** After too many late cancellations the customer may only pay online. */
+  async mustPayOnline(customerId: string, now = new Date()) {
+    return mustPayOnline(await this.lateTimes(customerId, now), now);
+  }
+}

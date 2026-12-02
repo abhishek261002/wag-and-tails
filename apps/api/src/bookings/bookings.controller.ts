@@ -105,6 +105,13 @@ export class BookingsController {
     return this.bookingsService.cancelQuote(id, user.sub);
   }
 
+  /** Where the money stands on a cancelled booking: the refund and any charge. */
+  @Get(':id/money')
+  @Roles('customer')
+  money(@Param('id') id: string, @CurrentUser() user: { sub: string }) {
+    return this.bookingsService.moneyStatus(id, user.sub);
+  }
+
   @Patch(':id/cancel')
   @Roles('customer', 'staff', 'admin')
   @HttpCode(HttpStatus.NO_CONTENT)

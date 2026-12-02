@@ -6,6 +6,7 @@ import { PanelService, type PanelCaller } from './panel.service.js';
 import { WpConfigSyncService } from '../wp/wp-config-sync.service.js';
 import { WpOutboxService } from '../wp/wp-outbox.service.js';
 import { WpStoreService } from '../wp/wp-store.service.js';
+import { RefundApprovalsService } from '../payments/refund-approvals.service.js';
 
 // The website plugin's panel pages (Partners, Partner money, Support, dashboard, customers, activity).
 // Server to server only: every call is signed with the connector secret (checkSigned), so a browser can never reach
@@ -23,7 +24,7 @@ function caller(src: Record<string, unknown> | undefined): PanelCaller {
 @SkipThrottle()
 @Controller('connector/panel')
 export class PanelController {
-  constructor(private panel: PanelService, private sync: WpConfigSyncService, private outbox: WpOutboxService, private store: WpStoreService) {}
+  constructor(private panel: PanelService, private sync: WpConfigSyncService, private outbox: WpOutboxService, private store: WpStoreService, private refunds: RefundApprovalsService) {}
 
   /** Is the link healthy: last price-list copy, writes waiting or failed. Owner only (the plugin checks the role). */
   @Get('system')
@@ -41,6 +42,38 @@ export class PanelController {
     if (action === 'store-sync') return this.store.syncCatalog();
     if (action === 'retry' && typeof b['id'] === 'string' && /^[0-9a-f-]{36}$/i.test(b['id'])) return this.outbox.retry(b['id']);
     throw new BadRequestException('Unknown action');
+  }
+
+  // ── Refunds to approve and charges (cancellation money) ──────────────────────────────────────────────────────────
+
+  @Get('refunds')
+  refundList(@Req() req: any, @Query() q: Record<string, string>) {
+    checkSigned(req);
+    return this.refunds.list(q);
+  }
+
+  @Post('refunds/:id/:action')
+  @HttpCode(200)
+  async refundAction(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Param('action') action: string, @Body() b: Record<string, unknown>) {
+    checkSigned(req);
+    const c = caller(b);
+    if (action === 'approve') return this.refunds.approve(id, c, b);
+    if (action === 'reject') return this.refunds.reject(id, c, b);
+    if (action === 'upi') return this.refunds.recordUpi(id, c, b);
+    throw new BadRequestException('Unknown action');
+  }
+
+  @Get('fees')
+  feeList(@Req() req: any, @Query() q: Record<string, string>) {
+    checkSigned(req);
+    return this.refunds.fees(q);
+  }
+
+  @Post('fees/:id/waive')
+  @HttpCode(200)
+  async feeWaive(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body() b: Record<string, unknown>) {
+    checkSigned(req);
+    return this.refunds.waive(id, caller(b), b);
   }
 
   @Get('overview')

@@ -1321,7 +1321,7 @@ function go(v) {
 function fromHash() {
   let v = location.hash.slice(1);
   if (!v) v = role === 'admin' ? 'admin' : role === 'staff' ? 'staff' : 'home';
-  if ((v === 'admin' && role !== 'admin') || (v === 'staff' && role !== 'staff' && role !== 'admin') || (v === 'account' && role !== 'customer') || (['partners', 'payouts', 'support'].includes(v) && role !== 'staff' && role !== 'admin') || (v === 'perf' && role !== 'staff') || (v === 'clients' && role !== 'staff' && role !== 'admin') || (v === 'gate' && role !== 'staff' && role !== 'admin') || (v === 'complaints' && role !== 'staff' && role !== 'admin') || (v === 'complaint' && role !== 'customer')) { if (!role) S.loginAs = (v === 'account' || v === 'complaint') ? 'customer' : v; v = role ? 'home' : 'login'; }
+  if ((v === 'admin' && role !== 'admin') || (v === 'staff' && role !== 'staff' && role !== 'admin') || (v === 'account' && role !== 'customer') || (['partners', 'payouts', 'refunds', 'support'].includes(v) && role !== 'staff' && role !== 'admin') || (v === 'perf' && role !== 'staff') || (v === 'clients' && role !== 'staff' && role !== 'admin') || (v === 'gate' && role !== 'staff' && role !== 'admin') || (v === 'complaints' && role !== 'staff' && role !== 'admin') || (v === 'complaint' && role !== 'customer')) { if (!role) S.loginAs = (v === 'account' || v === 'complaint') ? 'customer' : v; v = role ? 'home' : 'login'; }
   if (!allowed(v)) v = 'home';
   S.view = v;
 }
@@ -1329,7 +1329,7 @@ window.addEventListener('hashchange', () => { fromHash(); render(); window.scrol
 function render() {
   if (MAP) { MAP.remove(); MAP = null; MARK = null; }
   CHQ = [];
-  const bare = ['admin', 'staff', 'perf', 'clients', 'gate', 'complaints', 'partners', 'payouts', 'support'].includes(S.view);
+  const bare = ['admin', 'staff', 'perf', 'clients', 'gate', 'complaints', 'partners', 'payouts', 'refunds', 'support'].includes(S.view);
   const isBook = S.view === 'book' && isService();
   $('#app').className = isBook ? 'with-mbar' : 'with-tabs';
   const gated = role === 'staff' && ATT && ATT.required && !ATT.in;
@@ -3145,7 +3145,7 @@ function partnerDetail(id) {
       ${isOwner() ? `<div class="field"><label for="pm-limit">Dues limit for this partner (blank = default ${m.defaults ? money(m.defaults.commissionLimit) : ''})</label><input id="pm-limit" type="number" min="1" step="50" value="${m.commissionLimitOverride ?? ''}"></div>` : ''}</div>
       <div><button class="btn ghost sm" data-act="pt-commission" data-id="${esc(p.id)}">Save commission</button></div>
       <h4 style="font-family:var(--f-body)">Discounts for this partner</h4>
-      ${(m.discounts || []).length ? `<div class="stack" style="gap:4px">${m.discounts.map(x => `<div class="mini"><div><b>${x.percent}% off commission</b> · ${day(x.startsAt)} to ${day(x.endsAt)}${x.note ? ' · ' + esc(x.note) : ''}</div><div>${x.status === 'active' ? `<button class="btn ghost sm" data-act="pt-disc-stop" data-id="${esc(x.id)}" data-v="${esc(p.id)}" data-confirm>Stop</button>` : `<span class="pill neu">${esc(x.status)}</span>`}</div></div>`).join('')}</div>` : '<p class="small muted">None.</p>'}
+      ${(m.discounts || []).length ? `<div class="stack" style="gap:4px">${m.discounts.map(x => `<div class="mini"><div><b>${x.percent}% off the service price</b> · ${day(x.startsAt)} to ${day(x.endsAt)}${x.note ? ' · ' + esc(x.note) : ''}</div><div>${x.status === 'active' ? `<button class="btn ghost sm" data-act="pt-disc-stop" data-id="${esc(x.id)}" data-v="${esc(p.id)}" data-confirm>Stop</button>` : `<span class="pill neu">${esc(x.status)}</span>`}</div></div>`).join('')}</div>` : '<p class="small muted">None.</p>'}
       <div class="f2"><div class="field"><label for="pd-pct">New discount %</label><input id="pd-pct" type="number" min="1" max="${m.defaults ? m.defaults.maxPartnerDiscountPct : 50}"></div><div class="field"><label for="pd-days">For how many days</label><input id="pd-days" type="number" min="1" max="365" value="30"></div></div>
       <div class="field"><label for="pd-note">Note</label><input id="pd-note" type="text" maxlength="200"></div><div><button class="btn ghost sm" data-act="pt-disc-add" data-id="${esc(p.id)}">Add discount</button></div>
       ${isOwner() ? `<h4 style="font-family:var(--f-body)">Dues</h4><div class="f2"><div class="field"><label for="pdu-amt">Amount (₹)</label><input id="pdu-amt" type="number" step="1"></div><div class="field"><label for="pdu-note">Note</label><input id="pdu-note" type="text" maxlength="200"></div></div>
@@ -3224,24 +3224,62 @@ function activityView(entityId) {
   return `<h2>Activity log</h2><p class="muted">Who changed partners, money and Aadhaar access, and when.</p>` + view('act:' + (entityId || ''), () => api('panel/activity', {q: entityId ? {entityId} : {}}), d => d.list.length ? `<div class="tablewrap"><table><thead><tr><th>When</th><th>Who</th><th>What</th><th>Details</th></tr></thead><tbody>${d.list.map(r => `<tr><td class="small">${when(r.at)}</td><td>${esc(r.by)} <span class="small muted">${r.role === 'admin' ? 'owner' : esc(r.role)}</span></td><td>${esc(NAMES[r.action] || r.action)}</td><td class="small">${esc(r.entity)}${r.entityId ? ` · <button class="linkbtn" data-act="pt-open" data-id="${esc(r.entityId)}">${esc(r.entityId.slice(0, 8))}</button>` : ''}${r.changes && Object.keys(r.changes).length ? ' · ' + esc(JSON.stringify(r.changes).slice(0, 160)) : ''}</td></tr>`).join('')}</tbody></table></div>` : '<div class="card muted">Nothing recorded yet.</div>');
 }
 
+/* ---------- Refunds to approve and charges on customers (cancellation money) ---------- */
+S.rf = S.rf || {status: 'pending'};
+S.fe = S.fe || {status: 'owed'};
+const RF_PILL = {pending: ['Waiting', 'warn'], paid: ['Paid', 'ok'], rejected: ['Rejected', 'neu'], failed: ['Failed, try again', 'bad']};
+const FEE_KIND = {late_cancel: 'Late cancellation', walk_now: 'Walk Now cancel', walker_arrived: 'Walker arrived', unavailable: 'Not available'};
+const FEE_PILL = {owed: ['On next booking', 'warn'], applied: ['On a bill', 'warn'], kept: ['Collected', 'ok'], waived: ['Waived', 'neu']};
+function refundsView() {
+  if (!APPS_ON) return appsOff();
+  const f = S.rf, g = S.fe;
+  const refunds = view('rf:' + f.status, () => api('panel/refunds', {q: {status: f.status}}), d => `<div class="card stack"><h3>${f.status === 'pending' ? 'Waiting for approval' : f.status === 'paid' ? 'Refunded' : f.status === 'rejected' ? 'Rejected' : 'Failed'}</h3>
+    <p class="small muted">Approve sends the money back to the customer's original payment method. ${esc(d.refundDays || '')} You can change the amount before approving.</p>
+    ${d.items.length ? `<div class="tablewrap"><table><thead><tr><th>Booking</th><th>Customer</th><th>Why</th><th>Refund</th><th></th></tr></thead><tbody>
+    ${d.items.map(x => { const open = x.status === 'pending' || x.status === 'failed'; return `<tr>
+      <td><b>${esc(x.booking ? (x.booking.ref || x.booking.type) : '')}</b><div class="small muted">${esc(x.booking ? x.booking.petName : '')} · ${esc(x.booking ? x.booking.type : '')}</div><div class="small muted">${when(x.createdAt)}</div></td>
+      <td>${esc(x.customer ? x.customer.name : '')}<div class="small muted num">${esc(x.customer ? x.customer.phone : '')}</div></td>
+      <td class="small">${esc(x.reason)}${x.failureReason ? `<div class="small" style="color:var(--bad,#b3261e)">${esc(x.failureReason)}</div>` : ''}${x.note ? `<div class="small muted">${esc(x.note)}</div>` : ''}</td>
+      <td>${open ? `<input id="rf-amt-${esc(x.id)}" type="number" min="1" step="1" value="${x.amount}" style="width:96px" aria-label="Refund amount">${x.amountAsked !== x.amount ? `<div class="small muted">Policy: ${money(x.amountAsked)}</div>` : ''}` : `<b>${money(x.amount)}</b>${x.upiRef ? `<div class="small muted">UPI ${esc(x.upiRef)}</div>` : ''}`}</td>
+      <td>${open ? `<div class="stack" style="gap:6px">
+        <button class="btn sm" data-act="rf-approve" data-id="${esc(x.id)}" data-confirm>Approve</button>
+        <input id="rf-note-${esc(x.id)}" type="text" maxlength="200" placeholder="Reason, to reject" aria-label="Reason to reject" style="width:170px"><button class="btn ghost sm" data-act="rf-reject" data-id="${esc(x.id)}" data-confirm>Reject</button>
+        <input id="rf-upi-${esc(x.id)}" type="text" maxlength="60" placeholder="UPI reference" aria-label="UPI reference" style="width:170px"><button class="btn ghost sm" data-act="rf-upi" data-id="${esc(x.id)}" data-confirm>I paid by UPI</button></div>`
+        : `<span class="pill ${(RF_PILL[x.status] || ['', 'neu'])[1]}">${esc((RF_PILL[x.status] || [x.status])[0])}</span>${x.decidedBy ? `<div class="small muted">${esc(x.decidedBy)} · ${day(x.decidedAt)}</div>` : ''}`}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="muted">Nothing here.</p>'}</div>`);
+  const fees = view('fe:' + g.status, () => api('panel/fees', {q: {status: g.status}}), d => `<div class="card stack"><h3>Charges on customers</h3>
+    <p class="small muted">Kept from an online payment, or added to the customer's next booking if they pay after the service. Waive a charge if the customer had an emergency.</p>
+    <div class="row">${[['owed', 'On next booking'], ['kept', 'Collected'], ['waived', 'Waived'], ['', 'All']].map(([k, l]) => `<button class="chip ${g.status === k ? 'on' : ''}" data-act="fe-filter" data-v="${k}">${l}</button>`).join('')}</div>
+    ${d.items.length ? `<div class="tablewrap"><table><thead><tr><th>Customer</th><th>Booking</th><th>Charge</th><th>Status</th><th>Partner gets</th><th></th></tr></thead><tbody>
+    ${d.items.map(x => `<tr><td>${esc(x.customer ? x.customer.name : '')}<div class="small muted num">${esc(x.customer ? x.customer.phone : '')}</div></td>
+      <td>${esc(x.booking ? (x.booking.ref || x.booking.type) : '')}<div class="small muted">${day(x.createdAt)}</div></td>
+      <td><b>${money(x.amount)}</b><div class="small muted">${esc(FEE_KIND[x.kind] || x.kind)}</div></td>
+      <td><span class="pill ${(FEE_PILL[x.status] || ['', 'neu'])[1]}">${esc((FEE_PILL[x.status] || [x.status])[0])}</span>${x.waivedBy ? `<div class="small muted">${esc(x.waivedBy)}${x.waivedNote ? ': ' + esc(x.waivedNote) : ''}</div>` : ''}</td>
+      <td class="small">${x.partnerPay ? `${money(x.partnerPay)} ${x.partnerPaid ? '(credited)' : '(when collected)'}` : '–'}</td>
+      <td>${x.status !== 'waived' ? `<div class="stack" style="gap:6px"><input id="fe-note-${esc(x.id)}" type="text" maxlength="200" placeholder="Reason" aria-label="Reason to waive" style="width:150px"><button class="btn ghost sm" data-act="fe-waive" data-id="${esc(x.id)}" data-confirm>Waive</button></div>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nothing here.</p>'}</div>`);
+  return `<h2>Refunds and charges</h2><p class="muted">Every refund waits here for a person to approve it. Nothing is sent until you do.</p>
+    <div class="row">${[['pending', 'Waiting'], ['paid', 'Refunded'], ['rejected', 'Rejected'], ['failed', 'Failed']].map(([k, l]) => `<button class="chip ${f.status === k ? 'on' : ''}" data-act="rf-filter" data-v="${k}">${l}</button>`).join('')}</div>${refunds}${fees}`;
+}
+
 ADMIN.partners = partnersView;
+ADMIN.refunds = refundsView;
 ADMIN.payouts = payoutsView;
 ADMIN.support = supportView;
 ADMIN.activity = () => activityView(S.actEntity);
 (function addTabs() {
   const i = TABS.findIndex(([k]) => k === 'apps');
-  TABS.splice(i + 1, 0, ['partners', 'Partners'], ['payouts', 'Partner payouts'], ['support', 'App support']);
+  TABS.splice(i + 1, 0, ['partners', 'Partners'], ['payouts', 'Partner payouts'], ['refunds', 'Refunds'], ['support', 'App support']);
   const j = TABS.findIndex(([k]) => k === 'notifs');
   TABS.splice(j, 0, ['activity', 'Activity log']);
 })();
 const wrapPage = fn => () => (role === 'staff' || role === 'admin') ? `<div class="wrap stack" style="padding-block:24px 56px">${fn()}</div>` : pageLogin();
 PAGES.partners = wrapPage(partnersView);
 PAGES.payouts = wrapPage(payoutsView);
+PAGES.refunds = wrapPage(refundsView);
 PAGES.support = wrapPage(supportView);
 const _navItemsPanel = navItems;
 navItems = function () {
   const items = _navItemsPanel();
-  if (role === 'staff' && APPS_ON) items.splice(1, 0, ['partners', 'Partners'], ['payouts', 'Payouts'], ['support', 'App support']);
+  if (role === 'staff' && APPS_ON) items.splice(1, 0, ['partners', 'Partners'], ['payouts', 'Payouts'], ['refunds', 'Refunds'], ['support', 'App support']);
   return items;
 };
 
@@ -3341,6 +3379,12 @@ teamClick = async function (a, t, id, v) {
     case 'sys-store': t.disabled = true; await panelDo('panel/system/store-sync', {}, 'The shop was copied', () => { drop('sys'); rerenderKeep(); }); t.disabled = false; return true;
     case 'sys-retry': await panelDo('panel/system/retry', {rowId: id}, 'Sent again', () => { drop('sys'); rerenderKeep(); }); return true;
     case 'po-filter': S.po.status = v; rerenderKeep(); return true;
+    case 'rf-filter': S.rf.status = v; rerenderKeep(); return true;
+    case 'rf-approve': t.disabled = true; await panelDo(`panel/refunds/${id}/approve`, {amount: valOf('#rf-amt-' + id)}, 'Approved. The refund has been sent.', () => { drop('rf'); rerenderKeep(); }); t.disabled = false; return true;
+    case 'rf-reject': await panelDo(`panel/refunds/${id}/reject`, {note: valOf('#rf-note-' + id)}, 'Rejected', () => { drop('rf'); rerenderKeep(); }); return true;
+    case 'rf-upi': await panelDo(`panel/refunds/${id}/upi`, {upiRef: valOf('#rf-upi-' + id), amount: valOf('#rf-amt-' + id)}, 'Recorded. The customer has been told.', () => { drop('rf'); rerenderKeep(); }); return true;
+    case 'fe-filter': S.fe.status = v; rerenderKeep(); return true;
+    case 'fe-waive': await panelDo(`panel/fees/${id}/waive`, {note: valOf('#fe-note-' + id)}, 'Charge waived', () => { drop('fe'); rerenderKeep(); }); return true;
     case 'po-batch': { const ids = [...document.querySelectorAll('.po-pick:checked')].map(x => x.value); if (!ids.length) { toast('Tick the payouts to include first.'); return true; } await panelDo('panel/payouts/batch', {payoutIds: ids}, 'Batch created. Pay it, then mark it paid with the reference.', () => { drop('po'); drop('pov'); rerenderKeep(); }); return true; }
     case 'po-paid': await panelDo(`panel/payouts/batches/${id}/paid`, {reference: valOf('#pb-ref-' + id)}, 'Marked paid. Partners have been told.', () => { drop('po'); drop('pov'); rerenderKeep(); }); return true;
     case 'ms-save': await panelDo('panel/money', {defaultCommissionPct: valOf('#ms-pct'), commissionLimit: valOf('#ms-limit'), maxPartnerDiscountPct: valOf('#ms-disc')}, 'Rules saved', () => { drop('pm-set'); rerenderKeep(); }); return true;

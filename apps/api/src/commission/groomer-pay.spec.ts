@@ -51,7 +51,7 @@ describe('settling a finished job', () => {
       platformSettings: { upsert: jest.fn(async () => ({ defaultCommissionPct: 20, commissionLimit: 2000, maxPartnerDiscountPct: 30 })) },
       $transaction: jest.fn(async (fn: any) => fn(tx)),
     };
-    const service = new CommissionService(prisma as any, {} as any, { sendPush: jest.fn() } as any, {} as any);
+    const service = new CommissionService(prisma as any, {} as any, { sendPush: jest.fn() } as any, {} as any, { markCollected: jest.fn(async () => undefined) } as any);
     const result = await service.settle(row.id);
     return { result, ledger, payouts, saved: updates[0] };
   };

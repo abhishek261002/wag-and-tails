@@ -13,6 +13,7 @@ import { NotificationsService } from '../notifications/notifications.service.js'
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { discountsOn, priceBooking, splitJob } from './money.js';
 import { isOverLimit, limitFor, loadActiveDiscounts, loadDues, loadSettings } from './queries.js';
+import { CancelMoneyService } from '../policy/cancel-money.service.js';
 
 export interface Actor {
   sub: string;
@@ -37,7 +38,8 @@ export class CommissionService {
     private prisma: PrismaService,
     private payments: PaymentsService,
     private notifications: NotificationsService,
-    private audit: AuditLogService
+    private audit: AuditLogService,
+    private money: CancelMoneyService
   ) {}
 
   private log(actor: Actor, action: string, entityId: string | undefined, changes: Record<string, unknown>) {
@@ -261,6 +263,9 @@ export class CommissionService {
       data: { settledAt: new Date() },
     });
     if (claimed.count === 0) return null;
+
+    // Charges from earlier cancellations on this booking's bill are now collected (and their partners credited).
+    await this.money.markCollected(bookingId).catch((e) => this.logger.error(`markCollected failed for ${bookingId}: ${(e as Error).message}`));
 
     // Count the finished job on the partner's profile (it showed "0 jobs completed" forever). The claim above happens
     // once per booking, so this is exactly once; it is undone below if the claim has to be released for a retry.
@@ -502,7 +507,7 @@ export class CommissionService {
 
   /** Partner earnings screen: totals split by the ratio each job was actually done at, plus dues. */
   async getEarnings(partnerId: string) {
-    const [jobs, payouts, dues] = await Promise.all([
+    const [jobs, payouts, dues, cancelPay] = await Promise.all([
       this.prisma.booking.findMany({
         where: { partnerId, status: 'completed' },
         orderBy: { completedAt: 'desc' },
@@ -514,6 +519,8 @@ export class CommissionService {
       }),
       this.prisma.payout.findMany({ where: { partnerId }, orderBy: { createdAt: 'desc' }, take: 20 }),
       this.getDuesStatus(partnerId),
+      // What the partner earned when a customer cancelled late (credited once the charge was collected).
+      this.prisma.customerFee.findMany({ where: { partnerId, partnerPay: { gt: 0 }, partnerPaidAt: { not: null } }, orderBy: { partnerPaidAt: 'desc' }, take: 30 }),
     ]);
     let collected = 0, share = 0, company = 0, covered = 0, cash = 0, online = 0;
     for (const j of jobs) {
@@ -526,6 +533,7 @@ export class CommissionService {
       covered += discountsOn(j);
       if (j.paymentMethod === 'cash_after_service') cash += total; else online += total;
     }
+    for (const f of cancelPay) share += Number(f.partnerPay);
     const paid = payouts.filter((p) => p.status === 'paid').reduce((s, p) => s + Number(p.netAmount), 0);
     const pending = payouts.filter((p) => ['pending', 'requested', 'approved', 'processing'].includes(p.status)).reduce((s, p) => s + Number(p.netAmount), 0);
     return {
@@ -542,6 +550,7 @@ export class CommissionService {
       collectedInCash: round2(cash),
       collectedOnline: round2(online),
       dues,
+      cancellationPay: cancelPay.map((f) => ({ id: f.id, bookingId: f.bookingId, amount: Number(f.partnerPay), paidAt: f.partnerPaidAt, kind: f.kind })),
       recent: jobs.slice(0, 30).map((j) => ({
         bookingId: j.id,
         type: j.type,

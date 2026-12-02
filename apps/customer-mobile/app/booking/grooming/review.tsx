@@ -14,6 +14,7 @@ import { goBack, goHome, dismissFlow } from '../../../src/lib/nav';
 import { useBookingConfig, errorCode, errorMessage } from '../../../src/lib/website';
 import type { WebsiteQuote } from '@wag/api-client';
 import { PolicySheet } from '../../../src/components/CancelSheet';
+import { useOwedFees } from '../../../src/lib/owedFees';
 
 const PAYMENT_OPTIONS: { label: string; hint: string; value: 'upi' | 'cash_after_service'; icon: IconName }[] = [
   { label: 'Pay after service', hint: 'Pay your partner directly once the service is done', value: 'cash_after_service', icon: 'bag' },
@@ -27,6 +28,12 @@ export default function ReviewGroomingBookingScreen() {
   const [applyingCoupon, setApplyingCoupon] = useState(false);
   const [loading, setLoading] = useState(false);
   const [policyOpen, setPolicyOpen] = useState(false);
+  // After repeated late cancellations only online payment is offered.
+  const owedFees = useOwedFees();
+  const payOptions = owedFees.mustPayOnline ? PAYMENT_OPTIONS.filter((o) => o.value === 'upi') : PAYMENT_OPTIONS;
+  useEffect(() => {
+    if (owedFees.mustPayOnline && groomingDraft.paymentMethod === 'cash_after_service') updateGroomingDraft({ paymentMethod: 'upi' });
+  }, [owedFees.mustPayOnline, groomingDraft.paymentMethod, updateGroomingDraft]);
 
   const pkg = groomingDraft.package;
   const addOns = groomingDraft.addOns;
@@ -38,7 +45,10 @@ export default function ReviewGroomingBookingScreen() {
   const [quoting, setQuoting] = useState(false);
   const rules = cfg?.rewards;
 
-  const subtotal = website && quote ? quote.subtotal : (Number(pkg?.price ?? 0)) + addOns.reduce((s, a) => s + Number(a.price), 0);
+  // Charges from earlier cancellations sit inside the website's subtotal and total; show them on their own lines.
+  const feeLines = website && quote ? (quote.fees?.lines ?? []) : [];
+  const feesTotal = feeLines.reduce((s, l) => s + l.price, 0);
+  const subtotal = website && quote ? quote.subtotal - feesTotal : (Number(pkg?.price ?? 0)) + addOns.reduce((s, a) => s + Number(a.price), 0);
   const discount = website ? (quote?.discount ?? 0) : groomingDraft.discount;
   // What the customer will pay. A chosen partner's discount is known now; with "Find anyone" it depends on
   // who accepts. The server always recomputes at claim and never stacks it with a coupon (the bigger wins).
@@ -263,7 +273,7 @@ export default function ReviewGroomingBookingScreen() {
         {/* Payment Method */}
         <Section title="Payment Method">
           <View style={styles.paymentList}>
-            {PAYMENT_OPTIONS.map((opt) => {
+            {payOptions.map((opt) => {
               const active = groomingDraft.paymentMethod === opt.value;
               return (
                 <TouchableOpacity
@@ -288,6 +298,11 @@ export default function ReviewGroomingBookingScreen() {
               );
             })}
           </View>
+          {owedFees.mustPayOnline && (
+            <Text style={{ fontFamily: 'Inter', fontSize: 12, color: colors.textMuted, marginTop: spacing[2] }}>
+              Pay after service is switched off for now because of recent late cancellations.
+            </Text>
+          )}
         </Section>
 
         {/* Price breakdown */}
@@ -295,9 +310,10 @@ export default function ReviewGroomingBookingScreen() {
           <Section title="Price">
             {quote ? (
               <>
-                <Row label="Subtotal" value={`₹${quote.subtotal}`} />
+                <Row label="Subtotal" value={`₹${quote.subtotal - feesTotal}`} />
                 {quote.discount > 0 && <Row label={`Coupon ${quote.coupon}`} value={`-₹${quote.discount}`} valueStyle={{ color: colors.success }} />}
                 {quote.ptsDiscount > 0 && <Row label={`${quote.pointsUsed} points`} value={`-₹${quote.ptsDiscount}`} valueStyle={{ color: colors.success }} />}
+                {feeLines.map((l) => <Row key={l.label} label={l.label} value={`+₹${l.price}`} />)}
                 <Row label={groomingDraft.paymentMethod === 'cash_after_service' ? 'You pay the partner' : 'Total'} value={`₹${quote.total}`} bold />
                 <Text style={{ fontFamily: 'Inter', fontSize: 12, color: colors.textMuted, marginTop: spacing[2] }}>Same price as on wagandtails.in for {quote.cityName}.</Text>
               </>

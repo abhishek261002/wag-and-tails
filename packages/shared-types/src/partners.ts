@@ -60,6 +60,8 @@ export interface PartnerEarnings {
   collectedOnline: number;
   dues: DuesStatus;
   recent: EarningsJob[];
+  /** Pay for jobs a customer cancelled late, credited once the charge was collected (missing from older servers). */
+  cancellationPay?: Array<{ id: string; bookingId: string; amount: number; paidAt: string; kind: string }>;
 }
 
 export interface PayoutRequest {

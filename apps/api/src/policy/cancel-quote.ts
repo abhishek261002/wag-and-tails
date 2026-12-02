@@ -59,13 +59,13 @@ export interface CancelQuote {
 const rs = (n: number) => `₹${Number.isInteger(n) ? n.toLocaleString('en-IN') : n.toFixed(2)}`;
 const hoursText = (h: number) => `${h} hour${h === 1 ? '' : 's'}`;
 
-export function buildCancelQuote(f: CancelFacts, now: Date = new Date(), r: AppRules = appRules()): CancelQuote {
+/** The decision for a customer cancelling right now: the fee, the refund and what comes back. One place for the quote and the cancel. */
+export function decideCancel(f: CancelFacts, now: Date = new Date(), r: AppRules = appRules()) {
   const service: Service = f.type;
   const mode: PayMode = f.type === 'walking' || f.paymentMethod === 'cash_after_service' ? 'after' : 'online';
   const paid = f.paymentStatus === 'paid' ? round2(f.total) : 0;
   const stage = stageOf(f.status);
   const walkKind = f.type === 'walking' ? (f.firstStatus === 'searching_partner' ? 'now' : 'later') : undefined;
-  const word = f.type === 'walking' ? 'walker' : 'groomer';
 
   let d = customerCancel({ service, mode, paid, stage, scheduledAt: f.scheduledAt, now, walkKind, acceptedAt: f.acceptedAt }, r);
 
@@ -75,6 +75,12 @@ export function buildCancelQuote(f: CancelFacts, now: Date = new Date(), r: AppR
     : null;
   const isLate = !!late?.available;
   if (isLate && late) d = late;
+  return { d, isLate, mode, paid, stage, walkKind };
+}
+
+export function buildCancelQuote(f: CancelFacts, now: Date = new Date(), r: AppRules = appRules()): CancelQuote {
+  const { d, isLate, mode, paid, stage, walkKind } = decideCancel(f, now, r);
+  const word = f.type === 'walking' ? 'walker' : 'groomer';
 
   const canCancel = d.outcome === 'free' || d.outcome === 'fee';
   const labelPaid = mode === 'online' && paid > 0;

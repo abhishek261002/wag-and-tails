@@ -104,13 +104,13 @@ export class WpJobsService {
     }, b.id);
   }
 
-  async cancelled(bookingId: string, reason: string, who: string) {
+  async cancelled(bookingId: string, reason: string, who: string, opts: { keepPoints?: boolean } = {}) {
     if (!this.wp.enabled) return;
     const b = await this.load(bookingId);
     if (!b?.wpRef || b.wpStatus === 'Cancelled') return;
     await this.outbox.enqueue('action', `action:${b.id}:cancel`, {
       path: `bookings/${b.wpRef}/action`,
-      body: { action: 'cancel', reason: 'Other', details: `${reason} (${who})`.slice(0, 400), actor: who },
+      body: { action: 'cancel', reason: 'Other', details: `${reason} (${who})`.slice(0, 400), actor: who, ...(opts.keepPoints ? { keepPoints: true } : {}) },
     }, b.id);
   }
 

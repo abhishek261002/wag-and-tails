@@ -173,6 +173,9 @@ export function resetWorld() {
   sql(`delete from partner_discounts where note like 'audit%'`);
   // Writes that gave up in earlier runs (before a fix, or on purpose) must not colour this run's result.
   sql(`delete from wp_outbox where failed_at is not null`);
+  // Charges and refunds left by earlier runs would be added to this run's bills and switch pay-after off.
+  sql(`delete from customer_fees`);
+  sql(`delete from refund_requests`);
 }
 export const userId = (phone: string) => sql(`select id from users where phone='${phone}'`);
 
