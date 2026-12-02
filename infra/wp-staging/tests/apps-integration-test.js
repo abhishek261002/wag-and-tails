@@ -309,7 +309,7 @@ const jobByRef = (ref) => sql(`select id||'|'||status||'|'||coalesce(partner_id:
   // ── Self-service cut-off (6A) ──────────────────────────────────────────────────
   sql(`update bookings set scheduled_at=now()+interval '2 hours' where id='${payId}'`);
   r = await api(cust, 'PATCH', `/bookings/${payId}/cancel`, { reason: 'late' });
-  check('cancel inside 3 hours is refused (call the desk)', r.s === 403 && r.b.code === 'SELF_SERVICE_CLOSED', r.b);
+  check('cancel close to the time is allowed (nobody accepted yet: free) and is recorded', (r.s === 200 || r.s === 204) && /Cancelled by customer: late. Free/.test(sql(`select cancel_reason from bookings where id='${payId}'`)), { s: r.s, b: r.b });
 
   // ── B8 points and history; complaints ─────────────────────────────────────────
   console.log('\nB8 points, history, complaints');
@@ -353,8 +353,8 @@ const jobByRef = (ref) => sql(`select id||'|'||status||'|'||coalesce(partner_id:
   await api(ritika, 'PATCH', `/partner/jobs/${jobId6}/on-the-way`);
   await api(ritika, 'PATCH', `/partner/jobs/${jobId6}/arrived`);
   r = await api(ritika, 'POST', `/partner/jobs/${jobId6}/customer-not-available`, { photoUrl: 'https://example.com/door.jpg' });
-  check('"customer not available" refused before waiting 15 minutes', r.s === 409 && r.b.code === 'WAIT_LONGER', r.b);
-  sql(`update booking_status_history set changed_at=now()-interval '20 minutes' where booking_id='${jobId6}' and status='arrived'`);
+  check('"customer not available" refused before waiting 20 minutes', r.s === 409 && r.b.code === 'WAIT_LONGER', r.b);
+  sql(`update booking_status_history set changed_at=now()-interval '25 minutes' where booking_id='${jobId6}' and status='arrived'`);
   r = await api(ritika, 'POST', `/partner/jobs/${jobId6}/customer-not-available`, { photoUrl: 'https://example.com/door.jpg' });
   check('"customer not available" after waiting: desk flagged', r.s === 200 && jobByRef(ref6)[3] === 'customer_not_available', r.b);
   r = await api(ritika, 'POST', `/partner/jobs/${jobId6}/stop`, { reason: 'Dog is biting, not safe' });
@@ -362,11 +362,11 @@ const jobByRef = (ref) => sql(`select id||'|'||status||'|'||coalesce(partner_id:
   await drainOutbox();
   pb = await plugin(ref6);
   check('desk card shows the stop reason', /stopped/i.test(pb.job.flag || '') && /biting/.test(pb.job.flag || ''), pb.job);
-  wp(`$c = wt_config(); $c['settings']['appsCancelHours'] = 6; wt_save_config($c);`);
+  wp(`$c = wt_config(); $c['settings']['polRescheduleHours'] = 6; wt_save_config($c);`);
   await api(admin, 'POST', '/admin/wp/sync');
   r = await api(cust, 'GET', '/config/booking');
-  check('settings from the website reach the apps (cancel cut-off 6 h)', r.b.selfServiceCutoffHours === 6, r.b.selfServiceCutoffHours);
-  wp(`$c = wt_config(); $c['settings']['appsCancelHours'] = 3; wt_save_config($c);`);
+  check('settings from the website reach the apps (reschedule cut-off 6 h)', r.b.selfServiceCutoffHours === 6, r.b.selfServiceCutoffHours);
+  wp(`$c = wt_config(); $c['settings']['polRescheduleHours'] = 3; wt_save_config($c);`);
   await api(admin, 'POST', '/admin/wp/sync');
 
   // ── Safety net poll + status ───────────────────────────────────────────────────

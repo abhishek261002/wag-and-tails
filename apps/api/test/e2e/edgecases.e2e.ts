@@ -141,15 +141,22 @@ describe('timers', () => {
 });
 
 describe('customer rules (app)', () => {
-  it('cancel inside the cut-off is refused (call the desk); earlier is free and the partner is told', async () => {
+  it('cancel needs a reason; the quote shows the charge inside 12 hours; earlier is free and the partner is told', async () => {
     const a = await appBooking(istDate(7));
     await payLater(a.b.id);
-    sql(`update bookings set scheduled_at=now()+interval '2 hours' where id='${a.b.id}'`);
-    const late = await api(cust, 'PATCH', `/bookings/${a.b.id}/cancel`, { reason: 'late' });
-    expect(late.s).toBe(403);
-    expect(late.b.code).toBe('SELF_SERVICE_CLOSED');
-    sql(`update bookings set scheduled_at=now()+interval '3 days' where id='${a.b.id}'`);
     await claim(ritika, a.b.id);
+    sql(`update bookings set scheduled_at=now()+interval '2 hours' where id='${a.b.id}'`);
+    const quote = await api(cust, 'GET', `/bookings/${a.b.id}/cancel-quote`);
+    expect(quote.s).toBe(200);
+    expect(quote.b.fee).toBe(300);
+    expect(quote.b.canCancel).toBe(true);
+    expect(quote.b.reschedule.outcome).toBe('team_decides');
+    const noReason = await api(cust, 'PATCH', `/bookings/${a.b.id}/cancel`, {});
+    expect(noReason.s).toBe(400);
+    expect(noReason.b.code).toBe('REASON_REQUIRED');
+    sql(`update bookings set scheduled_at=now()+interval '3 days' where id='${a.b.id}'`);
+    const free = await api(cust, 'GET', `/bookings/${a.b.id}/cancel-quote`);
+    expect(free.b.fee).toBe(0);
     expect([200, 204]).toContain((await api(cust, 'PATCH', `/bookings/${a.b.id}/cancel`, { reason: 'Plans changed' })).s);
     expect(sql(`select status from bookings where id='${a.b.id}'`)).toBe('cancelled');
     await drainOutbox();
@@ -162,7 +169,8 @@ describe('customer rules (app)', () => {
     await claim(ritika, a.b.id);
     await api(ritika, 'PATCH', `/partner/jobs/${a.b.id}/on-the-way`, {});
     const r = await api(cust, 'PATCH', `/bookings/${a.b.id}/cancel`, { reason: 'changed my mind' });
-    expect(r.s).toBe(400);
+    expect(r.s).toBe(403);
+    expect(r.b.code).toBe('SELF_SERVICE_CLOSED');
     expect(sql(`select status from bookings where id='${a.b.id}'`)).toBe('partner_on_the_way');
   });
 

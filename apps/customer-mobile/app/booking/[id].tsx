@@ -12,6 +12,8 @@ import { PartnerChoice, type PartnerChoiceValue } from '../../src/components/Par
 import { goBack } from '../../src/lib/nav';
 import { LiveTrackingTile } from '../../src/components/LiveTrackingTile';
 import { CodeTile } from '../../src/components/CodeTile';
+import { CancelSheet, TeamSheet } from '../../src/components/CancelSheet';
+import type { CancelQuote } from '@wag/api-client';
 
 const STATUS_LABELS: Record<string, string> = {
   draft: 'Draft',
@@ -33,14 +35,16 @@ const STATUS_LABELS: Record<string, string> = {
 // A job is under way (or about to be): its status and codes can change while this page is open.
 const UNDER_WAY = ['assigned', 'accepted', 'partner_on_the_way', 'arrived', 'in_progress'];
 // Every stage before the partner sets off; a walk request is 'searching_partner', then 'accepted'.
-const CANCELLABLE = ['pending_payment', 'confirmed', 'needs_partner', 'searching_partner', 'assigned', 'accepted'];
+// Once the partner has set off the drawer sends the customer to the team instead of cancelling.
+const CANCELLABLE = ['pending_payment', 'confirmed', 'needs_partner', 'searching_partner', 'assigned', 'accepted', 'partner_on_the_way', 'arrived'];
 const RESCHEDULABLE = ['confirmed', 'needs_partner', 'assigned'];
 
 export default function BookingDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [booking, setBooking] = useState<any>(null);
   const [failed, setFailed] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
+  const [sheet, setSheet] = useState<'cancel' | 'reschedule' | null>(null);
+  const [quote, setQuote] = useState<CancelQuote | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [redispatching, setRedispatching] = useState(false);
   const [pick, setPick] = useState<PartnerChoiceValue>({ assignmentMode: 'any', requestedPartnerId: null, requestedPartnerName: null, requestedPartnerDiscountPct: null });
@@ -51,6 +55,9 @@ export default function BookingDetailScreen() {
     try {
       const b = await wagApi.bookings.get(id);
       setBooking(b);
+      // What cancelling or moving costs right now (also tells us if the partner is late). Not needed for finished bookings.
+      if (CANCELLABLE.includes(b.status)) wagApi.bookings.cancelQuote(id).then(setQuote).catch(() => setQuote(null));
+      else setQuote(null);
     } catch {
       setFailed(true);
     }
@@ -97,25 +104,21 @@ export default function BookingDetailScreen() {
   const isRequest = booking?.type === 'walking' && booking?.status === 'searching_partner';
   const cancelLabel = isRequest ? 'Cancel Request' : 'Cancel Booking';
 
+  // The cancel drawer shows the charge or "free", the refund and the reasons; the numbers always come fresh from the server.
   const handleCancel = () => {
-    Alert.alert(cancelLabel, isRequest ? 'We will stop looking for a walker.' : 'Are you sure you want to cancel this booking?', [
-      { text: isRequest ? 'Keep looking' : 'No', style: 'cancel' },
-      {
-        text: 'Yes, Cancel', style: 'destructive',
-        onPress: async () => {
-          setCancelling(true);
-          try {
-            await wagApi.bookings.cancel(id!);
-            load();
-          } catch (err: any) {
-            Alert.alert('Could not cancel', err?.response?.data?.message ?? err?.message ?? 'Could not cancel booking');
-            load();
-          } finally {
-            setCancelling(false);
-          }
-        },
-      },
-    ]);
+    setQuote(null);
+    setSheet('cancel');
+    wagApi.bookings.cancelQuote(id!).then(setQuote).catch(() => { setSheet(null); Alert.alert('Could not check this booking', 'Please try again.'); });
+  };
+
+  const confirmCancel = async (reason: string) => {
+    try {
+      await wagApi.bookings.cancel(id!, reason);
+      setSheet(null);
+    } catch (err: any) {
+      Alert.alert('Could not cancel', err?.response?.data?.message ?? err?.message ?? 'Could not cancel booking');
+    }
+    await load();
   };
 
   const handleMessage = () => {
@@ -123,6 +126,8 @@ export default function BookingDetailScreen() {
   };
 
   const handleReschedule = () => {
+    // Close to the time the app cannot move it: the drawer sends the customer to the team.
+    if (quote && quote.reschedule.outcome !== 'free') { setSheet('reschedule'); return; }
     router.push({ pathname: '/booking/reschedule', params: { id: id! } } as any);
   };
 
@@ -173,6 +178,17 @@ export default function BookingDetailScreen() {
             />
           </View>
         </Card>
+
+        {/* Only when the partner is more than 30 minutes late: the one thing worth a card on this page. */}
+        {quote?.partnerLate && (
+          <View style={styles.lateCard}>
+            <View style={styles.lateIcon}><Icon name="clock" size={20} color={colors.marigoldDark} /></View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.lateTitle}>Your {partnerWord} is running late</Text>
+              <Text style={styles.lateSub}>You can cancel for free and get a full refund, or message them.</Text>
+            </View>
+          </View>
+        )}
 
         {/* The codes the customer reads out: start once the partner has arrived, end once the job is running. */}
         {booking.status === 'arrived' && !!booking.startOtp && (
@@ -358,7 +374,6 @@ export default function BookingDetailScreen() {
               onPress={handleCancel}
               variant="destructive"
               fullWidth
-              loading={cancelling}
               style={styles.actionBtn}
             >
               {cancelLabel}
@@ -366,6 +381,15 @@ export default function BookingDetailScreen() {
           )}
         </View>
       </ScrollView>
+
+      <CancelSheet visible={sheet === 'cancel'} quote={quote} noun={isRequest ? 'request' : isGrooming ? 'booking' : 'walk'} onClose={() => setSheet(null)} onConfirm={confirmCancel} />
+      <TeamSheet
+        visible={sheet === 'reschedule'}
+        title={`Reschedule this ${isGrooming ? 'booking' : 'walk'}?`}
+        headline="It is close to your appointment time"
+        body={quote?.rescheduleBody ?? 'Please call or message our team and we will help you.'}
+        onClose={() => setSheet(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -419,4 +443,8 @@ const styles = StyleSheet.create({
   timelineNote: { fontFamily: 'Inter', fontSize: 12, color: colors.textSecondary, fontStyle: 'italic' },
   actions: { gap: spacing[3], marginTop: spacing[2] },
   actionBtn: {},
+  lateCard: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], backgroundColor: colors.marigoldBg, borderRadius: radii.xl, padding: spacing[4], marginBottom: spacing[4], borderWidth: 1, borderColor: colors.marigold },
+  lateIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
+  lateTitle: { fontFamily: 'Inter', fontSize: 15, fontWeight: '800', color: colors.textPrimary },
+  lateSub: { fontFamily: 'Inter', fontSize: 12.5, color: colors.textSecondary, lineHeight: 18, marginTop: 3 },
 });

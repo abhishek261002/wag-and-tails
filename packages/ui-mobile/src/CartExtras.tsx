@@ -41,25 +41,35 @@ export function useCartSuggestions<P extends { id: string; variants?: unknown[] 
 
 /**
  * Keeps the suggestions where they are on screen when adding one makes the cart above them grow.
- * Spread `list` onto the FlatList and call `hold` when the suggestions are touched.
+ * Spread `list` onto the FlatList and call `hold` when the suggestions are touched or the cart is about to change.
+ * The place is kept until the customer scrolls the page. There is deliberately no time limit: a drawer can stay open
+ * for a long while, and on a slow phone the new cart row can take many seconds to appear.
  */
 export function useHoldScroll() {
   const ref = useRef<FlatList<any>>(null);
   const offset = useRef(0);
   const height = useRef(0);
-  const until = useRef(0);
+  const held = useRef(false);
+  const move = () => {
+    if (held.current) ref.current?.scrollToOffset({ offset: offset.current, animated: false });
+  };
   return {
-    hold: () => { until.current = Date.now() + 4000; },
+    hold: () => { held.current = true; },
     list: {
       ref,
       scrollEventThrottle: 16,
+      // The customer is scrolling: from here the page is theirs to place.
+      onScrollBeginDrag: () => { held.current = false; },
       onScroll: (e: NativeSyntheticEvent<NativeScrollEvent>) => { offset.current = e.nativeEvent.contentOffset.y; },
       onContentSizeChange: (_: number, next: number) => {
         const grown = next - height.current;
         height.current = next;
-        if (!grown || Date.now() > until.current) return;
+        if (!grown || !held.current) return;
         offset.current = Math.max(0, offset.current + grown);
-        ref.current?.scrollToOffset({ offset: offset.current, animated: false });
+        // Asked again shortly after: when the page is not yet that long on screen, the first request is ignored.
+        move();
+        requestAnimationFrame(move);
+        setTimeout(move, 350);
       },
     },
   };

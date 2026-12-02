@@ -3,11 +3,13 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, ActivityIndi
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
-import { Icon, useFlyToCart } from '@wag/ui-mobile';
+import { Icon, useFlyToCart, useProductLines, describeOptions, partnerPrices } from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
 import { cart } from '../../src/store/cart';
-import { CartButton } from '../../src/components/CartButton';
+import { CartButton, type CartButtonControls } from '../../src/components/CartButton';
 import { CartCountBadge } from '../../src/components/CartCountBadge';
+import { AddedBar } from '../../src/components/AddedBar';
+import { useAddedNotice } from '../../src/store/addedNotice';
 
 const PAGE_SIZE = 20;
 
@@ -40,6 +42,11 @@ export default function PartnerStoreScreen() {
 
   // The cart may have changed on the product page, in the cart or after an order.
   useFocusEffect(useCallback(() => { cart.refresh().catch(() => {}); }, []));
+  // "Added to cart" is about what was just done here: nothing old is shown on coming back, nothing is left on leaving.
+  useFocusEffect(useCallback(() => {
+    useAddedNotice.getState().hide();
+    return () => useAddedNotice.getState().hide();
+  }, []));
 
   const loadMore = async () => {
     if (fetchingMore.current || loading || products.length >= total) return;
@@ -97,33 +104,52 @@ export default function PartnerStoreScreen() {
             <TouchableOpacity onPress={load} accessibilityRole="button"><Text style={styles.emptyText}>Could not load products. Tap to try again.</Text></TouchableOpacity>
           ) : <Text style={styles.emptyText}>No products yet</Text>
         }
-        renderItem={({ item: p }) => (
-          <TouchableOpacity style={styles.productCard} onPress={() => router.push({ pathname: '/store/[id]', params: { id: p.id } } as any)} accessibilityLabel={`View ${p.name}`}>
-            <View style={styles.productImg}>
-              {p.imageUrls?.[0]
-                ? <Image source={{ uri: p.imageUrls[0] }} style={{ width: '100%', height: '100%', resizeMode: 'cover' }} />
-                : <Icon name="bag" size={28} color={colors.textDisabled} />}
-            </View>
-            <View style={styles.productInfo}>
-              <Text style={styles.productName} numberOfLines={2}>{p.name}</Text>
-              <View style={styles.priceRow}>
-                <Text style={styles.tradePrice}>₹{Number(p.tradePrice)}</Text>
-                {/* Struck through: the website price when partners pay less, otherwise the MRP, as the website shows it. */}
-                {struckPrice(p.tradePrice, p.retailPrice, p.mrp) != null && <Text style={styles.retailPrice}>₹{struckPrice(p.tradePrice, p.retailPrice, p.mrp)}</Text>}
-              </View>
-            </View>
-            <CartButton product={p} onFly={flyer.fly} />
-          </TouchableOpacity>
-        )}
+        renderItem={({ item: p }) => <ProductCard product={p} onFly={flyer.fly} />}
       />
+      <AddedBar />
       {flyer.overlay}
     </SafeAreaView>
   );
 }
 
-function struckPrice(pay: unknown, retail: unknown, mrp: unknown): number | null {
-  const reference = Number(pay) < Number(retail) ? Number(retail) : Number(mrp);
-  return reference > Number(pay) ? reference : null;
+function ProductCard({ product: p, onFly }: { product: any; onFly: React.ComponentProps<typeof CartButton>['onFly'] }) {
+  const button = useRef<CartButtonControls>(null);
+  // With several sizes the price shown is the cheapest, and says so. Once one is in the cart, the count of sizes opens the drawer.
+  const { price, mrp, from, several, noun, options } = describeOptions(p, partnerPrices);
+  const inCart = useProductLines(cart, p.id).length > 0;
+  return (
+    <TouchableOpacity style={styles.productCard} onPress={() => router.push({ pathname: '/store/[id]', params: { id: p.id } } as any)} accessibilityLabel={`View ${p.name}`}>
+      <View style={styles.productImg}>
+        {p.imageUrls?.[0]
+          ? <Image source={{ uri: p.imageUrls[0] }} style={{ width: '100%', height: '100%', resizeMode: 'cover' }} />
+          : <Icon name="bag" size={28} color={colors.textDisabled} />}
+      </View>
+      <View style={styles.productInfo}>
+        <Text style={styles.productName} numberOfLines={2}>{p.name}</Text>
+        <View style={styles.priceRow}>
+          {from && <Text style={styles.fromText}>From</Text>}
+          <Text style={styles.tradePrice}>₹{price}</Text>
+          {/* Struck through: the website price when partners pay less, otherwise the MRP, as the website shows it. */}
+          {mrp > 0 && <Text style={styles.retailPrice}>₹{mrp}</Text>}
+        </View>
+        {several && (inCart ? (
+          <TouchableOpacity
+            style={styles.optionLink}
+            onPress={() => button.current?.openDrawer()}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            accessibilityRole="button"
+            accessibilityLabel={`See the ${noun}s of ${p.name} and what is in the cart`}
+          >
+            <Text style={styles.optionLinkText}>{options.length} {noun}s</Text>
+            <View style={styles.chevronDown}><Icon name="chev" size={12} color={colors.marigoldDark} /></View>
+          </TouchableOpacity>
+        ) : (
+          <Text style={styles.optionCount}>{options.length} {noun}s</Text>
+        ))}
+      </View>
+      <CartButton product={p} onFly={onFly} controls={button} />
+    </TouchableOpacity>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -140,7 +166,7 @@ const styles = StyleSheet.create({
   tradeSub: { flex: 1, fontFamily: 'Inter', fontSize: 12, color: colors.textMuted },
   ordersBtn: { height: 34, justifyContent: 'center', paddingHorizontal: spacing[3], borderRadius: radii.full, borderWidth: 1, borderColor: colors.borderLight, backgroundColor: colors.white },
   ordersText: { fontFamily: 'Inter', fontSize: 12, fontWeight: '700', color: colors.brandBrown },
-  grid: { paddingHorizontal: spacing[4], paddingBottom: spacing[10] },
+  grid: { paddingHorizontal: spacing[4], paddingBottom: spacing[20] },
   productCard: { flex: 1, backgroundColor: colors.white, borderRadius: radii.xl, borderWidth: 1, borderColor: colors.borderLight, overflow: 'hidden', marginBottom: spacing[3] },
   productImg: { height: 110, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
   productInfo: { padding: spacing[3] },
@@ -148,6 +174,11 @@ const styles = StyleSheet.create({
   priceRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2], marginTop: spacing[1] },
   tradePrice: { fontFamily: 'Inter', fontSize: 15, fontWeight: '800', color: colors.success },
   retailPrice: { fontFamily: 'Inter', fontSize: 11, color: colors.textMuted, textDecorationLine: 'line-through' },
+  fromText: { fontFamily: 'Inter', fontSize: 11, color: colors.textMuted },
+  optionCount: { fontFamily: 'Inter', fontSize: 11.5, color: colors.textMuted, marginTop: 2 },
+  optionLink: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 },
+  optionLinkText: { fontFamily: 'Inter', fontSize: 12, fontWeight: '800', color: colors.marigoldDark },
+  chevronDown: { transform: [{ rotate: '90deg' }] },
   addBtn: { marginHorizontal: spacing[3], marginBottom: spacing[3], backgroundColor: colors.brandBrown, borderRadius: radii.md, paddingVertical: spacing[2], alignItems: 'center' },
   addBtnText: { fontFamily: 'Inter', fontSize: 13, fontWeight: '700', color: colors.white },
 });

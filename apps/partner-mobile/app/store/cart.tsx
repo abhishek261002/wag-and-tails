@@ -60,7 +60,8 @@ export default function PartnerCartScreen() {
             priceOf={(p) => Number(p.tradePrice)}
             priceColor={colors.success}
             onOpen={(p) => openProduct(p.id)}
-            renderAction={(p) => <CartButton product={p} onFly={() => {}} />}
+            // The drawer of sizes can stay open a long while, so the page is held again at the moment the cart changes.
+            renderAction={(p) => <CartButton product={p} onFly={() => {}} onBeforeChange={keep.hold} />}
             onTouch={keep.hold}
           />
         ) : null}

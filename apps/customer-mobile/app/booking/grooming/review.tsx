@@ -13,6 +13,7 @@ import { AvailableCoupons } from '../../../src/components/AvailableCoupons';
 import { goBack, goHome, dismissFlow } from '../../../src/lib/nav';
 import { useBookingConfig, errorCode, errorMessage } from '../../../src/lib/website';
 import type { WebsiteQuote } from '@wag/api-client';
+import { PolicySheet } from '../../../src/components/CancelSheet';
 
 const PAYMENT_OPTIONS: { label: string; hint: string; value: 'upi' | 'cash_after_service'; icon: IconName }[] = [
   { label: 'Pay after service', hint: 'Pay your partner directly once the service is done', value: 'cash_after_service', icon: 'bag' },
@@ -25,6 +26,7 @@ export default function ReviewGroomingBookingScreen() {
   const [couponApplied, setCouponApplied] = useState(groomingDraft.discount > 0);
   const [applyingCoupon, setApplyingCoupon] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [policyOpen, setPolicyOpen] = useState(false);
 
   const pkg = groomingDraft.package;
   const addOns = groomingDraft.addOns;
@@ -331,7 +333,12 @@ export default function ReviewGroomingBookingScreen() {
         <Button onPress={handleConfirm} fullWidth loading={loading} disabled={website && (!quote || quoting)} style={styles.cta}>
           Confirm Booking · ₹{total}
         </Button>
+        <Text style={styles.policyLine}>
+          By booking you agree to our cancellation rules.{' '}
+          <Text style={styles.policyLink} onPress={() => setPolicyOpen(true)} accessibilityRole="link">Cancellation policy</Text>
+        </Text>
       </ScrollView>
+      <PolicySheet visible={policyOpen} onClose={() => setPolicyOpen(false)} />
 
       {loading && groomingDraft.assignmentMode !== 'specific' && (
         <View style={styles.overlay} pointerEvents="auto">
@@ -362,6 +369,8 @@ function Row({ label, value, bold, valueStyle }: { label: string; value: string;
 }
 
 const styles = StyleSheet.create({
+  policyLine: { fontFamily: 'Inter', fontSize: 12.5, color: colors.textMuted, textAlign: 'center', marginTop: spacing[3] },
+  policyLink: { color: colors.brandBrown, fontWeight: '700', textDecorationLine: 'underline' },
   overlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(250,246,241,0.94)', alignItems: 'center', justifyContent: 'center', gap: spacing[4] },
   overlayText: { fontFamily: 'Inter', fontSize: 16, fontWeight: '700', color: colors.brandBrown },
   safe: { flex: 1, backgroundColor: colors.canvas },

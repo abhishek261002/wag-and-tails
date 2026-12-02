@@ -125,7 +125,7 @@ export default function BookingConfirmedScreen() {
         onPress: async () => {
           setCancelling(true);
           try {
-            await wagApi.bookings.cancel(id!);
+            await wagApi.bookings.cancel(id!, 'Cancelled right after booking');
           } catch (err: any) {
             Alert.alert('Could not cancel', err?.response?.data?.message ?? err?.message ?? 'Please try again.');
           }

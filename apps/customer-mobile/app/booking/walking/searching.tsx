@@ -65,7 +65,7 @@ export default function SearchingPartnerScreen() {
         text: 'Cancel', style: 'destructive',
         onPress: async () => {
           try {
-            await wagApi.bookings.cancel(bookingId!);
+            await wagApi.bookings.cancel(bookingId!, 'Cancelled while searching');
             goHome();
           } catch (err: any) {
             Alert.alert('Could not cancel', err?.response?.data?.message ?? err?.message ?? 'Please try again.');

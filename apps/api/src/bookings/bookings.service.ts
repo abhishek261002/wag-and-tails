@@ -17,9 +17,7 @@ import { bookingCities, servesCity, websiteCityName } from '../common/city.js';
 import { isOverLimit, limitFor, loadActiveDiscounts, loadDues, loadSettings } from '../commission/queries.js';
 import { CouponsService } from '../coupons/coupons.service.js';
 import { assertGroomingTransition, assertWalkingTransition } from './booking-state-machine.js';
-import { BUSINESS_CONFIG } from '../common/config.js';
 import { speciesSupportsService } from '../common/species.js';
-import { isBefore, addHours } from 'date-fns';
 import { scheduleProblem, SCHEDULE_PROBLEM_MESSAGE } from '../common/scheduling.js';
 import { BookingType, BookingStatus, BookingChannel, PaymentMethod, Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
@@ -27,10 +25,12 @@ import { WpBookingsService } from '../wp/wp-bookings.service.js';
 import { WpJobsService } from '../wp/wp-jobs.service.js';
 import { WpOutboxService } from '../wp/wp-outbox.service.js';
 import { appRules, dateToIst, escalationDeadline } from '../wp/wp-link.js';
+import { reschedule as reschedulePolicy, stageOf } from '../policy/cancellation-policy.js';
+import { buildCancelQuote, cancelRecordText, CLOSED_STATUSES, type CancelFacts } from '../policy/cancel-quote.js';
 
-// App customers may cancel or move a website-linked booking themselves up to this many hours before it (decision 6A;
-// set in the website's admin panel, or APP_SELF_SERVICE_CUTOFF_HOURS).
-export const selfServiceCutoffHours = () => Number(process.env['APP_SELF_SERVICE_CUTOFF_HOURS'] ?? appRules().cancelHours);
+// App customers may move a booking themselves up to this many hours before it (set in the website's admin panel under
+// "Cancellations and refunds", or APP_SELF_SERVICE_CUTOFF_HOURS). Cancelling has its own rule: see policy/cancel-quote.ts.
+export const selfServiceCutoffHours = () => Number(process.env['APP_SELF_SERVICE_CUTOFF_HOURS'] ?? appRules().rescheduleHours);
 
 /** "3 years" / "8 months" from a date of birth, for the website booking record. */
 function ageText(dob: Date | null | undefined): string {
@@ -239,6 +239,15 @@ export class BookingsService {
     });
     const past = new Map(history.map((h) => [h.partnerId, { count: h._count._all, last: h._max.completedAt }]));
 
+    // Show an offer only if it will really come off the price when this partner accepts (the same rules as
+    // applyClaimPricing): not for salaried team partners, not above the allowed maximum, and not on grooming priced
+    // by the website. Otherwise the customer is promised a lower amount than they are asked to pay.
+    const websitePriced = q.type === 'grooming' && this.wpBookings.enabled;
+    const offerOf = (p: { userId: string; employmentType: string | null }) => {
+      const pct = discounts.get(p.userId) ?? null;
+      return pct !== null && !websitePriced && p.employmentType !== 'team' && pct <= settings.maxPartnerDiscountPct ? pct : null;
+    };
+
     return available
       .map((p) => {
         const h = past.get(p.userId);
@@ -254,7 +263,7 @@ export class BookingsService {
           bio: p.bio,
           isOnline: p.isOnline,
           // Percent off the service price this partner is offering right now (valid, staff-approved), if any.
-          discountPct: discounts.get(p.userId) ?? null,
+          discountPct: offerOf(p),
           isPast: !!h,
           timesBookedByYou: h?.count ?? 0,
           lastBookedAt: h?.last ?? null,
@@ -599,7 +608,9 @@ export class BookingsService {
         discount,
         total: subtotal - discount,
         couponCode: data.couponCode ?? null,
-        paymentMethod: data.paymentMethod as PaymentMethod,
+        // There is no online payment step for walks: the walker collects cash or UPI before finishing the walk.
+        // Set here rather than taken from the app, because older app versions still send "upi".
+        paymentMethod: 'cash_after_service' as PaymentMethod,
         paymentStatus: 'pending' as const,
         statusHistory: {
           create: {
@@ -652,6 +663,7 @@ export class BookingsService {
     if (!['confirmed', 'needs_partner', 'assigned'].includes(booking.status)) {
       throw new BadRequestException('Booking cannot be rescheduled in current status');
     }
+    this.assertSelfService(booking.scheduledAt, booking.status, 'move');
 
     return this.prisma.booking.update({
       where: { id: bookingId },
@@ -709,6 +721,25 @@ export class BookingsService {
     }
   }
 
+  /** The facts the cancellation rules need, read from the booking and its history. */
+  private async cancelFacts(b: { id: string; type: BookingType; status: BookingStatus; paymentMethod: PaymentMethod | null; paymentStatus: string; total: Prisma.Decimal | number; couponCode: string | null; scheduledAt: Date | null }): Promise<CancelFacts> {
+    const history = await this.prisma.bookingStatusHistory.findMany({ where: { bookingId: b.id }, orderBy: { changedAt: 'asc' }, select: { status: true, changedAt: true } });
+    const accepted = history.find((h) => h.status === 'accepted' || h.status === 'assigned');
+    return {
+      type: b.type as 'grooming' | 'walking', status: b.status, paymentMethod: b.paymentMethod, paymentStatus: b.paymentStatus,
+      total: Number(b.total), couponCode: b.couponCode, scheduledAt: b.scheduledAt,
+      firstStatus: history[0]?.status ?? null, acceptedAt: accepted?.changedAt ?? null,
+    };
+  }
+
+  /** What cancelling (or moving) this booking would cost right now, for the customer's cancel drawer. */
+  async cancelQuote(bookingId: string, customerId: string) {
+    const booking = await this.prisma.booking.findFirst({ where: { id: bookingId, customerId } });
+    if (!booking) throw new NotFoundException('Booking not found');
+    if (CLOSED_STATUSES.includes(booking.status)) throw new BadRequestException('This booking is already finished.');
+    return buildCancelQuote(await this.cancelFacts(booking));
+  }
+
   async cancel(bookingId: string, requesterId: string, requesterRole: string, reason?: string) {
     const booking = await this.prisma.booking.findUniqueOrThrow({ where: { id: bookingId } });
 
@@ -717,18 +748,21 @@ export class BookingsService {
       throw new ForbiddenException('Access denied');
     }
 
-    // Free cancellation window check (customers only)
-    if (requesterRole === 'customer' && booking.scheduledAt) {
-      const cutoff = addHours(booking.scheduledAt, -BUSINESS_CONFIG.FREE_CANCELLATION_HOURS);
-      if (isBefore(cutoff, new Date())) {
-        // Late cancellation — allow but flag (fee logic handled by payment service)
+    let note = reason;
+    if (requesterRole === 'customer') {
+      // One rule for every customer cancel: what it costs, and when only the team can do it (policy/cancellation-policy.ts).
+      const why = typeof reason === 'string' ? reason.trim().slice(0, 200) : '';
+      if (!why) throw new BadRequestException({ code: 'REASON_REQUIRED', message: 'Please tell us why you are cancelling.' });
+      if (CLOSED_STATUSES.includes(booking.status)) throw new BadRequestException('This booking is already finished.');
+      const quote = buildCancelQuote(await this.cancelFacts(booking));
+      if (!quote.canCancel) {
+        throw new ForbiddenException({ code: 'SELF_SERVICE_CLOSED', message: quote.body });
       }
+      note = cancelRecordText(quote, why);
     }
-    // Website-linked booking: app customers cancel themselves only until the cut-off; after that the desk decides.
-    if (requesterRole === 'customer' && booking.wpRef) this.assertSelfService(booking.scheduledAt, booking.status, 'cancel');
 
-    const updated = await this.transition(bookingId, 'cancelled', requesterId, requesterRole, reason);
-    if (booking.wpRef) await this.wpJobs.cancelled(bookingId, reason || 'No reason given', requesterRole === 'customer' ? 'Customer (app)' : requesterRole);
+    const updated = await this.transition(bookingId, 'cancelled', requesterId, requesterRole, note);
+    if (booking.wpRef) await this.wpJobs.cancelled(bookingId, note || 'No reason given', requesterRole === 'customer' ? 'Customer (app)' : requesterRole);
     if (booking.type === 'walking') await this.wpBookings.walkChanged(bookingId, 'Cancelled');
     if (booking.partnerId) {
       await this.wpJobs.tellPartner(booking.partnerId, bookingId, 'job:removed', 'Booking cancelled', `${booking.petName}'s ${booking.type} was cancelled${reason ? ': ' + reason : ''}.`, { status: 'cancelled' });
@@ -736,14 +770,16 @@ export class BookingsService {
     return updated;
   }
 
+  /** Moving a booking: free until the deadline, then only through the team. Once the partner has set off it is closed. */
   private assertSelfService(scheduledAt: Date | null, status: string, what: 'cancel' | 'move') {
     if (!['pending_payment', 'confirmed', 'needs_partner', 'assigned', 'accepted'].includes(status)) {
       throw new BadRequestException(`This booking can no longer be ${what === 'cancel' ? 'cancelled' : 'moved'} in the app. Please call or WhatsApp us.`);
     }
-    if (scheduledAt && scheduledAt.getTime() - Date.now() < selfServiceCutoffHours() * 3600_000) {
+    const d = reschedulePolicy({ scheduledAt, now: new Date(), stage: stageOf(status) });
+    if (d.outcome !== 'free') {
       throw new ForbiddenException({
         code: 'SELF_SERVICE_CLOSED',
-        message: `Bookings can be ${what === 'cancel' ? 'cancelled' : 'moved'} in the app up to ${selfServiceCutoffHours()} hours before. Please call or WhatsApp us and we will help.`,
+        message: `Bookings can be moved in the app up to ${selfServiceCutoffHours()} hours before. Please call or WhatsApp us and we will help.`,
       });
     }
   }

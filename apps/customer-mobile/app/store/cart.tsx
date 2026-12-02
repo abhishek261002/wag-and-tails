@@ -60,7 +60,8 @@ export default function CartScreen() {
             priceOf={(p) => Number(p.retailPrice)}
             priceColor={colors.brandBrown}
             onOpen={(p) => openProduct(p.id)}
-            renderAction={(p) => <CartButton product={p} onFly={() => {}} />}
+            // The drawer of sizes can stay open a long while, so the page is held again at the moment the cart changes.
+            renderAction={(p) => <CartButton product={p} onFly={() => {}} onBeforeChange={keep.hold} />}
             onTouch={keep.hold}
           />
         ) : null}

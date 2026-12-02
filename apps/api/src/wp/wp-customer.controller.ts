@@ -7,6 +7,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { WpBookingsService } from './wp-bookings.service.js';
 import { WpConfigSyncService } from './wp-config-sync.service.js';
 import { selfServiceCutoffHours } from '../bookings/bookings.service.js';
+import { cancellationPolicyText } from '../policy/cancel-quote.js';
 
 // Customer app (A1, B8): booking setup from the website, a price quote, points, website booking history, complaints.
 
@@ -21,6 +22,13 @@ export class WpCustomerController {
     const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { phone: true } });
     if (!u?.phone) throw new NotFoundException('No mobile number on your account');
     return u.phone;
+  }
+
+  /** The cancellation policy in plain words, from the numbers the client set in the website panel. */
+  @Get('config/cancellation-policy')
+  @Roles('customer')
+  cancellationPolicy() {
+    return cancellationPolicyText();
   }
 
   /** What the booking screens need from the website: cities, walking switch, points rules, cut-off. */

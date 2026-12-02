@@ -98,6 +98,13 @@ export class BookingsController {
     return this.bookingsService.addReview(id, user.sub, body);
   }
 
+  /** What cancelling or moving this booking costs right now: the numbers and the words for the customer's cancel drawer. */
+  @Get(':id/cancel-quote')
+  @Roles('customer')
+  cancelQuote(@Param('id') id: string, @CurrentUser() user: { sub: string }) {
+    return this.bookingsService.cancelQuote(id, user.sub);
+  }
+
   @Patch(':id/cancel')
   @Roles('customer', 'staff', 'admin')
   @HttpCode(HttpStatus.NO_CONTENT)

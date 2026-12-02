@@ -64,6 +64,17 @@ export default function WalkSelectDogScreen() {
             <Text style={styles.chevron}>›</Text>
           </TouchableOpacity>
         )}
+        ListFooterComponent={
+          pets.length > 0 ? (
+            <TouchableOpacity style={styles.addRow} onPress={() => router.push('/pet/add')} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel="Add pet">
+              <View style={styles.addCircle}><Icon name="plus" size={22} color={colors.brandBrown} /></View>
+              <View style={styles.petInfo}>
+                <Text style={styles.petName}>Add pet</Text>
+                <Text style={styles.petBreed}>Walks are for dogs only</Text>
+              </View>
+            </TouchableOpacity>
+          ) : null
+        }
         ListEmptyComponent={
           <ListState loading={!loaded} failed={failed && !loaded} onRetry={load} what="your pets">
           <View style={styles.empty}>
@@ -97,6 +108,8 @@ const styles = StyleSheet.create({
   petBreed: { fontFamily: 'Inter', fontSize: 13, color: colors.textMuted, marginTop: 2 },
   temperament: { fontFamily: 'Inter', fontSize: 12, color: colors.textSecondary, marginTop: 2 },
   chevron: { fontSize: 22, color: colors.textMuted },
+  addRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], borderRadius: radii.xl, padding: spacing[4], borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.marigold },
+  addCircle: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.biscuitLight, alignItems: 'center', justifyContent: 'center' },
   empty: { alignItems: 'center', paddingTop: spacing[16] },
   emptyText: { fontFamily: 'Inter', fontSize: 15, color: colors.textMuted, marginTop: spacing[3] },
   emptySub: { fontFamily: 'Inter', fontSize: 13, color: colors.textMuted, marginTop: spacing[1], textAlign: 'center', paddingHorizontal: spacing[6] },

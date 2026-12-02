@@ -54,9 +54,24 @@ export function channelForSource(source: string | null | undefined): BookingChan
 export interface AppRules {
   offerMins: number; escalateHours: number; sameDayMins: number; dayBeforeHour: number;
   cancelHours: number; noShowMins: number; reconfirmHours: number; liveTracking: boolean;
+  // Cancellation and refund rules (client's answers, 2 Dec 2026). Used by policy/cancellation-policy.ts.
+  freeCancelHours: number; rescheduleHours: number; lateCancelFee: number;
+  walkNowFreeMins: number; walkNowFee: number; walkArrivedFee: number;
+  noShowRefundPct: number; noShowVisitFee: number;
+  partnerWithdrawHours: number; partnerPenalty: number; partnerLateMins: number; partnerOftenCount: number; partnerOftenDays: number; partnerCancelPay: number;
+  walkNowSearchMins: number; walkLaterWarnHours: number; walkLaterCloseMins: number; groomingWarnHours: number;
+  lateCancelLimit: number; lateCancelDays: number; codRefusalLimit: number;
+  refundDaysMin: number; refundDaysMax: number;
 }
 export const DEFAULT_APP_RULES: AppRules = {
-  offerMins: 10, escalateHours: 2, sameDayMins: 15, dayBeforeHour: 18, cancelHours: 3, noShowMins: 15, reconfirmHours: 2, liveTracking: true,
+  offerMins: 10, escalateHours: 2, sameDayMins: 15, dayBeforeHour: 18, cancelHours: 3, noShowMins: 20, reconfirmHours: 2, liveTracking: true,
+  freeCancelHours: 12, rescheduleHours: 3, lateCancelFee: 300,
+  walkNowFreeMins: 30, walkNowFee: 50, walkArrivedFee: 200,
+  noShowRefundPct: 50, noShowVisitFee: 350,
+  partnerWithdrawHours: 5, partnerPenalty: 200, partnerLateMins: 30, partnerOftenCount: 3, partnerOftenDays: 30, partnerCancelPay: 300,
+  walkNowSearchMins: 15, walkLaterWarnHours: 3, walkLaterCloseMins: 60, groomingWarnHours: 4,
+  lateCancelLimit: 3, lateCancelDays: 90, codRefusalLimit: 2,
+  refundDaysMin: 7, refundDaysMax: 10,
 };
 let rules: AppRules = { ...DEFAULT_APP_RULES };
 export function setAppRules(r: Partial<AppRules> | null | undefined) {
@@ -68,6 +83,18 @@ export function setAppRules(r: Partial<AppRules> | null | undefined) {
         sameDayMins: n(r.sameDayMins, d.sameDayMins, 5, 240), dayBeforeHour: n(r.dayBeforeHour, d.dayBeforeHour, 8, 23),
         cancelHours: n(r.cancelHours, d.cancelHours, 0, 72), noShowMins: n(r.noShowMins, d.noShowMins, 5, 60),
         reconfirmHours: n(r.reconfirmHours, d.reconfirmHours, 0.25, 24), liveTracking: r.liveTracking !== false,
+        freeCancelHours: n(r.freeCancelHours, d.freeCancelHours, 0, 72), rescheduleHours: n(r.rescheduleHours, d.rescheduleHours, 0, 72),
+        lateCancelFee: n(r.lateCancelFee, d.lateCancelFee, 0, 5000),
+        walkNowFreeMins: n(r.walkNowFreeMins, d.walkNowFreeMins, 0, 240), walkNowFee: n(r.walkNowFee, d.walkNowFee, 0, 5000), walkArrivedFee: n(r.walkArrivedFee, d.walkArrivedFee, 0, 5000),
+        noShowRefundPct: n(r.noShowRefundPct, d.noShowRefundPct, 0, 100), noShowVisitFee: n(r.noShowVisitFee, d.noShowVisitFee, 0, 5000),
+        partnerWithdrawHours: n(r.partnerWithdrawHours, d.partnerWithdrawHours, 0, 72), partnerPenalty: n(r.partnerPenalty, d.partnerPenalty, 0, 5000),
+        partnerLateMins: n(r.partnerLateMins, d.partnerLateMins, 5, 240), partnerOftenCount: n(r.partnerOftenCount, d.partnerOftenCount, 1, 50),
+        partnerOftenDays: n(r.partnerOftenDays, d.partnerOftenDays, 1, 365), partnerCancelPay: n(r.partnerCancelPay, d.partnerCancelPay, 0, 5000),
+        walkNowSearchMins: n(r.walkNowSearchMins, d.walkNowSearchMins, 1, 240), walkLaterWarnHours: n(r.walkLaterWarnHours, d.walkLaterWarnHours, 0.25, 48),
+        walkLaterCloseMins: n(r.walkLaterCloseMins, d.walkLaterCloseMins, 0, 1440), groomingWarnHours: n(r.groomingWarnHours, d.groomingWarnHours, 0.25, 72),
+        lateCancelLimit: n(r.lateCancelLimit, d.lateCancelLimit, 1, 50), lateCancelDays: n(r.lateCancelDays, d.lateCancelDays, 1, 730),
+        codRefusalLimit: n(r.codRefusalLimit, d.codRefusalLimit, 1, 20),
+        refundDaysMin: n(r.refundDaysMin, d.refundDaysMin, 1, 60), refundDaysMax: n(r.refundDaysMax, d.refundDaysMax, 1, 60),
       }
     : { ...d };
 }

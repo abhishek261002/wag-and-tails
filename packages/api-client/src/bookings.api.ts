@@ -19,6 +19,33 @@ export interface PaginatedResponse<T> {
   pageSize: number;
 }
 
+/** What cancelling or moving a booking costs right now, with the words to show (from the server's one rule set). */
+export interface CancelQuote {
+  outcome: 'free' | 'fee' | 'contact_team' | 'team_decides' | 'not_allowed';
+  canCancel: boolean;
+  fee: number;
+  refund: number;
+  paid: number;
+  feeOnNextBooking: boolean;
+  couponBack: boolean;
+  couponCode: string | null;
+  pointsBack: boolean;
+  partnerLate: boolean;
+  headline: string;
+  body: string;
+  refundNote: string | null;
+  reasons: string[];
+  lines: { label: string; value: string; kind?: 'bold' | 'fee' | 'back' }[];
+  notes: { ok: boolean; text: string }[];
+  reschedule: { outcome: 'free' | 'team_decides' | 'not_allowed'; hours: number };
+  rescheduleBody: string;
+}
+
+/** The cancellation policy as sections of plain lines, built from the numbers the client set in the website panel. */
+export interface CancellationPolicyText {
+  sections: { title: string; lines: string[] }[];
+}
+
 export interface BookingFilters {
   type?: 'grooming' | 'walking';
   status?: string;
@@ -121,6 +148,16 @@ export class BookingsApi {
   /** Rate the partner (1 to 5) once the booking is completed. One review per booking. */
   addReview(bookingId: string, review: { rating: number; comment?: string }): Promise<{ rating: number; comment: string | null; createdAt: string }> {
     return this.client.post(`/bookings/${bookingId}/review`, review);
+  }
+
+  /** The charge, refund and wording if the customer cancels this booking now, and whether they can move it. */
+  cancelQuote(bookingId: string): Promise<CancelQuote> {
+    return this.client.get(`/bookings/${bookingId}/cancel-quote`);
+  }
+
+  /** The cancellation policy text for the checkout screens. */
+  cancellationPolicy(): Promise<CancellationPolicyText> {
+    return this.client.get('/config/cancellation-policy');
   }
 
   cancel(bookingId: string, reason?: string): Promise<void> {

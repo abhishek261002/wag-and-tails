@@ -4,6 +4,7 @@ import type { PartnerOption } from '@wag/shared-types';
 import { BottomSheet, Icon, PetAvatar } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../lib/api';
+import { OptionRow } from './OptionRow';
 
 type Tab = 'all' | 'past';
 
@@ -25,6 +26,8 @@ interface Props {
   onChange: (v: PartnerChoiceValue) => void;
   /** Extra line under "Find Instantly", e.g. the discount note. */
   anyHint?: string;
+  /** When given, the two choices are shown as rows with these words instead of the two brown buttons. */
+  rows?: { anyTitle: string; anyDetail: string; pickTitle: string; pickDetail: string };
 }
 
 const ANY: PartnerChoiceValue = { assignmentMode: 'any', requestedPartnerId: null, requestedPartnerName: null, requestedPartnerDiscountPct: null };
@@ -36,7 +39,7 @@ const ANY: PartnerChoiceValue = { assignmentMode: 'any', requestedPartnerId: nul
  *    booked before. Picking one closes the drawer and shows the choice under the buttons.
  * The server re-validates whatever is chosen.
  */
-export function PartnerChoice({ type, petId, addressId, cityId, value, onChange, anyHint }: Props) {
+export function PartnerChoice({ type, petId, addressId, cityId, value, onChange, anyHint, rows }: Props) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('all');
   const [options, setOptions] = useState<PartnerOption[] | null>(null);
@@ -80,6 +83,25 @@ export function PartnerChoice({ type, petId, addressId, cityId, value, onChange,
 
   return (
     <View>
+      {rows ? (
+        <View style={{ gap: spacing[2] }}>
+          <OptionRow icon="spark" title={rows.anyTitle} detail={rows.anyDetail} selected={!specific} onPress={() => onChange(ANY)} />
+          <OptionRow
+            icon="user"
+            title={specific ? value.requestedPartnerName ?? 'Your choice' : rows.pickTitle}
+            detail={specific
+              ? [chosen ? `${chosen.rating.toFixed(1)} ★ · ${chosen.completedJobs} jobs` : 'Selected', value.requestedPartnerDiscountPct != null ? `${value.requestedPartnerDiscountPct}% off` : '', 'Tap to change'].filter(Boolean).join(' · ')
+              : rows.pickDetail}
+            selected={specific}
+            onPress={() => { setTab('all'); setOpen(true); }}
+          />
+          {specific && (
+            <Text style={[styles.hint, { marginTop: 0 }]}>
+              Only {value.requestedPartnerName ?? 'this partner'} will get your request. If they can't take it, you'll be asked to choose again.
+            </Text>
+          )}
+        </View>
+      ) : (<>
       <ChoiceButton
         label="Find Instantly"
         icon="spark"
@@ -118,6 +140,7 @@ export function PartnerChoice({ type, petId, addressId, cityId, value, onChange,
           Only {value.requestedPartnerName ?? 'this partner'} will get your request. If they can't take it, you'll be asked to choose again.
         </Text>
       )}
+      </>)}
 
       <BottomSheet visible={open} onDismiss={close} snapPoints="90%">
         <View style={styles.sheetHeader}>
@@ -149,7 +172,7 @@ export function PartnerChoice({ type, petId, addressId, cityId, value, onChange,
           )}
           {ready && options && visible.length === 0 && (
             <Text style={styles.hint}>
-              {tab === 'past' ? 'You have not booked a partner with us before. Pick one from All partners, or use Find Instantly.' : 'No partners are available for this booking right now. Try Find Instantly.'}
+              {tab === 'past' ? `You have not booked a partner with us before. Pick one from All partners, or use ${rows?.anyTitle ?? 'Find Instantly'}.` : `No partners are available for this booking right now. Try ${rows?.anyTitle ?? 'Find Instantly'}.`}
             </Text>
           )}
 

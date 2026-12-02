@@ -6,11 +6,13 @@ import {
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
-import { Icon, useFlyToCart } from '@wag/ui-mobile';
+import { Icon, useFlyToCart, useProductLines, describeOptions } from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
 import { cart } from '../../src/store/cart';
-import { CartButton } from '../../src/components/CartButton';
+import { CartButton, type CartButtonControls } from '../../src/components/CartButton';
 import { CartCountBadge } from '../../src/components/CartCountBadge';
+import { AddedBar } from '../../src/components/AddedBar';
+import { useAddedNotice } from '../../src/store/addedNotice';
 
 const PAGE_SIZE = 20;
 
@@ -63,6 +65,11 @@ export default function StoreScreen() {
 
   // The cart may have changed on the product page, in the cart or after an order.
   useFocusEffect(useCallback(() => { cart.refresh().catch(() => {}); }, []));
+  // "Added to cart" is about what was just done here: nothing old is shown on coming back, nothing is left on leaving.
+  useFocusEffect(useCallback(() => {
+    useAddedNotice.getState().hide();
+    return () => useAddedNotice.getState().hide();
+  }, []));
 
   const loadMore = async () => {
     if (fetchingMore.current || loading || products.length >= total) return;
@@ -168,37 +175,7 @@ export default function StoreScreen() {
         ListFooterComponent={loadingMore ? <ActivityIndicator style={{ marginVertical: spacing[4] }} color={colors.brandBrown} /> : null}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brandBrown} />}
         columnWrapperStyle={{ gap: spacing[3] }}
-        renderItem={({ item: product }) => (
-          <TouchableOpacity
-            style={styles.productCard}
-            onPress={() => router.push({ pathname: '/store/[id]', params: { id: product.id } } as any)}
-            activeOpacity={0.9}
-            accessibilityLabel={product.name}
-          >
-            <View style={styles.productImage}>
-              {product.imageUrls?.[0] ? (
-                <Image source={{ uri: product.imageUrls[0] }} style={styles.productImg} />
-              ) : (
-                <Icon name="bag" size={32} color={colors.textDisabled} />
-              )}
-            </View>
-            <View style={styles.productInfo}>
-              <Text style={styles.productName} numberOfLines={2}>{product.name}</Text>
-              <View style={styles.priceRow}>
-                <Text style={styles.productPrice}>₹{product.retailPrice}</Text>
-                {Number(product.mrp) > Number(product.retailPrice) && (
-                  <Text style={styles.productMrp}>₹{product.mrp}</Text>
-                )}
-              </View>
-              {product.allergyWarnings?.length > 0 && (
-                <Text style={styles.allergyWarn} numberOfLines={1}>
-                  ⚠️ {product.allergyWarnings.join(', ')}
-                </Text>
-              )}
-            </View>
-            <CartButton product={product} onFly={flyer.fly} />
-          </TouchableOpacity>
-        )}
+        renderItem={({ item: product }) => <ProductCard product={product} onFly={flyer.fly} />}
         ListEmptyComponent={
           <View style={styles.empty}>
             {loading ? (
@@ -216,8 +193,71 @@ export default function StoreScreen() {
           </View>
         }
       />
+      <AddedBar />
       {flyer.overlay}
     </SafeAreaView>
+  );
+}
+
+function ProductCard({ product, onFly }: { product: any; onFly: React.ComponentProps<typeof CartButton>['onFly'] }) {
+  const button = useRef<CartButtonControls>(null);
+  return (
+    <TouchableOpacity
+      style={styles.productCard}
+      onPress={() => router.push({ pathname: '/store/[id]', params: { id: product.id } } as any)}
+      activeOpacity={0.9}
+      accessibilityLabel={product.name}
+    >
+      <View style={styles.productImage}>
+        {product.imageUrls?.[0] ? (
+          <Image source={{ uri: product.imageUrls[0] }} style={styles.productImg} />
+        ) : (
+          <Icon name="bag" size={32} color={colors.textDisabled} />
+        )}
+      </View>
+      <View style={styles.productInfo}>
+        <Text style={styles.productName} numberOfLines={2}>{product.name}</Text>
+        <CardPrice product={product} onShowOptions={() => button.current?.openDrawer()} />
+        {product.allergyWarnings?.length > 0 && (
+          <Text style={styles.allergyWarn} numberOfLines={1}>
+            ⚠️ {product.allergyWarnings.join(', ')}
+          </Text>
+        )}
+      </View>
+      <CartButton product={product} onFly={onFly} controls={button} />
+    </TouchableOpacity>
+  );
+}
+
+/**
+ * The price on a card; with several sizes or colours it is the cheapest, and says how many there are. Once one is in
+ * the cart, that count is a link to the drawer, where the customer can see which.
+ */
+function CardPrice({ product, onShowOptions }: { product: any; onShowOptions: () => void }) {
+  const { price, mrp, from, several, noun, options } = describeOptions(product);
+  const inCart = useProductLines(cart, product.id).length > 0;
+  return (
+    <>
+      <View style={styles.priceRow}>
+        {from && <Text style={styles.fromText}>From</Text>}
+        <Text style={styles.productPrice}>₹{price}</Text>
+        {mrp > price && <Text style={styles.productMrp}>₹{mrp}</Text>}
+      </View>
+      {several && (inCart ? (
+        <TouchableOpacity
+          style={styles.optionLink}
+          onPress={onShowOptions}
+          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          accessibilityRole="button"
+          accessibilityLabel={`See the ${noun}s of ${product.name} and what is in the cart`}
+        >
+          <Text style={styles.optionLinkText}>{options.length} {noun}s</Text>
+          <View style={styles.chevronDown}><Icon name="chev" size={12} color={colors.marigoldDark} /></View>
+        </TouchableOpacity>
+      ) : (
+        <Text style={styles.optionCount}>{options.length} {noun}s</Text>
+      ))}
+    </>
   );
 }
 
@@ -240,7 +280,8 @@ const styles = StyleSheet.create({
   catChipActive: { backgroundColor: colors.brandBrown, borderColor: colors.brandBrown },
   catText: { fontFamily: 'Inter', fontSize: typography.fontSize.sm, fontWeight: '600', color: colors.textSecondary },
   catTextActive: { color: colors.white },
-  productGrid: { paddingHorizontal: spacing[5], paddingBottom: spacing[10] },
+  // Room under the last row, so the "Added to cart" bar never permanently covers a button.
+  productGrid: { paddingHorizontal: spacing[5], paddingBottom: spacing[20] },
   productCard: { flex: 1, backgroundColor: colors.white, borderRadius: radii.xl, borderWidth: 1, borderColor: colors.borderLight, overflow: 'hidden', marginBottom: spacing[3] },
   productImage: { height: 120, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center' },
   productImg: { width: '100%', height: '100%', resizeMode: 'cover' },
@@ -248,6 +289,11 @@ const styles = StyleSheet.create({
   productName: { fontFamily: 'Inter', fontSize: typography.fontSize.sm, fontWeight: '600', color: colors.textPrimary },
   priceRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2], marginTop: spacing[1] },
   productPrice: { fontFamily: 'Inter', fontSize: typography.fontSize.base, fontWeight: '800', color: colors.brandBrown },
+  fromText: { fontFamily: 'Inter', fontSize: typography.fontSize.xs, color: colors.textMuted },
+  optionCount: { fontFamily: 'Inter', fontSize: 11.5, color: colors.textMuted, marginTop: 2 },
+  optionLink: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 },
+  optionLinkText: { fontFamily: 'Inter', fontSize: 12, fontWeight: '800', color: colors.marigoldDark },
+  chevronDown: { transform: [{ rotate: '90deg' }] },
   productMrp: { fontFamily: 'Inter', fontSize: typography.fontSize.xs, color: colors.textMuted, textDecorationLine: 'line-through' },
   allergyWarn: { fontFamily: 'Inter', fontSize: 10, color: colors.warning, marginTop: 2 },
   addToCartBtn: { marginHorizontal: spacing[3], marginBottom: spacing[3], backgroundColor: colors.brandBrown, borderRadius: radii.md, paddingVertical: spacing[2], alignItems: 'center' },

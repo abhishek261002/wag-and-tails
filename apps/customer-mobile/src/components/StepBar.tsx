@@ -1,0 +1,37 @@
+import React from 'react';
+import { View, Text, StyleSheet } from 'react-native';
+import { Icon } from '@wag/ui-mobile';
+import { colors, spacing } from '@wag/design-tokens';
+
+/** Labelled progress bar for a booking: finished steps are ticked, the current one is highlighted. `step` starts at 1. */
+export function StepBar({ steps, step }: { steps: string[]; step: number }) {
+  return (
+    <View style={styles.bar} accessible accessibilityLabel={`Step ${step} of ${steps.length}: ${steps[step - 1] ?? ''}`}>
+      {steps.map((label, i) => {
+        const done = i + 1 < step;
+        const current = i + 1 === step;
+        return (
+          // A longer label gets a wider step (plus room for its tick), so "Pet & address" is not cut off on small phones.
+          <View key={label} style={{ flexGrow: label.length + 3, flexBasis: 0 }}>
+            <View style={[styles.line, done && styles.lineDone, current && styles.lineCurrent]} />
+            <View style={styles.labelRow}>
+              {done && <Icon name="check" size={11} color={colors.brandBrown} />}
+              <Text style={[styles.label, done && styles.labelDone, current && styles.labelCurrent]} numberOfLines={1}>{label}</Text>
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  bar: { flexDirection: 'row', gap: 6, paddingHorizontal: spacing[5], paddingBottom: spacing[4] },
+  line: { height: 4, borderRadius: 2, backgroundColor: colors.borderLight },
+  lineDone: { backgroundColor: colors.brandBrown },
+  lineCurrent: { backgroundColor: colors.marigold },
+  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, marginTop: 5 },
+  label: { flexShrink: 1, fontFamily: 'Inter', fontSize: 11, fontWeight: '600', color: colors.textMuted },
+  labelDone: { color: colors.brandBrown },
+  labelCurrent: { color: colors.textPrimary, fontWeight: '800' },
+});

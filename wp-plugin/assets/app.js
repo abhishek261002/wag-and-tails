@@ -1253,6 +1253,8 @@ const ADMIN = {
     const s = db.settings, ev = B.waEvents || {};
     return `<h2>Settings</h2>
     <form class="card stack" data-form="settings">
+      <h3>Tracking pixels</h3><p class="small muted">Added at the end of the &lt;head&gt; on every page of the website. Leave empty to switch it off.</p>
+      <div class="field" style="max-width:420px"><label for="s-snap">Snap Pixel ID</label><input id="s-snap" name="snapPixel" type="text" value="${esc(s.snapPixel || '')}" placeholder="e.g. 9e5ce34c-f910-4a26-af7e-74c2ba8a2ac8" autocomplete="off"></div>
       <h3>Booking alerts</h3><p class="small muted">Every new booking, walk request and insurance enquiry is sent to this email and WhatsApp number.</p>
       <div class="f2"><div class="field"><label for="s-ne">Alert email</label><input id="s-ne" name="notifyEmail" type="email" value="${esc(s.notifyEmail)}"></div>
       <div class="field"><label for="s-nw">Alert WhatsApp number (with 91)</label><input id="s-nw" name="notifyWhatsApp" type="tel" value="${esc(s.notifyWhatsApp)}" placeholder="919876543210"></div></div>
@@ -1577,6 +1579,7 @@ document.addEventListener('submit', async e => {
       ['notifyEmail','notifyWhatsApp','dayStart','dayEnd','reviewMsg','razorpayKey','razorpaySecret','waMode','waLang','waPhoneId','waToken','webhookUrl','shipPanel','phone','email','address'].forEach(x => { if (fd[x] !== undefined) s[x] = String(fd[x]).trim(); });
       s.maxDaysAhead = Number(fd.maxDaysAhead) || 45; s.slotStep = Math.max(15, Number(fd.slotStep) || 30); s.bufferMins = Math.max(0, Number(fd.bufferMins) || 0); s.leadMins = Math.max(0, Number(fd.leadMins) || 0);
       s.redoCities = db.cities.filter(c => fd['redo_' + c.id] !== undefined).map(c => c.id);
+      s.snapPixel = String(fd.snapPixel || '').trim();
       s.waTemplates = {}; Object.keys(fd).filter(x => x.startsWith('tpl_')).forEach(x => { if (fd[x].trim()) s.waTemplates[x.slice(4)] = fd[x].trim(); });
       saveConfig('Settings saved', true); break; }
     case 'bp-import': {
@@ -3022,10 +3025,49 @@ ADMIN.apps = () => {
       ${num('appsEscalateHours', 'Alert the desk if no groomer after (hours)', 'For bookings two or more days ahead.', 0.25)}
       ${num('appsSameDayMins', 'Same-day bookings: alert after (minutes)', 'Also used for next-day bookings made late in the evening.')}
       ${num('appsDayBeforeHour', 'Next-day bookings: alert by (hour, 24h)', 'For example 18 = 6 pm the day before.')}
-      ${num('appsCancelHours', 'App customers can cancel or move up to (hours before)', 'After that the app asks them to call or WhatsApp the desk.', 0.5)}
       ${num('appsReconfirmHours', 'After a reschedule, groomer confirms within (hours)', 'Otherwise the job goes to all groomers again.', 0.25)}
       ${num('appsNoShowMins', 'Groomer waits at the door before "customer not available" (minutes)', '')}
       <div class="field"><label for="ap-track">Live tracking link for website customers</label><select id="ap-track" data-chg="apps-set" data-k="appsLiveTracking"><option value="1" ${s.appsLiveTracking !== false && s.appsLiveTracking !== 'false' && s.appsLiveTracking !== '0' ? 'selected' : ''}>On (sent with "groomer on the way")</option><option value="0" ${s.appsLiveTracking === false || s.appsLiveTracking === 'false' || s.appsLiveTracking === '0' ? 'selected' : ''}>Off</option></select></div>
+    </div><p class="small muted">Changes reach the apps within 5 minutes.</p></div>
+  <div class="card stack"><h3>Cancellations and refunds</h3>
+    <p class="muted">Amounts are in rupees. These numbers decide every cancellation, reschedule, no-show and partner withdrawal in the apps.</p>
+    <h4>Customer cancels or reschedules</h4>
+    <div class="f2">
+      ${num('polFreeCancelHours', 'Free cancellation up to (hours before)', 'Grooming. Later cancellations pay the late fee below.', 0.5)}
+      ${num('polLateCancelFee', 'Late cancellation fee for grooming (₹)', 'Kept from an online payment, or added to the next booking if paying after service. Never more than was paid.')}
+      ${num('polRescheduleHours', 'Free reschedule up to (hours before)', 'After this, our team decides.', 0.5)}
+      ${num('polLateCancelLimit', 'Late cancellations before online payment is required', 'Counted per customer, with the period below.')}
+      ${num('polLateCancelDays', 'Counting period for late cancellations (days)', '')}
+    </div>
+    <h4>Dog walks</h4>
+    <div class="f2">
+      ${num('polWalkNowFreeMins', 'Walk Now: free cancellation after a walker accepts (minutes)', 'After this, the fee below applies.')}
+      ${num('polWalkNowFee', 'Walk Now: fee after the free minutes (₹)', 'Added to the customer\'s next booking.')}
+      ${num('polWalkArrivedFee', 'Fee when the walker has arrived (₹)', 'Also used as the visit fee for a walk when nobody is available.')}
+      ${num('polWalkNowSearchMins', 'Walk Now: stop looking for a walker after (minutes)', '')}
+      ${num('polWalkLaterWarnHours', 'Walk for later: tell the customer if no walker yet, hours before', '')}
+      ${num('polWalkLaterCloseMins', 'Walk for later: close it if no walker, minutes before', '')}
+    </div>
+    <h4>Customer not available, or service stopped</h4>
+    <div class="f2">
+      ${num('polNoShowRefundPct', 'Paid online and not available: refund (%)', '')}
+      ${num('polNoShowVisitFee', 'Paying after service and not available: grooming visit fee (₹)', 'Added to the next booking.')}
+    </div>
+    <h4>Partner withdraws or is late</h4>
+    <div class="f2">
+      ${num('polPartnerWithdrawHours', 'Partner may withdraw in the app up to (hours before)', 'Later, only by calling the team.', 0.5)}
+      ${num('polPartnerPenalty', 'Penalty for a late or frequent withdrawal (₹)', 'Not charged when the reason is an unsafe pet or premises.')}
+      ${num('polPartnerOftenCount', 'Withdrawals that count as "often"', '')}
+      ${num('polPartnerOftenDays', 'Counting period for "often" (days)', '')}
+      ${num('polPartnerLateMins', 'Partner late by (minutes): customer may cancel free with a full refund', '')}
+      ${num('polPartnerCancelPay', 'Pay to the partner when the customer cancels late or is not there (₹)', 'Never more than the fee collected from the customer.')}
+    </div>
+    <h4>Nobody accepts a grooming booking, refunds, store</h4>
+    <div class="f2">
+      ${num('polGroomingWarnHours', 'Grooming: tell the customer if no groomer yet, hours before', '')}
+      ${num('polRefundDaysMin', 'Refunds arrive in (days, from)', '')}
+      ${num('polRefundDaysMax', 'Refunds arrive in (days, to)', '')}
+      ${num('polCodRefusalLimit', 'Turn off cash on delivery after this many refused orders', '')}
     </div><p class="small muted">Changes reach the apps within 5 minutes.</p></div>`;
 };
 const _teamClickApps = teamClick;

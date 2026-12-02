@@ -40,8 +40,8 @@ const fullAddress = (a: CheckoutAddress) => `${[a.line1, a.line2, a.city].filter
 
 // ───────── address ─────────
 
-export function AddressCard({ address, loading, failed, onPress, onRetry }: { address: CheckoutAddress | null; loading: boolean; failed: boolean; onPress: () => void; onRetry: () => void }) {
-  const title = address ? `Deliver to ${address.label}` : failed ? 'Could not load your addresses' : loading ? 'Loading your addresses…' : 'Select a delivery address';
+export function AddressCard({ address, loading, failed, onPress, onRetry, prefix = 'Deliver to', emptyTitle = 'Select a delivery address' }: { address: CheckoutAddress | null; loading: boolean; failed: boolean; onPress: () => void; onRetry: () => void; prefix?: string; emptyTitle?: string }) {
+  const title = address ? `${prefix} ${address.label}` : failed ? 'Could not load your addresses' : loading ? 'Loading your addresses…' : emptyTitle;
   const detail = address ? fullAddress(address) : failed ? 'Check your connection and try again' : loading ? '' : 'Choose a saved one or add a new one';
   const button = address ? 'Change' : failed ? 'Retry' : 'Select';
   return (
@@ -59,14 +59,14 @@ export function AddressCard({ address, loading, failed, onPress, onRetry }: { ad
 }
 
 /** The drawer from the bottom: pick a saved address, or add a new one on the map. */
-export function AddressSheet({ visible, addresses, selectedId, onDismiss, onSelect, onAddNew }: { visible: boolean; addresses: CheckoutAddress[]; selectedId: string | null; onDismiss: () => void; onSelect: (id: string) => void; onAddNew: () => void }) {
+export function AddressSheet({ visible, addresses, selectedId, onDismiss, onSelect, onAddNew, chooseTitle = 'Choose delivery address', addTitle = 'Add a delivery address', confirmLabel = 'Deliver here' }: { visible: boolean; addresses: CheckoutAddress[]; selectedId: string | null; onDismiss: () => void; onSelect: (id: string) => void; onAddNew: () => void; chooseTitle?: string; addTitle?: string; confirmLabel?: string }) {
   const [picked, setPicked] = useState(selectedId);
   useEffect(() => { if (visible) setPicked(selectedId); }, [visible, selectedId]);
 
   return (
     <BottomSheet visible={visible} onDismiss={onDismiss} snapPoints="70%">
       <View style={styles.sheetBody}>
-        <Text style={styles.sheetTitle} accessibilityRole="header">{addresses.length ? 'Choose delivery address' : 'Add a delivery address'}</Text>
+        <Text style={styles.sheetTitle} accessibilityRole="header">{addresses.length ? chooseTitle : addTitle}</Text>
         <ScrollView style={styles.grow} contentContainerStyle={styles.sheetList} showsVerticalScrollIndicator={false}>
           {addresses.map((a) => {
             const on = a.id === picked;
@@ -90,7 +90,7 @@ export function AddressSheet({ visible, addresses, selectedId, onDismiss, onSele
           </TouchableOpacity>
         </ScrollView>
         {addresses.length > 0 && (
-          <Button fullWidth disabled={!picked} onPress={() => { if (picked) onSelect(picked); }}>Deliver here</Button>
+          <Button fullWidth disabled={!picked} onPress={() => { if (picked) onSelect(picked); }}>{confirmLabel}</Button>
         )}
       </View>
     </BottomSheet>

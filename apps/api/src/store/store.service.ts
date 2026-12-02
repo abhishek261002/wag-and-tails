@@ -271,7 +271,8 @@ export class StoreService {
       variantId: i.variantId,
       productName: i.product?.name ?? '',
       variantName: i.variant?.name ?? null,
-      imageUrl: i.product?.imageUrls?.[0] ?? null,
+      // The chosen size or colour's own photo, so a blue harness is not shown as the black one.
+      imageUrl: i.variant?.imageUrl ?? i.product?.imageUrls?.[0] ?? null,
       quantity: i.quantity,
       unitPrice: Number(i.unitPrice),
       // The printed price, for the "you save" figures. Never below what is charged.

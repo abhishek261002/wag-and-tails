@@ -63,7 +63,9 @@ const defaultGroomingDraft: BookingDraft = {
 const defaultWalkDraft: WalkDraft = {
   petId: null, pet: null, durationMinutes: 30,
   scheduleNow: true, scheduledAt: null, addressId: null,
-  addressLine: null, couponCode: null, discount: 0, paymentMethod: 'upi',
+  addressLine: null, couponCode: null, discount: 0,
+  // Walks have no online payment step: the customer pays the walker when the walk is done.
+  paymentMethod: 'cash_after_service',
   assignmentMode: 'any', requestedPartnerId: null, requestedPartnerName: null, requestedPartnerDiscountPct: null,
 };
 
