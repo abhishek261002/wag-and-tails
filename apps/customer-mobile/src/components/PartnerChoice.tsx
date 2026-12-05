@@ -97,7 +97,7 @@ export function PartnerChoice({ type, petId, addressId, cityId, value, onChange,
           />
           {specific && (
             <Text style={[styles.hint, { marginTop: 0 }]}>
-              Only {value.requestedPartnerName ?? 'this partner'} will get your request. If they can't take it, you'll be asked to choose again.
+              {value.requestedPartnerName ?? 'This partner'} gets your request first. If they can't take it, we ask the other partners near you and let you know.
             </Text>
           )}
         </View>
@@ -137,7 +137,7 @@ export function PartnerChoice({ type, petId, addressId, cityId, value, onChange,
       )}
       {specific && (
         <Text style={styles.hint}>
-          Only {value.requestedPartnerName ?? 'this partner'} will get your request. If they can't take it, you'll be asked to choose again.
+          {value.requestedPartnerName ?? 'This partner'} gets your request first. If they can't take it, we ask the other partners near you and let you know.
         </Text>
       )}
       </>)}

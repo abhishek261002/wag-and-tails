@@ -118,7 +118,7 @@ export default function BookingConfirmedScreen() {
   const isRequest = booking?.type === 'walking' && booking?.status === 'searching_partner';
   const cancelLabel = isRequest ? 'Cancel request' : 'Cancel booking';
   const handleCancel = () => {
-    Alert.alert(cancelLabel, isRequest ? 'We will stop looking for a walker.' : 'Are you sure you want to cancel this booking?', [
+    Alert.alert(cancelLabel, isRequest ? 'We will stop looking for a walker.' : 'Nobody has accepted yet, so cancelling is free. Cancel this booking?', [
       { text: isRequest ? 'Keep looking' : 'No', style: 'cancel' },
       {
         text: 'Yes, cancel', style: 'destructive',
@@ -172,7 +172,9 @@ export default function BookingConfirmedScreen() {
               ? `${walkTime ? `Booked for ${walkTime}. ` : ''}We will alert walkers about 30 minutes before, and tell you as soon as one accepts.`
               : booking?.type === 'walking'
                 ? 'We\'ve notified walkers near you. This usually takes a couple of minutes.'
-                : 'We\'ve notified groomers near you. This usually takes a couple of minutes.'}
+                : (booking as any)?.dispatch?.mode === 'specific' && (booking as any)?.dispatch?.requestedPartnerName
+                  ? `We've sent your request to ${(booking as any).dispatch.requestedPartnerName}. If they can't take it, we'll ask other groomers near you.`
+                  : 'We\'ve notified groomers near you. This usually takes a couple of minutes.'}
           </Text>
           <TouchableOpacity style={styles.supportBtn} onPress={contactSupport} accessibilityRole="button" accessibilityLabel="Contact support about this booking">
             <Icon name="help" size={17} color={colors.brandBrown} />

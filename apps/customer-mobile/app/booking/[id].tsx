@@ -408,9 +408,10 @@ export default function BookingDetailScreen() {
             <Row label={booking.wpRef ? 'Coupon and points' : 'Coupon discount'} value={`-${inr(booking.discount)}`} valueColor={colors.success} />
           )}
           {Number(booking.feesAmount ?? 0) > 0 && <Row label="Earlier cancellation charges" value={`+${inr(booking.feesAmount)}`} />}
-          <Row label={booking.paymentMethod === 'cash_after_service' ? 'You pay the partner' : 'Total'} value={`${inr(booking.total)}`} bold />
+          {/* A booking that was cancelled owes nothing, so it must not say "You pay the partner" or "pending". */}
+          <Row label={booking.paymentMethod === 'cash_after_service' && !['cancelled', 'expired', 'refunded'].includes(booking.status) ? 'You pay the partner' : 'Total'} value={`${inr(booking.total)}`} bold />
           <Row label="Payment" value={paymentLabel(booking.paymentMethod) || '—'} />
-          <Row label="Status" value={booking.paymentStatus ?? '—'} />
+          {!(['cancelled', 'expired'].includes(booking.status) && booking.paymentStatus === 'pending') && <Row label="Status" value={booking.paymentStatus ?? '—'} />}
         </Section>
 
         {/* Status timeline */}

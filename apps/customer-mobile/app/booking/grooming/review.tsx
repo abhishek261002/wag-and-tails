@@ -264,7 +264,7 @@ export default function ReviewGroomingBookingScreen() {
               requestedPartnerName: groomingDraft.requestedPartnerName,
               requestedPartnerDiscountPct: groomingDraft.requestedPartnerDiscountPct,
             }}
-            anyHint={website ? 'The first available groomer near you accepts. If your chosen groomer cannot, we ask the others.' : 'If the partner who accepts offers a discount, it is applied automatically.'}
+            anyHint={website ? 'The first available groomer near you accepts. If they cannot make it later, we send your booking straight to the other groomers and tell you.' : 'If the partner who accepts offers a discount, it is applied automatically.'}
             onChange={(v) => updateGroomingDraft(v)}
           />
         </Section>
