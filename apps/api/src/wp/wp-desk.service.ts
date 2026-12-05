@@ -151,11 +151,18 @@ export class WpDeskService {
   }
 
   /** Take the partner off a booking from the desk; it is offered to everyone again. */
-  async unassign(ref: string, by: string) {
+  async unassign(ref: string, by: string, reason?: string) {
     const b = await this.bookingByRef(ref);
     if (!b.partnerId) return { ok: true, unchanged: true };
-    const ok = await this.jobs.unassign(b.id, b.partnerId, null, `removed by the desk (${by})`, b.customerId);
+    const partnerId = b.partnerId;
+    const ok = await this.jobs.unassign(b.id, partnerId, null, `removed by the desk (${by})`, b.customerId);
     if (!ok) throw new ConflictException('The partner can no longer be removed (the job has started).');
+    // The groomer phoned the team to give the job back (the app only lets them do that more than the withdraw window ahead):
+    // it counts as a withdrawal, with the same penalty rule as one made in the app.
+    if (reason === 'partner_withdrew') {
+      const { PartnersService } = await import('../partners/partners.service.js');
+      await this.moduleRef.get(PartnersService, { strict: false }).recordTeamWithdrawal(b.id, partnerId, by).catch(() => {});
+    }
     return { ok: true };
   }
 

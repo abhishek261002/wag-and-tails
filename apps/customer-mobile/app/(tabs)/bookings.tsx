@@ -246,7 +246,7 @@ export default function BookingsScreen() {
             {[...DAY_CHOICES, 0 as Days].map((d) => {
               const label = d ? `${scope === 'upcoming' ? 'Next' : 'Last'} ${d} days` : scope === 'upcoming' ? 'All upcoming' : 'All past';
               return (
-                <TouchableOpacity key={d} style={styles.menuRow} onPress={() => { setDays(d); setMenuOpen(false); }} accessibilityRole="radio" accessibilityState={{ selected: days === d }}>
+                <TouchableOpacity key={d} style={[styles.menuRow, d === 0 && { borderBottomWidth: 0 }]} onPress={() => { setDays(d); setMenuOpen(false); }} accessibilityRole="radio" accessibilityState={{ selected: days === d }}>
                   <Text style={[styles.menuText, days === d && styles.menuTextOn]}>{label}</Text>
                   <View style={[styles.radio, days === d && styles.radioOn]}>{days === d && <View style={styles.radioDot} />}</View>
                 </TouchableOpacity>

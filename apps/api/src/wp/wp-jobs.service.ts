@@ -335,9 +335,10 @@ export class WpJobsService {
       await this.announce(bookingId);
       if (opts.informCustomer) {
         // One short message, no question: the job is already back with every partner near them and the slot is unchanged.
+        const who = b.type === 'walking' ? 'walker' : 'groomer';
         await this.notifications.sendPush(b.customerId, {
-          title: 'Finding you another groomer',
-          body: `Your groomer for ${b.petName} had to step back. We are already finding another one, and your time slot has not changed.`,
+          title: `Finding you another ${who}`,
+          body: `Your ${who} for ${b.petName} had to step back. We are already finding another one, and your time has not changed.`,
           data: { type: 'booking:dispatch_changed', bookingId },
         }).catch(() => {});
         this.realtime.emitToBooking(bookingId, 'booking:dispatch_changed', { bookingId, state: 'open' });

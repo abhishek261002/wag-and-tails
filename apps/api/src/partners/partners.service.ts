@@ -757,11 +757,22 @@ export class PartnersService {
     const chosen = this.customerChosePartner(b, partnerId);
     const holdMins = b.scheduledAt ? Math.max(5, Math.min(30, Math.floor((b.scheduledAt.getTime() - now.getTime()) / 120_000))) : 30;
     const hold = appGrooming && chosen ? new Date(now.getTime() + holdMins * 60_000) : undefined;
-    const ok = await this.wpJobs.unassign(bookingId, partnerId, 'released', `${name}: ${whyText}`, partnerId, hold ? { holdForCustomer: hold } : { informCustomer: appGrooming });
+    // A walker giving a walk back: the customer is told too (nothing to choose; the walk goes straight back to the other walkers).
+    const ok = await this.wpJobs.unassign(bookingId, partnerId, 'released', `${name}: ${whyText}`, partnerId, hold ? { holdForCustomer: hold } : { informCustomer: appGrooming || b.type === 'walking' });
     if (!ok) throw new ConflictException('This job changed a moment ago. Refresh and try again.');
     await this.prisma.partnerProfile.update({ where: { userId: partnerId }, data: { releaseCount: { increment: 1 } } });
     await this.recordWithdrawal(partnerId, bookingId, code, note, b.scheduledAt, d.penalty, 'in_app', now);
     return { released: true, customerChooses: !!hold, penalty: d.penalty, penaltyReason: d.penalty ? d.reason : null };
+  }
+
+  /** A groomer phoned the team to give a job back and the desk took them off it: written down like a withdrawal made in the app. */
+  async recordTeamWithdrawal(bookingId: string, partnerId: string, by: string) {
+    const b = await this.prisma.booking.findUnique({ where: { id: bookingId }, select: { scheduledAt: true } });
+    const now = new Date();
+    const d = partnerWithdraw({ scheduledAt: b?.scheduledAt ?? null, now, reason: 'other', recentWithdrawals: await this.recentWithdrawals(partnerId) });
+    await this.prisma.partnerProfile.update({ where: { userId: partnerId }, data: { releaseCount: { increment: 1 } } });
+    await this.recordWithdrawal(partnerId, bookingId, 'called_team', `Gave the job back by phone; taken off by ${by}`.slice(0, 200), b?.scheduledAt ?? null, d.penalty, 'by_team', now);
+    return d;
   }
 
   /** True when the customer picked this exact partner at booking (the choice survives the partner accepting). */

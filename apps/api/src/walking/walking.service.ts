@@ -106,7 +106,9 @@ export class WalkingService {
   async acceptWalkRequest(bookingId: string, partnerId: string) {
     const booking = await this.prisma.booking.findUnique({ where: { id: bookingId } });
     if (!booking) throw new NotFoundException('Booking not found');
-    if (booking.status !== 'searching_partner') {
+    // A walk a walker gave back waits at "needs_partner" (the generic release), so another walker must be able to take it too.
+    const open = ['searching_partner', 'needs_partner'];
+    if (!open.includes(booking.status) || booking.partnerId) {
       throw new ConflictException({ code: 'JOB_TAKEN', message: 'Walk request no longer available' });
     }
     const me = await this.prisma.partnerProfile.findUnique({ where: { userId: partnerId } });
@@ -118,7 +120,7 @@ export class WalkingService {
     // reserved for someone else never matches.
     const startOtp = generateOtp();
     const claimed = await this.prisma.booking.updateMany({
-      where: { id: bookingId, status: 'searching_partner', partnerId: null, ...claimableBy(partnerId) },
+      where: { id: bookingId, status: { in: open as any }, partnerId: null, ...claimableBy(partnerId) },
       data: { partnerId, status: 'accepted', startOtp },
     });
     if (claimed.count === 0) {

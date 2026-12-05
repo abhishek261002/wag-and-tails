@@ -518,7 +518,7 @@ function partnerBody() {
   if (PC.loading || !PC.list) list = '<p class="loading small">Finding groomers who are free at your time…</p>';
   else if (!PC.list.length) list = '<p class="muted small">No groomer can be picked for this time. Switch back to "Any available groomer" and we will ask everyone near you.</p>';
   else list = `<div class="pcards">${PC.list.map(p => `<button type="button" class="pcard ${b.wantPartner === p.id ? 'on' : ''}" data-act="bk-partner" data-v="${esc(p.id)}" aria-pressed="${b.wantPartner === p.id}">
-      <span class="pav" aria-hidden="true">${esc(p.name.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'G')}</span><b>${esc(p.name)}</b>
+      <span class="pav" aria-hidden="true">${esc(p.name.split(/\s+/).map(w => w.replace(/[^A-Za-z]/g, '').charAt(0)).join('').slice(0, 2).toUpperCase() || 'G')}</span><b>${esc(p.name)}</b>
       <small>${p.jobs > 0 ? `${p.rating > 0 ? p.rating.toFixed(1) + ' ★ · ' : ''}${p.jobs} grooms` : 'New groomer'}${p.distanceKm != null ? ` · ${p.distanceKm} km` : ''}</small>
       <i>${b.wantPartner === p.id ? 'Selected ✓' : 'Select'}</i></button>`).join('')}</div>
       <p class="small muted">If your groomer cannot take it, or does not answer in time, we ask every groomer near you and let you know.</p>`;
@@ -3036,7 +3036,7 @@ async function appsAssignModal(ref) {
       <div><b>${esc(p.name)}</b>${p.current ? ' <span class="pill ok">Current</span>' : ''} <span class="small muted">${p.type === 'team' ? 'My team' : 'Freelancer'}</span>
         <div class="small muted">${p.online ? '🟢 Online' : '⚪ Offline'} · ★ ${Number(p.rating).toFixed(1)} · ${p.jobs} jobs${p.distanceKm != null ? ` · ${p.distanceKm} km away` : ''}${p.releases ? ` · ${p.releases} released` : ''}</div>
         ${p.busyWith.length ? `<div class="small" style="color:var(--warn)">Busy around this time: ${p.busyWith.map(esc).join(', ')}</div>` : ''}${p.blocked ? `<div class="small" style="color:var(--bad)">Paused: commission dues over the limit</div>` : ''}</div>
-      <div>${p.current ? `<button class="btn ghost sm" data-act="apps-unassign" data-id="${esc(ref)}">Remove</button>` : `<button class="btn sm" data-act="apps-pick" data-id="${esc(ref)}" data-v="${esc(p.id)}" ${p.blocked ? 'disabled' : ''}>Assign</button>`}</div></div>`).join('');
+      <div>${p.current ? `<button class="btn ghost sm" data-act="apps-unassign" data-id="${esc(ref)}">Remove</button> <button class="btn ghost sm" data-act="apps-unassign" data-id="${esc(ref)}" data-v="partner_withdrew" title="The groomer phoned the team to give this job back">Groomer gave it back</button>` : `<button class="btn sm" data-act="apps-pick" data-id="${esc(ref)}" data-v="${esc(p.id)}" ${p.blocked ? 'disabled' : ''}>Assign</button>`}</div></div>`).join('');
     el.innerHTML = rows || `<p class="muted">No approved groomers in ${esc(d.city || 'this city')} take this job. Add or approve partners in Apps &amp; partners.</p>`;
     el.insertAdjacentHTML('beforeend', '<p class="small muted">The groomer gets "Job assigned to you" in the partner app. The customer gets the groomer details on WhatsApp.</p>');
   } catch (e) { const el = $('#apps-list'); if (el) el.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
@@ -3147,7 +3147,7 @@ teamClick = async function (a, t, id, v) {
     return true;
   }
   if (a === 'apps-pick') { t.disabled = true; try { await api('desk/apps/assign', {method: 'POST', body: {ref: id, partnerId: v}}); await appsAfterChange(id, 'Groomer assigned. They have been notified.'); } catch (err) { t.disabled = false; toast(err.message); } return true; }
-  if (a === 'apps-unassign') { t.disabled = true; try { await api('desk/apps/unassign', {method: 'POST', body: {ref: id}}); await appsAfterChange(id, 'Groomer removed. The job is offered to all groomers again.'); } catch (err) { t.disabled = false; toast(err.message); } return true; }
+  if (a === 'apps-unassign') { t.disabled = true; try { await api('desk/apps/unassign', {method: 'POST', body: {ref: id, reason: t.dataset.v || ''}}); await appsAfterChange(id, 'Groomer removed. The job is offered to all groomers again.'); } catch (err) { t.disabled = false; toast(err.message); } return true; }
   if (a === 'apps-map-refresh') { appsMapLoad(); return true; }
   return _teamClickApps(a, t, id, v);
 };
@@ -3307,7 +3307,7 @@ function activityView(entityId) {
 S.rf = S.rf || {status: 'pending'};
 S.fe = S.fe || {status: 'owed'};
 const RF_PILL = {pending: ['Waiting', 'warn'], paid: ['Paid', 'ok'], rejected: ['Rejected', 'neu'], failed: ['Failed, try again', 'bad']};
-const FEE_KIND = {late_cancel: 'Late cancellation', walk_now: 'Walk Now cancel', walker_arrived: 'Walker arrived', unavailable: 'Not available'};
+const FEE_KIND = {late_cancel: 'Late cancellation', walk_now: 'Walk Now cancel', walker_arrived: 'Walker arrived', unavailable: 'Not available', stopped: 'Work completed'};
 const FEE_PILL = {owed: ['On next booking', 'warn'], applied: ['On a bill', 'warn'], kept: ['Collected', 'ok'], waived: ['Waived', 'neu']};
 function refundsView() {
   if (!APPS_ON) return appsOff();
@@ -3321,7 +3321,7 @@ function refundsView() {
       <td class="small">${esc(x.reason)}${x.failureReason ? `<div class="small" style="color:var(--bad,#b3261e)">${esc(x.failureReason)}</div>` : ''}${x.note ? `<div class="small muted">${esc(x.note)}</div>` : ''}</td>
       <td>${open ? `<input id="rf-amt-${esc(x.id)}" type="number" min="1" step="1" value="${x.amount}" style="width:96px" aria-label="Refund amount">${x.amountAsked !== x.amount ? `<div class="small muted">Policy: ${money(x.amountAsked)}</div>` : ''}` : `<b>${money(x.amount)}</b>${x.upiRef ? `<div class="small muted">UPI ${esc(x.upiRef)}</div>` : ''}`}</td>
       <td>${open ? `<div class="stack" style="gap:6px">
-        <button class="btn sm" data-act="rf-approve" data-id="${esc(x.id)}" data-confirm>Approve</button>
+        ${x.mode === 'cash' ? '<div class="small muted">The customer paid cash. Pay them by UPI, then enter the UPI reference below.</div>' : `<button class="btn sm" data-act="rf-approve" data-id="${esc(x.id)}" data-confirm>Approve</button>`}
         <input id="rf-note-${esc(x.id)}" type="text" maxlength="200" placeholder="Reason, to reject" aria-label="Reason to reject" style="width:170px"><button class="btn ghost sm" data-act="rf-reject" data-id="${esc(x.id)}" data-confirm>Reject</button>
         <input id="rf-upi-${esc(x.id)}" type="text" maxlength="60" placeholder="UPI reference" aria-label="UPI reference" style="width:170px"><button class="btn ghost sm" data-act="rf-upi" data-id="${esc(x.id)}" data-confirm>I paid by UPI</button></div>`
         : `<span class="pill ${(RF_PILL[x.status] || ['', 'neu'])[1]}">${esc((RF_PILL[x.status] || [x.status])[0])}</span>${x.decidedBy ? `<div class="small muted">${esc(x.decidedBy)} · ${day(x.decidedAt)}</div>` : ''}`}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="muted">Nothing here.</p>'}</div>`);

@@ -75,9 +75,9 @@ export class WpConnectorController {
 
   @Post('desk/unassign')
   @HttpCode(200)
-  unassign(@Req() req: any, @Body() body: { ref?: string; by?: string }) {
+  unassign(@Req() req: any, @Body() body: { ref?: string; by?: string; reason?: string }) {
     checkSigned(req);
-    return this.desk.unassign(String(body?.ref ?? ''), String(body?.by ?? 'desk').slice(0, 60));
+    return this.desk.unassign(String(body?.ref ?? ''), String(body?.by ?? 'desk').slice(0, 60), body?.reason === 'partner_withdrew' ? 'partner_withdrew' : undefined);
   }
 
   @Get('desk/live')

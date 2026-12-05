@@ -149,7 +149,12 @@ function wt_api_apps_unassign( $in ) {
 	if ( is_wp_error( $b ) ) {
 		return $b;
 	}
-	return wt_apps_call( 'POST', 'connector/desk/unassign', array(), array( 'ref' => $b['id'], 'by' => wt_desk_name() ) );
+	// "The groomer phoned to give it back" is written down as a withdrawal; a plain removal is not.
+	$body = array( 'ref' => $b['id'], 'by' => wt_desk_name() );
+	if ( 'partner_withdrew' === ( $in['reason'] ?? '' ) ) {
+		$body['reason'] = 'partner_withdrew';
+	}
+	return wt_apps_call( 'POST', 'connector/desk/unassign', array(), $body );
 }
 
 /**

@@ -36,14 +36,15 @@ export class CancelMoneyService {
     const out: { refundRequestId?: string; feeId?: string } = {};
     const online = b.paymentStatus === 'paid';
 
-    // 1. A refund the team must approve.
+    // 1. A refund the team must approve. Money paid online goes back to the original payment method; money the customer paid
+    //    in cash (the partner collected it) has no online payment to return to, so the team pays it back by UPI by hand.
     if (online && d.refund > 0) {
       const payment = await this.prisma.payment.findUnique({ where: { bookingId: b.id }, select: { id: true } });
       const existing = await this.prisma.refundRequest.findUnique({ where: { bookingId: b.id }, select: { id: true } });
       if (existing) out.refundRequestId = existing.id;
       else {
         const r = await this.prisma.refundRequest.create({
-          data: { bookingId: b.id, customerId: b.customerId, paymentId: payment?.id ?? null, mode: 'online', amount: d.refund, amountAsked: d.refund, reason: ctx.reason.slice(0, 300) },
+          data: { bookingId: b.id, customerId: b.customerId, paymentId: payment?.id ?? null, mode: payment ? 'online' : 'cash', amount: d.refund, amountAsked: d.refund, reason: ctx.reason.slice(0, 300) },
         });
         out.refundRequestId = r.id;
       }
@@ -149,19 +150,56 @@ export class CancelMoneyService {
     }
   }
 
-  /** The team removes a charge. Not collected means the partner is not paid for it either. */
+  /**
+   * The team removes a charge. Not collected means the partner is not paid for it either. A charge that was already taken
+   * (kept from an online payment, or collected on a later booking) is sent back through the refund list for approval.
+   */
   async waive(feeId: string, by: { id: string; name: string }, note: string) {
     const f = await this.prisma.customerFee.findUnique({ where: { id: feeId } });
     if (!f) return null;
     if (f.status === 'waived') return f;
-    const done = await this.prisma.customerFee.update({
-      where: { id: feeId },
+    // Claim it first, so two people waiving together refund once.
+    const claimed = await this.prisma.customerFee.updateMany({
+      where: { id: feeId, status: { not: 'waived' } },
       data: { status: 'waived', waivedBy: by.name, waivedNote: note.slice(0, 300), waivedAt: new Date(), ...(f.status === 'kept' ? {} : { partnerPaidAt: null }) },
     });
+    if (!claimed.count) return this.prisma.customerFee.findUnique({ where: { id: feeId } });
+    const refundDue = f.status === 'kept' && Number(f.amount) > 0;
+    if (refundDue) await this.refundTakenCharge(f, note).catch((e) => this.logger.warn(`Refund for waived charge ${feeId} failed: ${(e as Error).message}`));
     await this.notifications.sendPush(f.customerId, {
-      title: 'A charge was removed', body: `We removed the ${rs(Number(f.amount))} charge from your account.`, data: { type: 'fee:waived' },
+      title: 'A charge was removed',
+      body: `We removed the ${rs(Number(f.amount))} charge from your account.${refundDue ? ` The ${rs(Number(f.amount))} you paid will be refunded after our team approves it.` : ''}`,
+      data: { type: 'fee:waived' },
     }).catch(() => {});
-    return done;
+    return this.prisma.customerFee.findUnique({ where: { id: feeId } });
+  }
+
+  /**
+   * A waived charge the customer had already paid goes back to them. If the booking's own refund is still waiting, the charge is
+   * added to it. Otherwise a refund of its own is raised against the booking where the money was taken (the cancelled booking,
+   * or the later booking that carried the charge), online or by UPI as that booking was paid.
+   */
+  private async refundTakenCharge(f: { id: string; customerId: string; bookingId: string; appliedBookingId: string | null; amount: unknown }, note: string) {
+    const amount = round2(Number(f.amount));
+    const takenOn = f.appliedBookingId ?? f.bookingId;
+    const payment = await this.prisma.payment.findUnique({ where: { bookingId: takenOn }, select: { id: true } });
+    const where = await this.prisma.booking.findUnique({ where: { id: takenOn }, select: { wpRef: true } });
+    const reason = `Waived charge refunded (${where?.wpRef ?? takenOn.slice(0, 8)}): ${note}`.slice(0, 300);
+    const existing = await this.prisma.refundRequest.findUnique({ where: { bookingId: takenOn } });
+    if (existing && (existing.status === 'pending' || existing.status === 'failed') && existing.mode === (payment ? 'online' : 'cash')) {
+      await this.prisma.refundRequest.update({
+        where: { id: existing.id },
+        data: { amount: round2(Number(existing.amount) + amount), amountAsked: round2(Number(existing.amountAsked) + amount), reason: `${existing.reason} + ${reason}`.slice(0, 300) },
+      });
+      return;
+    }
+    await this.prisma.refundRequest.create({
+      data: {
+        // A booking holds one refund row; if it already has a finished one, this refund stands on its own (the reason names the charge).
+        bookingId: existing ? null : takenOn, customerId: f.customerId, paymentId: payment?.id ?? null,
+        mode: payment ? 'online' : 'cash', amount, amountAsked: amount, reason,
+      },
+    });
   }
 
   // ── Repeated late cancellations ──────────────────────────────────────────────────────────────────────────────────

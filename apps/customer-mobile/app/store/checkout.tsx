@@ -12,6 +12,7 @@ import { cart as storeCart } from '../../src/store/cart';
 import { StoreCoupons } from '../../src/components/StoreCoupons';
 import { goBack, goTab, dismissFlow } from '../../src/lib/nav';
 import { payWithProvider } from '../../src/lib/razorpay';
+import { PolicySheet } from '../../src/components/CancelSheet';
 
 export default function CheckoutScreen() {
   const { lines, count, saving, loading } = useCart(storeCart);
@@ -28,6 +29,7 @@ export default function CheckoutScreen() {
   const [chosenMethod, setMethod] = useState<PaymentChoice>('upi');
   const method: PaymentChoice = chosenMethod === 'cod' && quote && !quote.cod ? 'upi' : chosenMethod;
   const [picking, setPicking] = useState(false);
+  const [policyOpen, setPolicyOpen] = useState(false);
   const [placing, setPlacing] = useState(false);
   const [cartFailed, setCartFailed] = useState(false);
   const scroll = useRef<ScrollView>(null);
@@ -140,6 +142,10 @@ export default function CheckoutScreen() {
             />
             <PaymentMethodCard value={method} onChange={setMethod} codAvailable={quote?.cod !== false} />
             <BillCard bill={bill} waiting={waiting} error={quoteError} onRetry={checkout.refreshQuote} />
+            <Text style={styles.policyNote}>
+              You can cancel an order until it is dispatched.{' '}
+              <Text style={styles.policyLink} onPress={() => setPolicyOpen(true)} accessibilityRole="link">Cancellation policy</Text>
+            </Text>
           </ScrollView>
 
           <CheckoutFooter
@@ -154,6 +160,7 @@ export default function CheckoutScreen() {
         </>
       )}
 
+      <PolicySheet visible={policyOpen} onClose={() => setPolicyOpen(false)} />
       <AddressSheet
         visible={picking}
         addresses={checkout.addresses ?? []}
@@ -175,4 +182,6 @@ const styles = StyleSheet.create({
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: spacing[16], gap: spacing[3] },
   emptyText: { fontFamily: 'Inter', fontSize: 16, color: colors.textMuted, textAlign: 'center', paddingHorizontal: spacing[5] },
   link: { fontFamily: 'Inter', fontSize: 15, color: colors.marigoldDark, fontWeight: '700' },
+  policyNote: { fontFamily: 'Inter', fontSize: 12.5, color: colors.textMuted, textAlign: 'center', paddingHorizontal: spacing[3] },
+  policyLink: { color: colors.brandBrown, fontWeight: '700', textDecorationLine: 'underline' },
 });

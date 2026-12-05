@@ -2,7 +2,7 @@
 // giving a job back (penalty, the customer chooses), the door steps, stopping a job, nobody accepting, the desk cancelling
 // on the customer's request, and store orders.
 import {
-  ADMIN, APP_CUSTOMER, PARTNERS, api, cleanupAuditBookings, deskAction, drainOutbox, istDate, login, otpLogin, preflight, resetWorld, signedApi, sleep, sql, userId, waitFor,
+  ADMIN, APP_CUSTOMER, PARTNERS, api, cleanupAuditBookings, deskAction, drainOutbox, istDate, login, otpLogin, preflight, resetWorld, signedApi, sleep, sql, userId, waitFor, wp, runWpQueue,
 } from './helpers';
 
 jest.setTimeout(400_000);
@@ -50,7 +50,25 @@ async function atTheDoor(id: string, waitedMins = 25) {
   expect((await api(ritika, 'PATCH', `/partner/jobs/${id}/arrived`, {})).s).toBe(200);
   sql(`update booking_status_history set changed_at=now()-interval '${waitedMins} minutes' where booking_id='${id}' and status='arrived' and note='Partner has arrived'`);
 }
-const startIn = (id: string, interval: string) => sql(`update bookings set scheduled_at=now()+interval '${interval}' where id='${id}'`);
+/**
+ * Move a booking's start to "now + interval" (to the minute) in the database AND on the website's own record, so the website's
+ * next sync agrees with it instead of putting the old time back (which made these tests flaky).
+ */
+function startIn(id: string, interval: string) {
+  const ref = sql(`select coalesce(wp_ref,'') from bookings where id='${id}'`);
+  const [target, d, t] = sql(`select to_char(x,'YYYY-MM-DD HH24:MI:SS+00')||'|'||to_char(x at time zone 'Asia/Kolkata','YYYY-MM-DD')||'|'||to_char(x at time zone 'Asia/Kolkata','HH24:MI') from (select date_trunc('minute', now()+interval '${interval}') as x) q`).split('|');
+  if (ref) {
+    // The way a desk does it: change the time on the website's record, and let the app follow (it applies the website's time).
+    wp(`$b = wt_rec_get( 'booking', '${ref}' ); if ( $b ) { $b['date'] = '${d}'; $b['start'] = '${t}'; wt_rec_save( 'booking', $b ); }`);
+    for (let i = 0; i < 30; i++) {
+      if (sql(`select (scheduled_at = '${target}'::timestamptz)::text from bookings where id='${id}'`) === 'true') return;
+      runWpQueue();
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
+    }
+  }
+  // Not followed in time (or not a website-linked booking): set it directly.
+  sql(`update bookings set scheduled_at='${target}'::timestamptz where id='${id}'`);
+}
 const row = (id: string, cols: string) => sql(`select ${cols} from bookings where id='${id}'`);
 const refund = (id: string) => sql(`select status||'|'||amount from refund_requests where booking_id='${id}'`);
 const fee = (id: string) => sql(`select kind||'|'||status||'|'||amount||'|'||partner_pay||'|'||(partner_paid_at is not null) from customer_fees where booking_id='${id}'`);
@@ -60,6 +78,8 @@ beforeAll(async () => {
   await preflight();
   resetWorld();
   sql(`delete from partner_withdrawals`);
+  // Partner penalties are off by default; the staging site may still hold an older saved amount, so start from "off".
+  wp(`$cfg = wt_config(); $cfg['settings']['polPartnerPenalty'] = 0; wt_save_config( $cfg );`);
   admin = await login(ADMIN.email, ADMIN.password);
   ritika = await login(PARTNERS.ritika.email, PARTNERS.ritika.password);
   aman = await login(PARTNERS.aman.email, PARTNERS.aman.password);
@@ -337,6 +357,10 @@ describe('the desk cancels', () => {
 });
 
 describe('the bookings list: days filter', () => {
+  // The tests above leave late-cancel charges on this customer; after three, "pay after service" is switched off (on purpose),
+  // which would stop these tests booking. Start this group with no charges.
+  beforeAll(() => { sql(`delete from customer_fees`); });
+
   it('only 7, 30, 60 or 90 days are accepted, and Upcoming cuts the far end', async () => {
     const b = await nextJob('cash_after_service', 0);
     startIn(b.id, '20 days');
@@ -352,7 +376,17 @@ describe('the bookings list: days filter', () => {
     const b = await nextJob('cash_after_service', 0);
     await api(cust, 'PATCH', `/bookings/${b.id}/cancel`, { reason: 'Plans changed' });
     sql(`update bookings set scheduled_at=now()-interval '40 days' where id='${b.id}'`);
-    const ids = async (qs: string) => ((await api(cust, 'GET', `/bookings?scope=past&pageSize=50${qs}`)).b.data as { id: string }[]).map((x) => x.id);
+    // Newest first, 50 a page, and the test customer has many recent bookings: read every page.
+    const ids = async (qs: string) => {
+      const all: string[] = [];
+      for (let page = 1; page <= 20; page++) {
+        const r = await api(cust, 'GET', `/bookings?scope=past&pageSize=50&page=${page}${qs}`);
+        const rows = r.b.data as { id: string }[];
+        all.push(...rows.map((x) => x.id));
+        if (rows.length < 50) break;
+      }
+      return all;
+    };
     expect(await ids('&days=30')).not.toContain(b.id);
     expect(await ids('&days=60')).toContain(b.id);
   });

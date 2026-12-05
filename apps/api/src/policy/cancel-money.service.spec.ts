@@ -109,6 +109,48 @@ describe('cancellation money', () => {
     expect(created['customerFee']).toHaveLength(0);
   });
 
+  it('a customer who paid cash and is owed money gets a UPI refund request (nothing online to return to)', async () => {
+    const { p, created } = fakePrisma({ payment: { findUnique: jest.fn(async () => null) } });
+    await svc(p).settle(booking({ paymentMethod: 'cash_after_service' }), cancelledByUs(1200), { reason: 'Service stopped', kind: 'stopped' });
+    expect(created['refundRequest']![0]).toMatchObject({ mode: 'cash', paymentId: null, amount: 1200 });
+  });
+
+  describe('waiving a charge that was already taken', () => {
+    const kept = { id: 'f1', customerId: 'u1', bookingId: 'b1', appliedBookingId: null, status: 'kept', amount: 300, partnerPaidAt: new Date() };
+    const waivePrisma = (over: Record<string, unknown> = {}) => fakePrisma({
+      customerFee: { findUnique: jest.fn(async () => kept), updateMany: jest.fn(async () => ({ count: 1 })) },
+      booking: { findUnique: jest.fn(async () => ({ wpRef: 'WT-1' })) },
+      refundRequest: { findUnique: jest.fn(async () => null), create: jest.fn(async ({ data }: any) => ({ id: 'rr9', ...data })), update: jest.fn(async () => ({})) },
+      ...over,
+    });
+    it('a charge kept from an online payment is refunded: a new request against that booking', async () => {
+      const { p } = waivePrisma();
+      await svc(p).waive('f1', { id: '', name: 'Riya (team)' }, 'Emergency');
+      expect(p.refundRequest.create.mock.calls[0][0].data).toMatchObject({ bookingId: 'b1', mode: 'online', paymentId: 'pay1', amount: 300 });
+    });
+    it('if that booking\'s refund is still waiting, the charge is added to it instead', async () => {
+      const { p } = waivePrisma({ refundRequest: { findUnique: jest.fn(async () => ({ id: 'rr0', status: 'pending', mode: 'online', amount: 900, amountAsked: 900, reason: 'Plans changed' })), create: jest.fn(), update: jest.fn(async () => ({})) } });
+      await svc(p).waive('f1', { id: '', name: 'Riya (team)' }, 'Emergency');
+      expect(p.refundRequest.create).not.toHaveBeenCalled();
+      expect(p.refundRequest.update.mock.calls[0][0].data).toMatchObject({ amount: 1200, amountAsked: 1200 });
+    });
+    it('a finished refund on that booking: the charge is refunded on its own', async () => {
+      const { p } = waivePrisma({ refundRequest: { findUnique: jest.fn(async () => ({ id: 'rr0', status: 'paid', mode: 'online', amount: 900, amountAsked: 900, reason: 'x' })), create: jest.fn(async ({ data }: any) => ({ id: 'rr9', ...data })), update: jest.fn() } });
+      await svc(p).waive('f1', { id: '', name: 'Riya (team)' }, 'Emergency');
+      expect(p.refundRequest.create.mock.calls[0][0].data).toMatchObject({ bookingId: null, amount: 300, paymentId: 'pay1' });
+    });
+    it('a charge that was only owed (never taken) needs no refund', async () => {
+      const { p } = waivePrisma({ customerFee: { findUnique: jest.fn(async () => ({ ...kept, status: 'owed' })), updateMany: jest.fn(async () => ({ count: 1 })) } });
+      await svc(p).waive('f1', { id: '', name: 'Riya (team)' }, 'Emergency');
+      expect(p.refundRequest.create).not.toHaveBeenCalled();
+    });
+    it('waiving twice refunds once', async () => {
+      const { p } = waivePrisma({ customerFee: { findUnique: jest.fn(async () => kept), updateMany: jest.fn(async () => ({ count: 0 })) } });
+      await svc(p).waive('f1', { id: '', name: 'Riya (team)' }, 'Emergency');
+      expect(p.refundRequest.create).not.toHaveBeenCalled();
+    });
+  });
+
   it('owed charges become bill lines with their date; many are combined', async () => {
     const row = (n: number, kind = 'late_cancel') => ({ id: `f${n}`, kind, amount: 300, createdAt: new Date('2026-12-12T08:00:00Z') });
     const one = fakePrisma({ customerFee: { findMany: jest.fn(async () => [row(1)]) } });
