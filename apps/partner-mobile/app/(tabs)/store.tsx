@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, ActivityIndi
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
-import { Icon, useFlyToCart, useProductLines, describeOptions, partnerPrices } from '@wag/ui-mobile';
+import { Icon, useFlyToCart, useProductLines, describeOptions, partnerPrices, inr } from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
 import { cart } from '../../src/store/cart';
 import { CartButton, type CartButtonControls } from '../../src/components/CartButton';
@@ -128,9 +128,9 @@ function ProductCard({ product: p, onFly }: { product: any; onFly: React.Compone
         <Text style={styles.productName} numberOfLines={2}>{p.name}</Text>
         <View style={styles.priceRow}>
           {from && <Text style={styles.fromText}>From</Text>}
-          <Text style={styles.tradePrice}>₹{price}</Text>
+          <Text style={styles.tradePrice}>{inr(price)}</Text>
           {/* Struck through: the website price when partners pay less, otherwise the MRP, as the website shows it. */}
-          {mrp > 0 && <Text style={styles.retailPrice}>₹{mrp}</Text>}
+          {mrp > 0 && <Text style={styles.retailPrice}>{inr(mrp)}</Text>}
         </View>
         {several && (inCart ? (
           <TouchableOpacity

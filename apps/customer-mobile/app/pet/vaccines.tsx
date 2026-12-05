@@ -59,9 +59,9 @@ export default function VaccinesScreen() {
     }
   };
 
-  const removeVaccine = (v: { id: string; vaccineName: string }) => {
-    Alert.alert('Delete this vaccination record?', v.vaccineName, [
-      { text: 'Cancel', style: 'cancel' },
+  const removeVaccine = (v: { id: string; vaccineName: string; administeredDate?: string | null }) => {
+    Alert.alert('Delete this record?', `${v.vaccineName}${v.administeredDate ? ` · ${fmt(v.administeredDate)}` : ''}`, [
+      { text: 'Keep', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
         onPress: async () => {
@@ -123,15 +123,16 @@ export default function VaccinesScreen() {
                 const due = v.expiryDate ? new Date(v.expiryDate).getTime() : null;
                 const expired = due !== null && due < now;
                 return (
-                  <TouchableOpacity key={v.id} activeOpacity={0.8} onLongPress={() => removeVaccine(v)} style={[styles.row, i < records.length - 1 && styles.rowBorder]} accessibilityHint="Long press to delete">
-                    <View style={[styles.rowIcon, expired ? styles.rowWarn : styles.rowOk]}><Icon name="syringe" size={17} color={expired ? colors.marigoldDark : colors.success} /></View>
+                  <View key={v.id} style={[styles.row, i < records.length - 1 && styles.rowBorder]}>
                     <View style={{ flex: 1 }}>
                       <Text style={styles.rowTitle}>{v.vaccineName}</Text>
-                      <Text style={styles.rowSub}>Given {fmt(v.administeredDate)}{v.expiryDate ? ` · ${expired ? 'Expired' : 'Next due'} ${fmt(v.expiryDate)}` : ''}</Text>
+                      <Text style={[styles.rowSub, expired && { color: colors.marigoldDark, fontWeight: '700' }]}>Given {fmt(v.administeredDate)}{v.expiryDate ? ` · ${expired ? 'Expired' : 'next due'} ${fmt(v.expiryDate)}` : ''}</Text>
                       {!!v.vetName && <Text style={styles.rowSub}>{v.vetName}</Text>}
                     </View>
-                    <View style={[styles.chip, expired ? styles.chipWarn : styles.chipOk]}><Text style={[styles.chipText, expired ? styles.chipTextWarn : styles.chipTextOk]}>{expired ? 'Expired' : 'Valid'}</Text></View>
-                  </TouchableOpacity>
+                    <TouchableOpacity style={styles.binBtn} onPress={() => removeVaccine(v)} accessibilityRole="button" accessibilityLabel={`Delete ${v.vaccineName} record`} hitSlop={6}>
+                      <Icon name="trash" size={17} color={colors.error} />
+                    </TouchableOpacity>
+                  </View>
                 );
               })}
             </View>
@@ -200,6 +201,7 @@ const styles = StyleSheet.create({
   rows: { backgroundColor: colors.white, borderRadius: radii.xl, borderWidth: 1, borderColor: colors.borderLight, paddingHorizontal: spacing[4] },
   row: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], paddingVertical: spacing[3] },
   rowBorder: { borderBottomWidth: 1, borderBottomColor: colors.borderLight },
+  binBtn: { width: 40, height: 40, borderRadius: 20, borderWidth: 1.5, borderColor: colors.borderMedium, alignItems: 'center', justifyContent: 'center' },
   rowIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   rowOk: { backgroundColor: colors.successLight },
   rowWarn: { backgroundColor: colors.marigoldBg },

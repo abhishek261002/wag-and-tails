@@ -13,8 +13,44 @@ describe('splitting a discounted job', () => {
   it('does the same when a partner claims a job, for a coupon or a partner discount', () => {
     const coupon = priceBooking({ subtotal: 1000, couponDiscount: 300, partnerDiscountPct: null, commissionPct: 20 });
     expect([coupon.total, coupon.partnerShareAmount, coupon.commissionAmount]).toEqual([700, 800, 200]);
-    const own = priceBooking({ subtotal: 999.99, couponDiscount: 0, partnerDiscountPct: 15, commissionPct: 20 });
+    // Company pays for the partner discount (partner pays 0% of it): the old behaviour.
+    const own = priceBooking({ subtotal: 999.99, couponDiscount: 0, partnerDiscountPct: 15, partnerSharePct: 0, commissionPct: 20 });
     expect([own.total, own.partnerShareAmount]).toEqual([849.99, 799.99]);
+  });
+
+  describe('a partner discount that comes out of the partner share', () => {
+    it('the partner pays all of it by default: Rs 1,000, 20% fee, 10% off', () => {
+      const p = priceBooking({ subtotal: 1000, couponDiscount: 0, partnerDiscountPct: 10, commissionPct: 20 });
+      expect([p.total, p.partnerDiscountAmount, p.partnerFundedAmount, p.commissionAmount, p.partnerShareAmount]).toEqual([900, 100, 100, 200, 700]);
+      expect(p.discountSource).toBe('stacked');
+    });
+
+    it('a 7 / 3 split: the partner pays 7 points of the 10, the company 3', () => {
+      const p = priceBooking({ subtotal: 1000, couponDiscount: 0, partnerDiscountPct: 10, partnerSharePct: 70, commissionPct: 20 });
+      expect([p.partnerFundedAmount, p.partnerShareAmount]).toEqual([70, 730]);
+    });
+
+    it('stacks with a coupon; the coupon and points stay the company cost', () => {
+      const p = priceBooking({ subtotal: 1699, couponDiscount: 150, partnerDiscountPct: 10, commissionPct: 20 });
+      // 10% of 1,699 = 169.90; total 1699 - 169.90 - 150 = 1379.10
+      expect([p.partnerDiscountAmount, p.couponDiscount, p.total]).toEqual([169.9, 150, 1379.1]);
+      expect(p.partnerShareAmount).toBe(1699 - 339.8 - 169.9);
+    });
+
+    it('never takes more than the subtotal off', () => {
+      const p = priceBooking({ subtotal: 100, couponDiscount: 500, partnerDiscountPct: 50, commissionPct: 20 });
+      expect([p.total, p.couponDiscount, p.partnerDiscountAmount]).toEqual([0, 50, 50]);
+    });
+
+    it('the partner never pays more than they would have earned', () => {
+      expect(splitJob(0, 100, 20, 500).partnerShareAmount).toBe(0);
+    });
+
+    it('splits a stacked booking: discounts counted are coupon plus partner; legacy rows keep their meaning', () => {
+      expect(discountsOn({ discount: 150, discountSource: 'stacked', partnerDiscountAmount: 170 })).toBe(320);
+      expect(expectedPayout({ total: 1379, discount: 150, partnerDiscountAmount: 170, discountSource: 'stacked', partnerFundedAmount: 170 }, 20)).toBe(1189.2);
+      expect(discountsOn({ discount: 50, discountSource: 'partner', partnerDiscountAmount: 150 })).toBe(150);
+    });
   });
 
   it('counts whichever discount was really taken off', () => {

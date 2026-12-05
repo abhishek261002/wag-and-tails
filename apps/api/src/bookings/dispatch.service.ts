@@ -36,9 +36,15 @@ export function dispatchState(b: DispatchFields, now = new Date()): DispatchStat
 /** Prisma filter: bookings this partner may see and claim right now. */
 export function claimableBy(partnerId: string, now = new Date()): Prisma.BookingWhereInput {
   return {
-    OR: [
-      { assignmentMode: 'any' },
-      { assignmentMode: 'specific', requestedPartnerId: partnerId, requestOutcome: null, requestExpiresAt: { gt: now } },
+    AND: [
+      {
+        OR: [
+          { assignmentMode: 'any' },
+          { assignmentMode: 'specific', requestedPartnerId: partnerId, requestOutcome: null, requestExpiresAt: { gt: now } },
+        ],
+      },
+      // After a groomer withdrew, the customer chooses first: the job stays hidden until they do (or the wait runs out).
+      { OR: [{ withdrawChoice: null }, { withdrawChoice: { notIn: ['pending', 'new_time'] } }] },
     ],
   };
 }

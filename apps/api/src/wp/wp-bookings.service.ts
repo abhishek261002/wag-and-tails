@@ -66,11 +66,11 @@ export class WpBookingsService {
     }
   }
 
-  async quote(input: { cityId: string; pkgWpId: string; petType: 'Dog' | 'Cat'; coupon?: string; usePts?: boolean; phone?: string | null; extras?: { name: string; price: number }[] }) {
+  async quote(input: { cityId: string; pkgWpId: string; petType: 'Dog' | 'Cat'; coupon?: string; usePts?: boolean; phone?: string | null; extras?: { name: string; price: number }[]; partnerPct?: number | null }) {
     try {
       const res = await this.wp.post<{ quote: any }>('quote', {
         city: input.cityId, pkg: input.pkgWpId, petType: input.petType, coupon: input.coupon ?? '', usePts: !!input.usePts,
-        phone: toPluginPhone(input.phone) ?? '', extras: input.extras ?? [],
+        phone: toPluginPhone(input.phone) ?? '', extras: input.extras ?? [], partnerPct: input.partnerPct ?? 0,
       });
       return res.quote;
     } catch (e) {
@@ -86,7 +86,7 @@ export class WpBookingsService {
     jobId: string; cityId: string; pkgWpId: string; petType: 'Dog' | 'Cat'; petName: string; breed: string; gender: 'Male' | 'Female';
     age: string; aggression?: string | null; name: string; email?: string | null; phone: string; address: string; pincode: string;
     lat?: number | null; lng?: number | null; scheduledAt: Date; coupon?: string | null; usePts?: boolean; notes?: string | null;
-    extras: { name: string; price: number }[]; payOnline: boolean; expectTotal?: number | null;
+    extras: { name: string; price: number }[]; payOnline: boolean; expectTotal?: number | null; partnerPct?: number | null;
   }) {
     const { date, start } = dateToIst(input.scheduledAt);
     const aggression = await this.validAggression(input.aggression);
@@ -95,7 +95,7 @@ export class WpBookingsService {
         jobId: input.jobId, city: input.cityId, pkg: input.pkgWpId, petType: input.petType, petName: input.petName, breed: input.breed,
         gender: input.gender, age: input.age, aggression, name: input.name, email: input.email ?? '', phone: toPluginPhone(input.phone),
         address: input.address, pincode: input.pincode, lat: input.lat ?? null, lng: input.lng ?? null, date, start,
-        coupon: input.coupon ?? '', usePts: !!input.usePts, notes: input.notes ?? '', extras: input.extras,
+        coupon: input.coupon ?? '', usePts: !!input.usePts, notes: input.notes ?? '', extras: input.extras, partnerPct: input.partnerPct ?? 0,
         pay: input.payOnline ? 'online' : 'later', awaitPay: input.payOnline,
         ...(input.expectTotal != null ? { expectTotal: input.expectTotal } : {}),
       });

@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, Linking, KeyboardAvoidingView } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon, Badge, SUPPORT_CONTACT, ListState } from '@wag/ui-mobile';
+import { Button, Icon, Badge, SUPPORT_CONTACT, ListState, ticketStatusLabel } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import type { SupportTicket } from '@wag/api-client';
@@ -101,7 +101,7 @@ export default function PartnerSupportScreen() {
                 <Text style={styles.ticketSubject} numberOfLines={1}>{t.subject}</Text>
                 <Text style={styles.ticketMeta}>{formatDistanceToNow(new Date(t.createdAt), { addSuffix: true })}</Text>
               </View>
-              <Badge variant={STATUS_VARIANT[t.status] ?? 'default'} label={t.status.replace(/_/g, ' ')} />
+              <Badge variant={STATUS_VARIANT[t.status] ?? 'default'} label={ticketStatusLabel(t.status)} />
               <Icon name="chev" size={17} color={colors.textDisabled} />
             </TouchableOpacity>
           ))

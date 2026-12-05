@@ -166,6 +166,11 @@ export class BookingsApi {
     return this.client.get(`/bookings/${bookingId}/money`);
   }
 
+  /** After the groomer gave the job back: find someone else, pick a new time (then use reschedule), or cancel with a full refund. */
+  chooseAfterWithdrawal(bookingId: string, choice: 'find_someone' | 'new_time' | 'cancel'): Promise<{ choice: string }> {
+    return this.client.post(`/bookings/${bookingId}/withdrawal-choice`, { choice });
+  }
+
   /** The cancellation policy text for the checkout screens. */
   cancellationPolicy(): Promise<CancellationPolicyText> {
     return this.client.get('/config/cancellation-policy');

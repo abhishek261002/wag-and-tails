@@ -14,7 +14,7 @@ import { customerHistory } from './customer-history.js';
 import { DispatchService, dispatchState, directRequestTtlMinutes } from './dispatch.service.js';
 import { isLocationFilteringEnabled } from '../common/feature-flags.js';
 import { bookingCities, servesCity, websiteCityName } from '../common/city.js';
-import { isOverLimit, limitFor, loadActiveDiscounts, loadDues, loadSettings } from '../commission/queries.js';
+import { isOverLimit, limitFor, loadActiveDiscounts, loadDues, loadSettings, partnerOfferFor } from '../commission/queries.js';
 import { CouponsService } from '../coupons/coupons.service.js';
 import { assertGroomingTransition, assertWalkingTransition } from './booking-state-machine.js';
 import { speciesSupportsService } from '../common/species.js';
@@ -25,7 +25,7 @@ import { WpBookingsService } from '../wp/wp-bookings.service.js';
 import { WpJobsService } from '../wp/wp-jobs.service.js';
 import { WpOutboxService } from '../wp/wp-outbox.service.js';
 import { appRules, dateToIst, escalationDeadline } from '../wp/wp-link.js';
-import { reschedule as reschedulePolicy, stageOf, cancelledByUs, refundTimingText } from '../policy/cancellation-policy.js';
+import { reschedule as reschedulePolicy, stageOf, cancelledByUs, refundTimingText, customerCancel, waivedCancel, round2, type Decision } from '../policy/cancellation-policy.js';
 import { CancelMoneyService, type FeeKind } from '../policy/cancel-money.service.js';
 import { buildCancelQuote, cancelRecordText, decideCancel, CLOSED_STATUSES, type CancelFacts } from '../policy/cancel-quote.js';
 
@@ -97,7 +97,7 @@ function customerSafePartner<T extends { status: string; partner?: any }>(bookin
 const INTERNAL_BOOKING_FIELDS = [
   'commissionPct', 'commissionAmount', 'partnerShareAmount', 'settledAt',
   'escalateAt', 'escalatedAt', 'staffFlag', 'staffFlagNote', 'staffFlagAt', 'reconfirmBy', 'lateFlaggedAt', 'noShowPhoto',
-  'trackToken', 'wpRev', 'wpStatus',
+  'trackToken', 'wpRev', 'wpStatus', 'doorCalledAt', 'doorTeamCalledAt', 'stopKind', 'noPartnerWarnedAt', 'noPartnerCallFlagAt',
 ] as const;
 function stripInternalForCustomer<T extends object>(booking: T): T {
   const out: any = { ...booking };
@@ -241,13 +241,11 @@ export class BookingsService {
     });
     const past = new Map(history.map((h) => [h.partnerId, { count: h._count._all, last: h._max.completedAt }]));
 
-    // Show an offer only if it will really come off the price when this partner accepts (the same rules as
-    // applyClaimPricing): not for salaried team partners, not above the allowed maximum, and not on grooming priced
-    // by the website. Otherwise the customer is promised a lower amount than they are asked to pay.
-    const websitePriced = q.type === 'grooming' && this.wpBookings.enabled;
+    // Show an offer only if it will really come off the price when this customer picks the partner (the same rules as
+    // partnerOfferFor): not for salaried team partners and not above the allowed maximum.
     const offerOf = (p: { userId: string; employmentType: string | null }) => {
       const pct = discounts.get(p.userId) ?? null;
-      return pct !== null && !websitePriced && p.employmentType !== 'team' && pct <= settings.maxPartnerDiscountPct ? pct : null;
+      return pct !== null && p.employmentType !== 'team' && pct <= settings.maxPartnerDiscountPct ? pct : null;
     };
 
     return available
@@ -797,9 +795,24 @@ export class BookingsService {
       feeKind = booking.type === 'walking' ? (decided.walkKind === 'now' ? 'walk_now' : 'walker_arrived') : 'late_cancel';
     }
 
-    const updated = await this.transition(bookingId, 'cancelled', requesterId, requesterRole, note);
-    // The money side: a refund for the team to approve, a charge kept or put on the next booking, the coupon back, and the
-    // partner's pay. A failure here must not undo the cancel; the desk sees the note and can fix the money by hand.
+    return this.cancelWithDecision(booking, requesterId, requesterRole, note, decision, feeKind, {
+      by: requesterRole === 'customer' ? 'Customer (app)' : requesterRole,
+      partnerNote: reason,
+    });
+  }
+
+  /**
+   * Close a booking and apply the money decision: a refund for the team to approve, a charge kept or put on the next booking,
+   * the coupon back, and the partner's pay. Used by the customer's cancel and by the partner's door and stop reports.
+   * A failure in the money part must not undo the cancel; the desk sees the flag and fixes it by hand.
+   */
+  async cancelWithDecision(
+    booking: Awaited<ReturnType<BookingsService['loadForCancel']>>,
+    actorId: string, actorRole: string, note: string | undefined, decision: Decision, feeKind: FeeKind,
+    opts: { by: string; partnerNote?: string; tellPartner?: boolean }
+  ) {
+    const bookingId = booking.id;
+    const updated = await this.transition(bookingId, 'cancelled', actorId, actorRole, note);
     try {
       await this.money.releaseApplied(bookingId);
       await this.money.settle({ ...booking, partnerId: booking.partnerId }, decision, { reason: note || 'Cancelled', kind: feeKind });
@@ -807,12 +820,68 @@ export class BookingsService {
       console.error(`Cancel money for ${bookingId} failed: ${(e as Error).message}`);
       if (booking.wpRef) await this.wpJobs.flag(bookingId, 'stopped', 'Cancelled, but the refund or charge could not be recorded. Please check it by hand.').catch(() => {});
     }
-    if (booking.wpRef) await this.wpJobs.cancelled(bookingId, note || 'No reason given', requesterRole === 'customer' ? 'Customer (app)' : requesterRole, { keepPoints: !decision.pointsBack });
+    if (booking.wpRef) await this.wpJobs.cancelled(bookingId, note || 'No reason given', opts.by, { keepPoints: !decision.pointsBack });
     if (booking.type === 'walking') await this.wpBookings.walkChanged(bookingId, 'Cancelled');
-    if (booking.partnerId) {
-      await this.wpJobs.tellPartner(booking.partnerId, bookingId, 'job:removed', 'Booking cancelled', `${booking.petName}'s ${booking.type} was cancelled${reason ? ': ' + reason : ''}.`, { status: 'cancelled' });
+    if (booking.partnerId && opts.tellPartner !== false) {
+      await this.wpJobs.tellPartner(booking.partnerId, bookingId, 'job:removed', 'Booking cancelled', `${booking.petName}'s ${booking.type} was cancelled${opts.partnerNote ? ': ' + opts.partnerNote : ''}.`, { status: 'cancelled' });
     }
     return updated;
+  }
+
+  /**
+   * The desk cancels a booking. If the customer asked for it, the same rules apply as in the app (policy, L4), unless the
+   * desk waives the charge for an emergency. If Wag & Tails cancels, the customer gets a full refund.
+   */
+  async deskCancelDecision(booking: Awaited<ReturnType<BookingsService['loadForCancel']>>, cancelBy: 'customer' | 'team', waive?: string): Promise<{ d: Decision; feeKind: FeeKind }> {
+    const paid = booking.paymentStatus === 'paid' ? Number(booking.total) : 0;
+    if (cancelBy !== 'customer') return { d: cancelledByUs(paid), feeKind: 'late_cancel' };
+    if (waive) return { d: waivedCancel(paid, waive), feeKind: 'late_cancel' };
+    const facts = await this.cancelFacts(booking);
+    const { d, walkKind, mode } = decideCancel(facts);
+    const r = appRules();
+    const feeKind: FeeKind = booking.type === 'walking' ? (walkKind === 'now' ? 'walk_now' : 'walker_arrived') : 'late_cancel';
+    if (d.outcome === 'not_allowed') return { d: cancelledByUs(paid), feeKind };
+    if (d.outcome === 'contact_team') {
+      // The app would send the customer to the team; the team applies the charge now: the late fee (grooming) or the arrived fee (walks).
+      if (booking.type === 'grooming') {
+        return { d: customerCancel({ service: 'grooming', mode, paid, stage: 'accepted', scheduledAt: new Date(), now: new Date() }, r), feeKind };
+      }
+      const fee = r.walkArrivedFee;
+      return { d: { ...d, outcome: 'fee', fee, feeOnNextBooking: true, partnerPay: fee, partnerPayWhenCollected: true, countsAsLate: true }, feeKind: 'walker_arrived' };
+    }
+    return { d, feeKind };
+  }
+
+  async loadForCancel(bookingId: string) {
+    return this.prisma.booking.findUniqueOrThrow({ where: { id: bookingId } });
+  }
+
+  /**
+   * After the groomer gave the job back, the customer chooses: find someone else, pick a new time, or cancel with a full
+   * refund. "New time" keeps the booking waiting; the normal reschedule then offers it to partners again.
+   */
+  async chooseAfterWithdrawal(bookingId: string, customerId: string, choice: unknown) {
+    const b = await this.prisma.booking.findFirst({ where: { id: bookingId, customerId } });
+    if (!b) throw new NotFoundException('Booking not found');
+    if (b.withdrawChoice !== 'pending' && b.withdrawChoice !== 'new_time') throw new ConflictException({ code: 'NOTHING_TO_CHOOSE', message: 'There is nothing to choose for this booking.' });
+    if (choice === 'find_someone') {
+      const res = await this.prisma.booking.updateMany({ where: { id: bookingId, withdrawChoice: { in: ['pending', 'new_time'] } }, data: { withdrawChoice: 'find_someone', withdrawChoiceBy: null } });
+      if (res.count) {
+        await this.prisma.bookingStatusHistory.create({ data: { bookingId, status: b.status, changedBy: customerId, note: 'Customer chose: find another partner' } });
+        await this.wpJobs.announce(bookingId);
+      }
+      return { choice: 'find_someone' };
+    }
+    if (choice === 'new_time') {
+      await this.prisma.booking.update({ where: { id: bookingId }, data: { withdrawChoice: 'new_time' } });
+      return { choice: 'new_time' };
+    }
+    if (choice === 'cancel') {
+      await this.cancelWithDecision(b, customerId, 'customer', 'Cancelled by customer: the groomer withdrew. Full refund to approve.', cancelledByUs(b.paymentStatus === 'paid' ? Number(b.total) : 0), 'late_cancel', { by: 'Customer (app)' });
+      await this.prisma.booking.update({ where: { id: bookingId }, data: { withdrawChoice: 'cancel' } });
+      return { choice: 'cancel' };
+    }
+    throw new BadRequestException('Choose find someone else, a new time, or cancel.');
   }
 
   /** Moving a booking: free until the deadline, then only through the team. Once the partner has set off it is closed. */
@@ -885,6 +954,8 @@ export class BookingsService {
     // Charges from earlier cancellations are added to this bill as their own lines.
     const feeLines = await this.money.owedLines(customerId);
     const feesTotal = feeLines.reduce((s, f) => s + f.price, 0);
+    // The partner the customer picked may be offering a discount: the website takes it off first, then the coupon and points.
+    const offer = route.assignmentMode === 'specific' ? await partnerOfferFor(this.prisma, route.requestedPartnerId) : null;
     const rec = await this.wpBookings.reserve({
       jobId: id, cityId: city.id, pkgWpId: pkg.wpId, petType: pet.species === 'cat' ? 'Cat' : 'Dog', petName: pet.name, breed: pet.breed,
       gender: pet.sex === 'female' ? 'Female' : 'Male', age: ageText(pet.dateOfBirth), aggression: pet.temperament,
@@ -893,8 +964,11 @@ export class BookingsService {
       notes: [data.notes, careNote?.note].filter(Boolean).join(' · ') || null,
       extras: [...addOns.map((a) => ({ name: a.name, price: Number(a.price) })), ...feeLines.map((f) => ({ name: f.label, price: f.price }))], payOnline,
       expectTotal: typeof data.expectTotal === 'number' ? data.expectTotal : null,
+      partnerPct: offer?.pct ?? null,
     });
 
+    const partnerDisc = Number(rec.partnerDisc ?? 0);
+    const partnerFunded = offer ? Math.round(partnerDisc * offer.partnerSharePct) / 100 : 0;
     const discount = Number(rec.discount ?? 0) + Number(rec.ptsDiscount ?? 0) + Number(rec.extraDiscount ?? 0);
     try {
       const created = await this.prisma.booking.create({
@@ -915,6 +989,7 @@ export class BookingsService {
           notes: data.notes ?? null,
           subtotal: Number(rec.subtotal ?? 0) - feesTotal,
           discount,
+          ...(partnerDisc > 0 && offer ? { partnerDiscountPct: offer.pct, partnerDiscountAmount: partnerDisc, partnerFundedAmount: partnerFunded, discountSource: 'stacked' } : {}),
           total: Number(rec.total ?? 0),
           feesAmount: feesTotal,
           couponCode: rec.coupon || null,
@@ -936,8 +1011,10 @@ export class BookingsService {
     }
   }
 
-  private async rescheduleLinked(booking: { id: string; wpRef: string | null; status: string; scheduledAt: Date | null; partnerId: string | null; customerId: string; packageId: string | null; petName: string }, newTime: Date, reason?: string) {
-    this.assertSelfService(booking.scheduledAt, booking.status, 'move');
+  private async rescheduleLinked(booking: { id: string; wpRef: string | null; status: string; scheduledAt: Date | null; partnerId: string | null; customerId: string; packageId: string | null; petName: string; withdrawChoice?: string | null }, newTime: Date, reason?: string) {
+    // After the groomer withdrew it is our fault, so the customer may move the booking at any time.
+    const afterWithdrawal = booking.withdrawChoice === 'pending' || booking.withdrawChoice === 'new_time';
+    if (!afterWithdrawal) this.assertSelfService(booking.scheduledAt, booking.status, 'move');
     if (booking.scheduledAt && booking.scheduledAt.getTime() === newTime.getTime()) {
       throw new BadRequestException({ code: 'SAME_TIME', message: 'That is the time you already have. Please pick a different time.' });
     }
@@ -955,6 +1032,7 @@ export class BookingsService {
       data: {
         scheduledAt: newTime,
         lateFlaggedAt: null,
+        ...(afterWithdrawal ? { withdrawChoice: 'new_time_done', withdrawChoiceBy: null, noPartnerWarnedAt: null, noPartnerCallFlagAt: null } : {}),
         ...(keepPartner ? { reconfirmBy: new Date(Date.now() + appRules().reconfirmHours * 3600_000) } : {}),
         ...(booking.status === 'needs_partner' ? { escalateAt: escalationDeadline(new Date(), newTime), escalatedAt: null } : {}),
         statusHistory: { create: { status: booking.status, changedBy: booking.customerId, note: `Rescheduled by the customer: ${reason ?? 'no reason'}` } },

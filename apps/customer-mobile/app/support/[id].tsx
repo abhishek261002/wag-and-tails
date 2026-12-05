@@ -7,7 +7,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, radii } from '@wag/design-tokens';
-import { Icon, Badge } from '@wag/ui-mobile';
+import { Icon, Badge, ticketStatusLabel } from '@wag/ui-mobile';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import { useAuthStore } from '../../src/store/auth.store';
 import { goBack } from '../../src/lib/nav';
@@ -119,7 +119,7 @@ export default function SupportTicketScreen() {
           <Text style={styles.back}>← Back</Text>
         </TouchableOpacity>
         <Text style={styles.title} numberOfLines={1}>{ticket?.subject ?? 'Support'}</Text>
-        {ticket && <Badge variant={STATUS_VARIANT[ticket.status] ?? 'default'} label={ticket.status.replace(/_/g, ' ')} />}
+        {ticket && <Badge variant={STATUS_VARIANT[ticket.status] ?? 'default'} label={ticketStatusLabel(ticket.status)} />}
       </View>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={90}>

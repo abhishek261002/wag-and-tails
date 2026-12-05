@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator, Switch, KeyboardAvoidingView } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Input, Icon, type IconName } from '@wag/ui-mobile';
+import { Button, Input, Icon, type IconName, inr } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
@@ -15,6 +15,8 @@ import { useBookingConfig, errorCode, errorMessage } from '../../../src/lib/webs
 import type { WebsiteQuote } from '@wag/api-client';
 import { PolicySheet } from '../../../src/components/CancelSheet';
 import { useOwedFees } from '../../../src/lib/owedFees';
+import { payForBooking, heldUntil } from '../../../src/lib/payAgain';
+import { PaymentFailedSheet } from '../../../src/components/PaymentFailedSheet';
 
 const PAYMENT_OPTIONS: { label: string; hint: string; value: 'upi' | 'cash_after_service'; icon: IconName }[] = [
   { label: 'Pay after service', hint: 'Pay your partner directly once the service is done', value: 'cash_after_service', icon: 'bag' },
@@ -28,6 +30,10 @@ export default function ReviewGroomingBookingScreen() {
   const [applyingCoupon, setApplyingCoupon] = useState(false);
   const [loading, setLoading] = useState(false);
   const [policyOpen, setPolicyOpen] = useState(false);
+  // A booking that was saved but whose payment failed or was closed.
+  const [unpaid, setUnpaid] = useState<{ id: string; createdAt: string; amount: number } | null>(null);
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
   // After repeated late cancellations only online payment is offered.
   const owedFees = useOwedFees();
   const payOptions = owedFees.mustPayOnline ? PAYMENT_OPTIONS.filter((o) => o.value === 'upi') : PAYMENT_OPTIONS;
@@ -50,12 +56,12 @@ export default function ReviewGroomingBookingScreen() {
   const feesTotal = feeLines.reduce((s, l) => s + l.price, 0);
   const subtotal = website && quote ? quote.subtotal - feesTotal : (Number(pkg?.price ?? 0)) + addOns.reduce((s, a) => s + Number(a.price), 0);
   const discount = website ? (quote?.discount ?? 0) : groomingDraft.discount;
-  // What the customer will pay. A chosen partner's discount is known now; with "Find anyone" it depends on
-  // who accepts. The server always recomputes at claim and never stacks it with a coupon (the bigger wins).
-  // Website prices are final: partner discounts do not apply to them.
+  // What the customer will pay when the website is not connected. A chosen partner's discount stacks with the coupon;
+  // with "Find anyone" it depends on who accepts, and the server recomputes it at claim. With the website connected the
+  // website prices the booking, including the chosen partner's discount (see the price rows below).
   const partnerPct = !website && groomingDraft.assignmentMode === 'specific' ? groomingDraft.requestedPartnerDiscountPct : null;
   const partnerDiscount = partnerPct ? Math.round((subtotal * partnerPct) / 100) : 0;
-  const effectiveDiscount = Math.max(discount, partnerDiscount);
+  const effectiveDiscount = Math.min(subtotal, discount + partnerDiscount);
   const total = website ? (quote?.total ?? 0) : subtotal - effectiveDiscount;
 
   const refreshQuote = async (code: string | null, usePoints: boolean) => {
@@ -65,6 +71,8 @@ export default function ReviewGroomingBookingScreen() {
       const q = await wagApi.website.quote({
         packageId: groomingDraft.packageId, addressId: groomingDraft.addressId, cityId: groomingDraft.cityId ?? undefined,
         couponCode: code ?? undefined, usePoints, addOnIds: groomingDraft.addOnIds, petId: groomingDraft.petId ?? undefined,
+        // The chosen partner's own discount comes off first (only when the customer picked that partner).
+        partnerId: groomingDraft.assignmentMode === 'specific' ? groomingDraft.requestedPartnerId ?? undefined : undefined,
       });
       setQuote(q);
       setQuoteError(null);
@@ -77,9 +85,10 @@ export default function ReviewGroomingBookingScreen() {
     }
   };
 
+  // The price is asked for again when the customer picks a different partner, since their discount differs.
   useEffect(() => {
     if (website) refreshQuote(groomingDraft.couponCode, groomingDraft.usePoints).catch(() => {});
-  }, [website]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [website, groomingDraft.assignmentMode, groomingDraft.requestedPartnerId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const applyCoupon = async (override?: string) => {
     const code = (override ?? couponCode).trim();
@@ -110,6 +119,34 @@ export default function ReviewGroomingBookingScreen() {
     refreshQuote(groomingDraft.couponCode, on).catch(() => {});
   };
 
+  // "Pay now" on the failed-payment sheet: pay the booking that is already saved.
+  const payAgain = async () => {
+    if (!unpaid) return;
+    setPaying(true);
+    setPayError(null);
+    try {
+      await payForBooking(unpaid.id, `${pkg?.name ?? 'Grooming'} for ${groomingDraft.pet?.name ?? 'your pet'}`);
+      const id = unpaid.id;
+      setUnpaid(null);
+      resetGroomingDraft();
+      dismissFlow();
+      router.push({ pathname: '/booking/confirmed', params: { id } });
+    } catch (err: any) {
+      setPayError(errorMessage(err, 'The payment did not go through. Please try again.'));
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  // "Not now": leave the saved booking where it is and open it, where "Pay to keep your slot" waits.
+  const payLater = () => {
+    const id = unpaid?.id;
+    setUnpaid(null);
+    resetGroomingDraft();
+    dismissFlow();
+    if (id) router.push({ pathname: '/booking/[id]', params: { id } } as any);
+  };
+
   const handleConfirm = async () => {
     if (!groomingDraft.petId || !groomingDraft.packageId || !groomingDraft.scheduledAt || !groomingDraft.addressId) {
       Alert.alert('Missing info', 'Please complete all booking steps');
@@ -120,6 +157,8 @@ export default function ReviewGroomingBookingScreen() {
     const findInstantly = groomingDraft.assignmentMode !== 'specific';
     const startedAt = Date.now();
     setLoading(true);
+    // Set once the booking exists, so a failed payment is retried on this booking and not a new one.
+    let saved: { id: string; createdAt?: string } | null = null;
     try {
       const booking = await wagApi.bookings.createGroomingBooking({
         petId: groomingDraft.petId,
@@ -135,6 +174,7 @@ export default function ReviewGroomingBookingScreen() {
         requestedPartnerId: groomingDraft.requestedPartnerId ?? undefined,
         ...(website ? { usePoints: groomingDraft.usePoints, expectTotal: quote?.total, cityId: groomingDraft.cityId ?? undefined } : {}),
       });
+      saved = booking as any;
       // Confirming payment is what moves the booking to needs_partner and
       // triggers the nearby-partner dispatch — without this it would sit at
       // pending_payment forever and no partner would ever see it. The mock
@@ -163,6 +203,12 @@ export default function ReviewGroomingBookingScreen() {
       else { dismissFlow(); router.push({ pathname: '/booking/confirmed', params: { id: booking.id } }); }
     } catch (err: any) {
       const data = err?.response?.data;
+      if (saved && groomingDraft.paymentMethod !== 'cash_after_service') {
+        // The booking is saved but the payment failed or was closed: offer to pay it, not to book again.
+        setUnpaid({ id: saved.id, createdAt: saved.createdAt ?? new Date().toISOString(), amount: Number((saved as any).total ?? total) });
+        setPayError(null);
+        return;
+      }
       if (errorCode(err) === 'SLOT_TAKEN') {
         Alert.alert('That time was just booked', 'Someone booked that time a moment ago. Please pick another time.', [
           { text: 'Pick a time', onPress: () => router.replace('/booking/grooming/select-date-time') },
@@ -197,7 +243,7 @@ export default function ReviewGroomingBookingScreen() {
         <Section title="Summary">
           <Row label="Pet" value={groomingDraft.pet?.name ?? '—'} />
           <Row label="Package" value={pkg?.name ?? '—'} />
-          {addOns.map((a) => <Row key={a.id} label={a.name} value={`₹${a.price}`} />)}
+          {addOns.map((a) => <Row key={a.id} label={a.name} value={`${inr(a.price)}`} />)}
           {groomingDraft.scheduledAt && (
             <Row label="Date & Time" value={format(new Date(groomingDraft.scheduledAt), 'EEE, d MMM · h:mm a')} />
           )}
@@ -246,7 +292,7 @@ export default function ReviewGroomingBookingScreen() {
           {couponApplied && discount > 0 && (
             <View style={styles.couponSuccessRow}>
               <Icon name="check" size={14} color={colors.success} />
-              <Text style={styles.couponSuccess}>₹{discount} discount applied!</Text>
+              <Text style={styles.couponSuccess}>{inr(discount)} discount applied!</Text>
             </View>
           )}
         </Section>
@@ -310,12 +356,15 @@ export default function ReviewGroomingBookingScreen() {
           <Section title="Price">
             {quote ? (
               <>
-                <Row label="Subtotal" value={`₹${quote.subtotal - feesTotal}`} />
-                {quote.discount > 0 && <Row label={`Coupon ${quote.coupon}`} value={`-₹${quote.discount}`} valueStyle={{ color: colors.success }} />}
-                {quote.ptsDiscount > 0 && <Row label={`${quote.pointsUsed} points`} value={`-₹${quote.ptsDiscount}`} valueStyle={{ color: colors.success }} />}
-                {feeLines.map((l) => <Row key={l.label} label={l.label} value={`+₹${l.price}`} />)}
-                <Row label={groomingDraft.paymentMethod === 'cash_after_service' ? 'You pay the partner' : 'Total'} value={`₹${quote.total}`} bold />
-                <Text style={{ fontFamily: 'Inter', fontSize: 12, color: colors.textMuted, marginTop: spacing[2] }}>Same price as on wagandtails.in for {quote.cityName}.</Text>
+                <Row label="Subtotal" value={`${inr(quote.subtotal - feesTotal)}`} />
+                {(quote.partnerDisc ?? 0) > 0 && (
+                  <Row label={`${(groomingDraft.requestedPartnerName ?? 'Partner').split(' ')[0]}'s partner discount (${quote.partnerPct}%)`} value={`-${inr(quote.partnerDisc ?? 0)}`} valueStyle={{ color: colors.success }} />
+                )}
+                {quote.discount > 0 && <Row label={`Coupon ${quote.coupon}`} value={`-${inr(quote.discount)}`} valueStyle={{ color: colors.success }} />}
+                {quote.ptsDiscount > 0 && <Row label={`${quote.pointsUsed} points`} value={`-${inr(quote.ptsDiscount)}`} valueStyle={{ color: colors.success }} />}
+                {feeLines.map((l) => <Row key={l.label} label={l.label} value={`+${inr(l.price)}`} />)}
+                <Row label={groomingDraft.paymentMethod === 'cash_after_service' ? 'You pay the partner' : 'Total'} value={`${inr(quote.total)}`} bold />
+                <Text style={{ fontFamily: 'Inter', fontSize: 12, color: colors.textMuted, marginTop: spacing[2] }}>Same price as on wagandtails.in for {quote.cityName}{(quote.partnerDisc ?? 0) > 0 ? `, less ${(groomingDraft.requestedPartnerName ?? 'the partner').split(' ')[0]}'s discount` : ''}.</Text>
               </>
             ) : quoteError ? (
               <TouchableOpacity onPress={() => refreshQuote(groomingDraft.couponCode, groomingDraft.usePoints).catch(() => {})}>
@@ -327,17 +376,12 @@ export default function ReviewGroomingBookingScreen() {
           </Section>
         ) : (
         <Section title="Price">
-          <Row label="Subtotal" value={`₹${subtotal}`} />
-          {discount > 0 && partnerDiscount <= discount && <Row label="Coupon discount" value={`-₹${discount}`} valueStyle={{ color: colors.success }} />}
-          {partnerDiscount > discount && (
-            <Row label={`${groomingDraft.requestedPartnerName ?? 'Partner'} offers ${partnerPct}% off`} value={`-₹${partnerDiscount}`} valueStyle={{ color: colors.success }} />
+          <Row label="Subtotal" value={`${inr(subtotal)}`} />
+          {partnerDiscount > 0 && (
+            <Row label={`${(groomingDraft.requestedPartnerName ?? 'Partner').split(' ')[0]}'s partner discount (${partnerPct}%)`} value={`-${inr(partnerDiscount)}`} valueStyle={{ color: colors.success }} />
           )}
-          <Row label={groomingDraft.paymentMethod === 'cash_after_service' ? 'You pay the partner' : 'Total'} value={`₹${total}`} bold />
-          {groomingDraft.paymentMethod !== 'cash_after_service' && partnerDiscount > discount && (
-            <Text style={{ fontFamily: 'Inter', fontSize: 12, color: colors.textMuted, marginTop: spacing[2] }}>
-              You are charged ₹{subtotal - discount} now; ₹{partnerDiscount - discount} is refunded automatically when {groomingDraft.requestedPartnerName ?? 'the partner'} accepts.
-            </Text>
-          )}
+          {discount > 0 && <Row label="Coupon discount" value={`-${inr(discount)}`} valueStyle={{ color: colors.success }} />}
+          <Row label={groomingDraft.paymentMethod === 'cash_after_service' ? 'You pay the partner' : 'Total'} value={`${inr(total)}`} bold />
           {groomingDraft.assignmentMode === 'any' && (
             <Text style={{ fontFamily: 'Inter', fontSize: 12, color: colors.textMuted, marginTop: spacing[2] }}>
               The final amount is confirmed when a partner accepts and may be lower if they offer a discount.
@@ -347,7 +391,7 @@ export default function ReviewGroomingBookingScreen() {
         )}
 
         <Button onPress={handleConfirm} fullWidth loading={loading} disabled={website && (!quote || quoting)} style={styles.cta}>
-          Confirm Booking · ₹{total}
+          Confirm Booking · {inr(total)}
         </Button>
         <Text style={styles.policyLine}>
           By booking you agree to our cancellation rules.{' '}
@@ -355,6 +399,17 @@ export default function ReviewGroomingBookingScreen() {
         </Text>
       </ScrollView>
       <PolicySheet visible={policyOpen} onClose={() => setPolicyOpen(false)} />
+      <PaymentFailedSheet
+        visible={!!unpaid}
+        amount={unpaid?.amount ?? total}
+        title={`${pkg?.name ?? 'Grooming'} · ${groomingDraft.pet?.name ?? 'your pet'}`}
+        when={groomingDraft.scheduledAt ? new Date(groomingDraft.scheduledAt) : null}
+        until={heldUntil(unpaid?.createdAt)}
+        paying={paying}
+        error={payError}
+        onPay={payAgain}
+        onClose={payLater}
+      />
 
       {loading && groomingDraft.assignmentMode !== 'specific' && (
         <View style={styles.overlay} pointerEvents="auto">

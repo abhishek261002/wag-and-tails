@@ -283,7 +283,7 @@ export class WpJobsService {
   // ── Shared steps ──────────────────────────────────────────────────────────────
 
   /** Take a job back from its partner and offer it to everyone again (release, lapsed reconfirm, desk change). */
-  async unassign(bookingId: string, partnerId: string, flag: keyof typeof FLAG_TEXT | null, note: string, actorId?: string) {
+  async unassign(bookingId: string, partnerId: string, flag: keyof typeof FLAG_TEXT | null, note: string, actorId?: string, opts: { holdForCustomer?: Date } = {}) {
     const res = await this.prisma.booking.updateMany({
       where: { id: bookingId, partnerId, status: { in: ['assigned', 'accepted', 'partner_on_the_way'] } },
       data: {
@@ -291,7 +291,9 @@ export class WpJobsService {
         assignmentMode: 'any', requestedPartnerId: null, requestExpiresAt: null, requestOutcome: null,
         partnerDiscountPct: null, partnerDiscountAmount: 0, discountSource: null,
         commissionPct: null, commissionAmount: null, partnerShareAmount: null,
-        escalatedAt: null, escalateAt: new Date(Date.now() + 15 * 60_000),
+        escalatedAt: null, escalateAt: opts.holdForCustomer ? null : new Date(Date.now() + 15 * 60_000),
+        // The customer decides first: find someone else, a new time, or cancel (the partner list stays closed until then).
+        ...(opts.holdForCustomer ? { withdrawChoice: 'pending', withdrawChoiceBy: opts.holdForCustomer } : { withdrawChoice: null, withdrawChoiceBy: null }),
       },
     });
     if (!res.count) return false;
@@ -311,9 +313,25 @@ export class WpJobsService {
       body: `${b.petName}'s job is no longer yours (${note}).`,
       data: { type: 'job:removed', bookingId },
     }).catch(() => {});
-    if (flag) await this.flag(bookingId, flag, note);
+    // A website customer cannot answer in the app, so the desk phones them. When the desk had hand-picked this groomer, say so:
+    // the customer may have been promised that person.
+    let deskNote = note;
+    if (flag === 'released' && b.wpRef && b.wpSource !== 'App') {
+      const lastAssign = await this.prisma.bookingStatusHistory.findFirst({ where: { bookingId, status: 'assigned' }, orderBy: { changedAt: 'desc' } });
+      if (lastAssign?.note?.startsWith('Assigned by the desk')) deskNote = `${note}. You picked this groomer: please phone the customer.`;
+    }
+    if (flag) await this.flag(bookingId, flag, deskNote);
     else await this.jobChanged(bookingId, { transition: true });
-    await this.announce(bookingId);
+    if (opts.holdForCustomer) {
+      await this.notifications.sendPush(b.customerId, {
+        title: "We're sorry, your groomer can't make it",
+        body: `Your groomer for ${b.petName} had to step back. Tell us what you'd like: find someone else, pick a new time, or cancel with a full refund.`,
+        data: { type: 'booking:partner_withdrew', bookingId },
+      }).catch(() => {});
+      this.realtime.emitToBooking(bookingId, 'booking:dispatch_changed', { bookingId, state: 'withdrawn' });
+    } else {
+      await this.announce(bookingId);
+    }
     return true;
   }
 

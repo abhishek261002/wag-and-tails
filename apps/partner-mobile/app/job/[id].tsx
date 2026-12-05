@@ -9,6 +9,9 @@ import { CollectPaymentCard } from '../../src/components/CollectPaymentCard';
 import * as ImagePicker from 'expo-image-picker';
 import { useJobLocationBroadcast } from '../../src/hooks/useJobLocationBroadcast';
 import { goBack, goTab } from '../../src/lib/nav';
+import { SUPPORT_CONTACT } from '@wag/ui-mobile';
+import type { PartnerProblemInfo } from '@wag/api-client';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function JobDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -25,6 +28,10 @@ export default function JobDetailScreen() {
   // "Problem with this job?" panel: release, stop (with a reason) or customer not available (with a door photo).
   const [problem, setProblem] = useState<null | 'release' | 'stop'>(null);
   const [reason, setReason] = useState('');
+  // What the partner may do about a problem right now (release rules and penalty, door steps, stop reasons).
+  const [info, setInfo] = useState<PartnerProblemInfo | null>(null);
+  const [reasonCode, setReasonCode] = useState<string>('');
+  const [doorPhoto, setDoorPhoto] = useState<string | null>(null);
   const [reporting, setReporting] = useState(false);
 
   const load = useCallback(async () => {
@@ -42,12 +49,39 @@ export default function JobDetailScreen() {
         (b as any).addOns.forEach((a: any) => items.push(a.name));
       }
       setChecklist(items);
+      if (['assigned', 'accepted', 'partner_on_the_way', 'arrived', 'in_progress'].includes(b.status)) {
+        wagApi.partner.problemInfo(id).then(setInfo).catch(() => {});
+      }
     } catch {
       setFailed(true);
     }
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
+
+  // Ticked checklist items and after-photos are kept on the phone as they are made, so leaving the job screen or closing the
+  // app does not lose them. They are cleared when the job is completed.
+  const draftKey = id ? `job-draft:${id}` : null;
+  const [draftLoaded, setDraftLoaded] = useState(false);
+  useEffect(() => {
+    if (!draftKey) return;
+    let live = true;
+    AsyncStorage.getItem(draftKey)
+      .then((raw) => {
+        if (!live || !raw) return;
+        const d = JSON.parse(raw) as { checked?: string[]; afterPhotos?: string[]; doorPhoto?: string };
+        if (Array.isArray(d.checked)) setChecked(new Set(d.checked));
+        if (Array.isArray(d.afterPhotos)) setAfterPhotos(d.afterPhotos);
+        if (typeof d.doorPhoto === 'string') setDoorPhoto(d.doorPhoto);
+      })
+      .catch(() => {})
+      .finally(() => { if (live) setDraftLoaded(true); });
+    return () => { live = false; };
+  }, [draftKey]);
+  useEffect(() => {
+    if (!draftKey || !draftLoaded) return;
+    AsyncStorage.setItem(draftKey, JSON.stringify({ checked: [...checked], afterPhotos, doorPhoto })).catch(() => {});
+  }, [draftKey, draftLoaded, checked, afterPhotos, doorPhoto]);
 
   // The desk can move the booking, change its price or take it back at any time: refresh while the job is open.
   useEffect(() => {
@@ -73,30 +107,52 @@ export default function JobDetailScreen() {
   };
 
   const submitProblem = async () => {
-    if (!id || !problem || reason.trim().length < 3) return;
+    if (!id || !problem) return;
+    const note = reason.trim();
+    if (!reasonCode) return;
+    if (reasonCode === 'other' && note.length < 3) return;
     setReporting(true);
     try {
       if (problem === 'release') {
-        await wagApi.partner.releaseJob(id, reason.trim());
-        Alert.alert('Job released', 'It has been offered to other partners and the desk has been told.', [
+        const res = await wagApi.partner.releaseJob(id, reasonCode, note || undefined);
+        const penalty = res.penalty ? ` A penalty of ${inr(res.penalty)} has been added to your account.` : '';
+        Alert.alert('Job given back', `The customer has been told and will choose what happens next.${penalty}`, [
           { text: 'OK', onPress: () => goTab('/(tabs)/jobs') },
         ]);
       } else {
-        await wagApi.partner.stopJob(id, reason.trim());
-        Alert.alert('Desk alerted', 'The booking desk will call you shortly and decide what happens next.');
-        await load();
+        const res = await wagApi.partner.stopJob(id, reasonCode, note || undefined);
+        if (res.closed) {
+          Alert.alert('Job stopped', 'The customer will not be charged. Thank you for keeping everyone safe.', [{ text: 'OK', onPress: () => goTab('/(tabs)/jobs') }]);
+        } else {
+          Alert.alert('Desk alerted', 'The booking desk will call you shortly and decide what happens next.');
+          await load();
+        }
       }
       setProblem(null);
       setReason('');
+      setReasonCode('');
     } catch (err: any) {
-      Alert.alert('Could not send', errMsg(err, 'Please try again.'));
+      const code = err?.response?.data?.code;
+      if (code === 'CALL_TEAM') {
+        Alert.alert('Please call the team', errMsg(err, 'This job starts soon, so the team has to help.'), [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Call the team', onPress: () => Linking.openURL(SUPPORT_CONTACT.phoneUrl) },
+        ]);
+      } else {
+        Alert.alert('Could not send', errMsg(err, 'Please try again.'));
+      }
     } finally {
       setReporting(false);
     }
   };
 
-  // Customer not home: after waiting at the door (the server checks how long), with a photo of the door as proof.
-  const reportNoShow = async () => {
+  // Door steps: the partner rings the customer and the team from here, so the app can tick them off.
+  const callTeam = () => {
+    if (id && booking?.status === 'arrived') wagApi.partner.doorStep(id, 'called_team').then(() => load()).catch(() => {});
+    Linking.openURL(SUPPORT_CONTACT.phoneUrl);
+  };
+
+  const takeDoorPhoto = async () => {
     if (!id) return;
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (!perm.granted) {
@@ -107,12 +163,27 @@ export default function JobDetailScreen() {
     if (result.canceled || !result.assets[0]) return;
     setReporting(true);
     try {
-      const url = await wagApi.partner.uploadJobPhoto(id, asUpload(result.assets[0]));
-      await wagApi.partner.customerNotAvailable(id, url);
-      Alert.alert('Desk alerted', 'The customer and the booking desk have been told. Please wait for the desk to call you.');
-      await load();
+      setDoorPhoto(await wagApi.partner.uploadJobPhoto(id, asUpload(result.assets[0])));
+    } catch (err: any) {
+      Alert.alert('Could not upload the photo', errMsg(err, 'Please try again.'));
+    } finally {
+      setReporting(false);
+    }
+  };
+
+  // Customer not home: all three steps done (call, photo, call the team) and the wait is over (the server checks it too).
+  const reportNoShow = async () => {
+    if (!id || !doorPhoto) return;
+    setReporting(true);
+    try {
+      const res = await wagApi.partner.customerNotAvailable(id, doorPhoto);
+      if (draftKey) AsyncStorage.removeItem(draftKey).catch(() => {});
+      Alert.alert('Visit ended', res?.partnerPay ? `The customer has been told. You will earn ${inr(res.partnerPay)} for this visit once the charge is collected.` : 'The customer and the booking desk have been told.', [
+        { text: 'OK', onPress: () => goTab('/(tabs)/jobs') },
+      ]);
     } catch (err: any) {
       Alert.alert(err?.response?.data?.code === 'WAIT_LONGER' ? 'Please wait a little longer' : 'Could not send', errMsg(err, 'Please try again.'));
+      await load();
     } finally {
       setReporting(false);
     }
@@ -238,6 +309,7 @@ export default function JobDetailScreen() {
         checklistItems: [...checked],
         afterPhotos: uploaded,
       });
+      if (draftKey) AsyncStorage.removeItem(draftKey).catch(() => {});
       Alert.alert('Job Complete!', 'Great work! The customer has been notified.', [
         { text: 'OK', onPress: () => goTab('/(tabs)/jobs') },
       ]);
@@ -249,6 +321,7 @@ export default function JobDetailScreen() {
   };
 
   const callCustomer = () => {
+    if (id && booking?.status === 'arrived') wagApi.partner.doorStep(id, 'called_customer').then(() => load()).catch(() => {});
     if (booking?.customer?.phone) {
       Linking.openURL(`tel:${booking.customer.phone}`);
     }
@@ -582,39 +655,61 @@ export default function JobDetailScreen() {
             </View>
           )}
 
-          {/* Problems (flows 4.4): release before arriving, customer not home at the door, stop an unsafe job */}
+          {/* Problems: give the job back (with its penalty), the three door steps, stop a job that has started */}
           {['assigned', 'accepted', 'partner_on_the_way', 'arrived', 'in_progress'].includes(status) && (
             <View style={styles.problemBox}>
               <Text style={styles.problemTitle}>Problem with this job?</Text>
               {problem ? (
                 <View style={{ gap: spacing[2] }}>
                   <Text style={styles.problemHint}>
-                    {problem === 'release' ? 'Why can you not do this job? It will be offered to other partners.' : 'Why does the job have to stop? The desk will call you.'}
+                    {problem === 'release' ? 'Why can you not do this job? The customer is told first and chooses what happens next.' : 'Why does the job have to stop?'}
                   </Text>
-                  <TextInput
-                    style={styles.reasonInput}
-                    value={reason}
-                    onChangeText={setReason}
-                    placeholder={problem === 'release' ? 'e.g. bike broke down' : 'e.g. dog is biting, not safe to continue'}
-                    multiline
-                    maxLength={200}
-                    accessibilityLabel="Reason"
-                  />
+                  {(problem === 'release'
+                    ? (info?.release.options ?? []).map((o) => ({ code: o.code, label: o.label, extra: o.penalty > 0 ? `${inr(o.penalty)} penalty` : (info?.release.penalty ?? 0) > 0 ? 'No penalty' : '' }))
+                    : (info?.stopReasons ?? []).map((o) => ({ code: o.code, label: o.label, extra: '' }))
+                  ).map((o) => (
+                    <TouchableOpacity key={o.code} style={[styles.reasonRow, reasonCode === o.code && styles.reasonRowOn]} onPress={() => setReasonCode(o.code)} accessibilityRole="radio" accessibilityState={{ selected: reasonCode === o.code }}>
+                      <Text style={[styles.reasonLabel, reasonCode === o.code && { color: colors.brandBrown }]}>{o.label}</Text>
+                      {o.extra ? <Text style={[styles.reasonExtra, o.extra !== 'No penalty' && { color: colors.error }]}>{o.extra}</Text> : null}
+                    </TouchableOpacity>
+                  ))}
+                  {problem === 'stop' && (reasonCode === 'unsafe_pet' || reasonCode === 'pet_unwell') ? (
+                    <Text style={styles.problemHint}>The job ends, the customer is not charged and there is no penalty for you.</Text>
+                  ) : null}
+                  {problem === 'stop' && reasonCode === 'customer_request' ? (
+                    <Text style={styles.problemHint}>The desk will work out the work done with the customer and close the job.</Text>
+                  ) : null}
+                  {reasonCode === 'other' || problem === 'stop' ? (
+                    <TextInput
+                      style={styles.reasonInput}
+                      value={reason}
+                      onChangeText={setReason}
+                      placeholder={reasonCode === 'other' ? 'Tell us a little more' : 'Anything the desk should know (optional)'}
+                      multiline
+                      maxLength={200}
+                      accessibilityLabel="More details"
+                    />
+                  ) : null}
                   <View style={{ flexDirection: 'row', gap: spacing[2] }}>
-                    <View style={{ flex: 1 }}><Button variant="outline" onPress={() => { setProblem(null); setReason(''); }} fullWidth>Back</Button></View>
-                    <View style={{ flex: 1 }}><Button onPress={submitProblem} loading={reporting} disabled={reason.trim().length < 3} fullWidth>{problem === 'release' ? 'Release job' : 'Alert the desk'}</Button></View>
+                    <View style={{ flex: 1 }}><Button variant="outline" onPress={() => { setProblem(null); setReason(''); setReasonCode(''); }} fullWidth>Back</Button></View>
+                    <View style={{ flex: 1 }}><Button onPress={submitProblem} loading={reporting} disabled={!reasonCode || (reasonCode === 'other' && reason.trim().length < 3)} fullWidth>{problem === 'release' ? 'Give job back' : 'Stop the job'}</Button></View>
                   </View>
                 </View>
               ) : (
                 <View style={{ gap: spacing[2] }}>
                   {['assigned', 'accepted', 'partner_on_the_way'].includes(status) && (
-                    <Button variant="outline" onPress={() => setProblem('release')} fullWidth>I can't do this job</Button>
+                    info?.release.how === 'call_team' ? (
+                      <View style={{ gap: spacing[2] }}>
+                        <Text style={styles.problemHint}>This job starts in less than {info.release.withdrawHours} hours. To give it back, please call the team.</Text>
+                        <Button variant="outline" onPress={() => Linking.openURL(SUPPORT_CONTACT.phoneUrl)} fullWidth>Call the team to give it back</Button>
+                      </View>
+                    ) : (
+                      <Button variant="outline" onPress={() => { setProblem('release'); setReasonCode(''); setReason(''); }} fullWidth>I can't do this job</Button>
+                    )
                   )}
-                  {status === 'arrived' && (
-                    <Button variant="outline" onPress={reportNoShow} loading={reporting} fullWidth>Customer not available</Button>
-                  )}
+                  {status === 'arrived' && <DoorSteps info={info} photo={!!doorPhoto} busy={reporting} onCallCustomer={callCustomer} onPhoto={takeDoorPhoto} onCallTeam={callTeam} onReport={reportNoShow} />}
                   {['arrived', 'in_progress'].includes(status) && (
-                    <Button variant="outline" onPress={() => setProblem('stop')} fullWidth>Stop the job (unsafe)</Button>
+                    <Button variant="outline" onPress={() => { setProblem('stop'); setReasonCode(''); setReason(''); }} fullWidth>Stop the job</Button>
                   )}
                 </View>
               )}
@@ -626,13 +721,46 @@ export default function JobDetailScreen() {
   );
 }
 
+/** The three steps before "customer not available": call the customer, take a photo, call the team. Then the report opens. */
+function DoorSteps({ info, photo, busy, onCallCustomer, onPhoto, onCallTeam, onReport }: {
+  info: PartnerProblemInfo | null; photo: boolean; busy: boolean;
+  onCallCustomer: () => void; onPhoto: () => void; onCallTeam: () => void; onReport: () => void;
+}) {
+  const d = info?.door;
+  const row = (done: boolean, label: string, action: string, onPress: () => void) => (
+    <View style={styles.stepRow}>
+      <View style={[styles.stepDot, done && { backgroundColor: colors.success, borderColor: colors.success }]}>{done ? <Icon name="check" size={12} color={colors.white} /> : null}</View>
+      <Text style={styles.stepLabel}>{label}</Text>
+      {!done ? <TouchableOpacity onPress={onPress} accessibilityRole="button" accessibilityLabel={label}><Text style={styles.stepAction}>{action}</Text></TouchableOpacity> : null}
+    </View>
+  );
+  const ready = !!d && d.timerDone && d.calledCustomer && d.calledTeam && photo;
+  return (
+    <View style={styles.doorBox}>
+      <Text style={styles.problemTitle}>Customer not at the door?</Text>
+      <Text style={styles.problemHint}>
+        {d && !d.timerDone ? `Please wait ${d.minutesLeft} more minute${d.minutesLeft === 1 ? '' : 's'} (${d.waitMins} in all), and finish these steps.` : 'You have waited long enough. Finish these steps to report it.'}
+      </Text>
+      {row(!!d?.calledCustomer, 'Call the customer', 'Call', onCallCustomer)}
+      {row(photo, 'Take a photo at the door', 'Take photo', onPhoto)}
+      {row(!!d?.calledTeam, 'Call the team', 'Call', onCallTeam)}
+      <Button variant="outline" onPress={onReport} loading={busy} disabled={!ready} fullWidth>Customer not available</Button>
+    </View>
+  );
+}
+
 /**
  * Who gets what. Coupons, reward points and discounts are paid for by Wag & Tails, so the partner's share is worked
  * out on the full service value, which is what the customer pays plus any discount.
  */
 function JobPayout({ booking }: { booking: any }) {
   const total = Number(booking.total);
-  const discount = Number((booking.discountSource === 'partner' ? booking.partnerDiscountAmount : booking.discount) ?? 0);
+  // A partner discount stacks with the coupon and points. Older bookings took off only one of them.
+  const stacked = booking.discountSource === 'stacked';
+  const mine = stacked || booking.discountSource === 'partner' ? Number(booking.partnerDiscountAmount ?? 0) : 0;
+  const mineFunded = Math.min(mine, Number(booking.partnerFundedAmount ?? 0));
+  const companyPays = (booking.discountSource === 'partner' ? 0 : Number(booking.discount ?? 0)) + (mine - mineFunded);
+  const discount = (booking.discountSource === 'partner' ? mine : Number(booking.discount ?? 0) + (stacked ? mine : 0));
   const value = total + discount;
   const pct = booking.commissionPct != null ? Number(booking.commissionPct) : null;
   const team = pct === 0;
@@ -648,7 +776,9 @@ function JobPayout({ booking }: { booking: any }) {
   return (
     <>
       {discount > 0 && row('Service value', inr(value))}
-      {discount > 0 && row('Customer discount, paid by Wag & Tails', inr(discount), colors.success)}
+      {companyPays - (mine - mineFunded) > 0 && row('Coupon and points, paid by Wag & Tails', inr(companyPays - (mine - mineFunded)), colors.success)}
+      {mine > 0 && row(`Your discount to the customer${booking.partnerDiscountPct ? ` (${Number(booking.partnerDiscountPct)}%)` : ''}`, inr(mine), colors.success)}
+      {mine - mineFunded > 0 && row('Part of your discount, paid by Wag & Tails', inr(mine - mineFunded), colors.success)}
       {row(`${discount > 0 ? 'Customer pays' : 'Booking total'}${paid ? ' (paid)' : ' (collect after service)'}`, inr(total))}
       {team ? (
         <View style={[styles.payoutRow, styles.payoutTotal]}>
@@ -658,6 +788,7 @@ function JobPayout({ booking }: { booking: any }) {
       ) : (
         <>
           {row(`Platform fee${pct != null ? ` (${pct}%${discount > 0 ? ` of ${inr(value)}` : ''})` : ''}`, `− ${inr(fee)}`, colors.error)}
+          {mineFunded > 0 && row(`Discount paid by you${booking.partnerDiscountPct ? ` (${Math.round((mineFunded / value) * 10000) / 100}%)` : ''}`, `− ${inr(mineFunded)}`, colors.error)}
           <View style={[styles.payoutRow, styles.payoutTotal]}>
             <Text style={styles.payoutTotalLabel}>Your earnings</Text>
             <Text style={styles.payoutTotalValue}>{inr(earnings)}</Text>
@@ -741,6 +872,15 @@ const styles = StyleSheet.create({
   problemBox: { marginTop: spacing[6], borderTopWidth: 1, borderTopColor: colors.borderLight, paddingTop: spacing[4], gap: spacing[3] },
   problemTitle: { fontFamily: 'Inter', fontSize: 14, fontWeight: '800', color: colors.textSecondary },
   problemHint: { fontFamily: 'Inter', fontSize: 13, color: colors.textMuted },
+  reasonRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1.5, borderColor: colors.borderLight, borderRadius: radii.md, paddingHorizontal: spacing[3], paddingVertical: spacing[3], backgroundColor: colors.white },
+  reasonRowOn: { borderColor: colors.brandBrown },
+  reasonLabel: { fontFamily: 'Inter', fontSize: 14, fontWeight: '600', color: colors.textPrimary, flex: 1 },
+  reasonExtra: { fontFamily: 'Inter', fontSize: 12, fontWeight: '700', color: colors.textMuted },
+  doorBox: { gap: spacing[2], borderWidth: 1, borderColor: colors.borderLight, borderRadius: radii.md, padding: spacing[3], backgroundColor: colors.white },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2], minHeight: 36 },
+  stepDot: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: colors.borderLight, alignItems: 'center', justifyContent: 'center' },
+  stepLabel: { flex: 1, fontFamily: 'Inter', fontSize: 14, color: colors.textPrimary },
+  stepAction: { fontFamily: 'Inter', fontSize: 14, fontWeight: '800', color: colors.brandBrown, paddingHorizontal: spacing[2], paddingVertical: spacing[2] },
   reasonInput: { borderWidth: 1.5, borderColor: colors.borderLight, borderRadius: radii.md, padding: spacing[3], minHeight: 70, fontFamily: 'Inter', fontSize: 14, color: colors.textPrimary, backgroundColor: colors.white, textAlignVertical: 'top' },
   infoRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: spacing[2], borderBottomWidth: 1, borderBottomColor: colors.borderLight },
   infoLabel: { fontFamily: 'Inter', fontSize: 13, color: colors.textMuted },

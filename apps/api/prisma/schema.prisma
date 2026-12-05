@@ -164,6 +164,7 @@ enum LedgerEntryType {
   commission_paid
   payout_offset
   adjustment
+  penalty
 }
 
 enum PartnerDiscountStatus {
@@ -718,9 +719,11 @@ model Booking {
   sessionStartedAt DateTime? @map("session_started_at")
 
   // Partner discount + commission snapshot, computed server-side when a partner claims the job.
-  // total = subtotal - discount; discountSource says which discount won (never stacked).
+  // A partner discount stacks with the coupon and points ('stacked'). Older rows say 'coupon' or 'partner' (the bigger one won).
   partnerDiscountPct    Decimal?  @map("partner_discount_pct") @db.Decimal(5, 2)
   partnerDiscountAmount Decimal   @default(0) @map("partner_discount_amount") @db.Decimal(10, 2)
+  // The part of the partner discount that comes out of the partner's share (the company pays the rest).
+  partnerFundedAmount   Decimal   @default(0) @map("partner_funded_amount") @db.Decimal(10, 2)
   discountSource        String?   @map("discount_source") // 'coupon' | 'partner'
   commissionPct         Decimal?  @map("commission_pct") @db.Decimal(5, 2)
   commissionAmount      Decimal?  @map("commission_amount") @db.Decimal(10, 2)
@@ -768,6 +771,17 @@ model Booking {
   reconfirmBy   DateTime? @map("reconfirm_by") // after a reschedule the partner must confirm the new time by then
   lateFlaggedAt DateTime? @map("late_flagged_at")
   noShowPhoto   String?   @map("no_show_photo")
+  // The three steps a partner completes at the door before reporting "customer not available".
+  doorCalledAt     DateTime? @map("door_called_at")
+  doorTeamCalledAt DateTime? @map("door_team_called_at")
+  // "Stop job" reason: unsafe_pet | pet_unwell | customer_request. For customer_request the desk enters the work done.
+  stopKind         String?   @map("stop_kind")
+  // After the partner withdrew: pending (waiting for the customer) | find_someone | new_time | cancel
+  withdrawChoice   String?   @map("withdraw_choice")
+  withdrawChoiceBy DateTime? @map("withdraw_choice_by")
+  // Nobody accepted: the customer was warned, and the desk was told to call (each is done once).
+  noPartnerWarnedAt     DateTime? @map("no_partner_warned_at")
+  noPartnerCallFlagAt   DateTime? @map("no_partner_call_flag_at")
   trackToken    String?   @unique @map("track_token") // public live-tracking link for website customers
 
   createdAt DateTime @default(now()) @map("created_at")
@@ -1214,6 +1228,10 @@ model StoreOrder {
   packedAt       DateTime?   @map("packed_at")
   shippedAt      DateTime?   @map("shipped_at")
   deliveredAt    DateTime?   @map("delivered_at")
+  // Set when a cash-on-delivery parcel was refused at the door (two refusals switch cash on delivery off for the customer).
+  refusedAt      DateTime?   @map("refused_at")
+  cancelReason   String?     @map("cancel_reason")
+  cancelledAt    DateTime?   @map("cancelled_at")
   createdAt      DateTime    @default(now()) @map("created_at")
   updatedAt      DateTime    @updatedAt @map("updated_at")
 
@@ -1313,6 +1331,7 @@ model RefundRequest {
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
   @@unique([bookingId])
+  @@unique([orderId])
   @@index([status, createdAt])
   @@index([customerId])
   @@map("refund_requests")
@@ -1497,6 +1516,8 @@ model PlatformSettings {
   commissionLimit       Decimal  @default(1500) @map("commission_limit") @db.Decimal(10, 2)
   // Highest partner discount staff may activate.
   maxPartnerDiscountPct Decimal  @default(50) @map("max_partner_discount_pct") @db.Decimal(5, 2)
+  // How much of a partner discount comes out of the partner's own share (the rest is paid by the company).
+  partnerDiscountPartnerPct Decimal @default(100) @map("partner_discount_partner_pct") @db.Decimal(5, 2)
   updatedBy             String?  @map("updated_by") @db.Uuid
   updatedAt             DateTime @updatedAt @map("updated_at")
 
@@ -1509,6 +1530,8 @@ model PartnerDiscount {
   id          String                @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
   partnerId   String                @map("partner_id") @db.Uuid
   percent     Decimal               @db.Decimal(5, 2)
+  // How much of this discount the partner pays out of their share, in percent (100 = all, 70 = 7 of 10 points).
+  partnerSharePct Decimal           @default(100) @map("partner_share_pct") @db.Decimal(5, 2)
   startsAt    DateTime              @map("starts_at")
   endsAt      DateTime              @map("ends_at")
   status      PartnerDiscountStatus @default(active)
@@ -1541,6 +1564,25 @@ model PartnerLedgerEntry {
   @@unique([bookingId, type])
   @@index([partnerId, createdAt])
   @@map("partner_ledger_entries")
+}
+
+// Every time a partner gave a job back. Used to count "withdrawing often" and to show penalties.
+model PartnerWithdrawal {
+  id        String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
+  partnerId String   @map("partner_id") @db.Uuid
+  bookingId String   @map("booking_id") @db.Uuid
+  reason    String
+  note      String?
+  // Hours before the start when it happened; null when the job had no time.
+  hoursBefore Decimal? @map("hours_before") @db.Decimal(8, 2)
+  penalty   Decimal  @default(0) @db.Decimal(10, 2)
+  // in_app | by_team
+  how       String   @default("in_app")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([partnerId, createdAt])
+  @@index([bookingId])
+  @@map("partner_withdrawals")
 }
 
 // A partner paying their commission dues to the company through the payment provider.

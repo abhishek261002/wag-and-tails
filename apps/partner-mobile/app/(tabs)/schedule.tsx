@@ -2,10 +2,10 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Card, Badge, Icon } from '@wag/ui-mobile';
+import { Card, Badge, Icon, jobStatusLabel } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
-import { format, isToday, isTomorrow } from 'date-fns';
+import { format, isToday, isTomorrow, isYesterday, startOfDay } from 'date-fns';
 
 export default function ScheduleScreen() {
   // null until the server answers, so a failed or slow request is never shown as "no jobs".
@@ -27,13 +27,22 @@ export default function ScheduleScreen() {
     return acc;
   }, {});
 
-  const sections = Object.entries(groupedJobs).sort(([a], [b]) => new Date(a).getTime() - new Date(b).getTime());
+  // Today and the days ahead come first, soonest first; finished days follow, most recent first. Within a day, by time.
+  const time = (j: any) => (j.scheduledAt ? new Date(j.scheduledAt).getTime() : 0);
+  const dayMs = (s: string) => new Date(s).getTime();
+  const today0 = startOfDay(new Date()).getTime();
+  const all = Object.entries(groupedJobs).map(([d, js]) => [d, [...js].sort((a, b) => time(a) - time(b))] as [string, any[]]);
+  const sections = [
+    ...all.filter(([d]) => !(dayMs(d) < today0)).sort(([a], [b]) => dayMs(a) - dayMs(b)),
+    ...all.filter(([d]) => dayMs(d) < today0).sort(([a], [b]) => dayMs(b) - dayMs(a)),
+  ];
 
   const dateLabel = (dateStr: string) => {
     const d = new Date(dateStr);
     if (isNaN(d.getTime())) return dateStr;
     if (isToday(d)) return 'Today';
     if (isTomorrow(d)) return 'Tomorrow';
+    if (isYesterday(d)) return 'Yesterday';
     return format(d, 'EEEE, d MMM');
   };
 
@@ -76,7 +85,7 @@ export default function ScheduleScreen() {
                       </View>
                       <Badge
                         variant={job.status === 'completed' ? 'success' : job.status === 'in_progress' ? 'marigold' : 'default'}
-                        label={job.status.replace(/_/g, ' ')}
+                        label={jobStatusLabel(job.status)}
                       />
                     </View>
                     {job.petCareNotes && (

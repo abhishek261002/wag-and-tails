@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Card, Badge, Icon, ListState } from '@wag/ui-mobile';
+import { Card, Badge, Icon, ListState, inr, orderStatusLabel } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { format } from 'date-fns';
@@ -57,14 +57,14 @@ export default function OrdersScreen() {
                 </View>
                 <Badge
                   variant={STATUS_VARIANT[order.status] ?? 'info'}
-                  label={order.status.replace(/_/g, ' ')}
+                  label={orderStatusLabel(order.status)}
                 />
               </View>
               <Text style={styles.orderItems} numberOfLines={1}>
                 {order.items?.map((i: any) => i.productName).join(', ') ?? '—'}
               </Text>
               <View style={styles.orderFooter}>
-                <Text style={styles.orderTotal}>₹{Number(order.total)}</Text>
+                <Text style={styles.orderTotal}>{inr(Number(order.total))}</Text>
                 <Text style={styles.viewDetails}>View details →</Text>
               </View>
             </Card>

@@ -68,7 +68,7 @@ export const DEFAULT_APP_RULES: AppRules = {
   freeCancelHours: 12, rescheduleHours: 3, lateCancelFee: 300,
   walkNowFreeMins: 30, walkNowFee: 50, walkArrivedFee: 200,
   noShowRefundPct: 50, noShowVisitFee: 350,
-  partnerWithdrawHours: 5, partnerPenalty: 200, partnerLateMins: 30, partnerOftenCount: 3, partnerOftenDays: 30, partnerCancelPay: 300,
+  partnerWithdrawHours: 5, partnerPenalty: 0 /* off until the client confirms the amount (set it under Apps and partners) */, partnerLateMins: 30, partnerOftenCount: 3, partnerOftenDays: 30, partnerCancelPay: 300,
   walkNowSearchMins: 15, walkLaterWarnHours: 3, walkLaterCloseMins: 60, groomingWarnHours: 4,
   lateCancelLimit: 3, lateCancelDays: 90, codRefusalLimit: 2,
   refundDaysMin: 7, refundDaysMax: 10,
@@ -134,6 +134,8 @@ export const FLAG_TEXT: Record<string, string> = {
   stopped: 'Groomer stopped the job',
   late: 'Running late',
   reconfirm_lapsed: 'Groomer did not confirm the new time',
+  call_customer: 'No groomer: call the customer to agree a new time',
+  withdrew: 'Groomer withdrew: waiting for the customer to choose',
 };
 
 /** The job status shown on the desk card for our booking status. */
@@ -142,7 +144,7 @@ export function jobStatusFor(b: { status: string; assignmentMode?: string | null
     case 'needs_partner':
     case 'searching_partner':
     case 'confirmed':
-      if (b.staffFlag === 'no_partner' || b.staffFlag === 'reconfirm_lapsed') return 'needs_staff';
+      if (b.staffFlag === 'no_partner' || b.staffFlag === 'reconfirm_lapsed' || b.staffFlag === 'call_customer') return 'needs_staff';
       return b.assignmentMode === 'specific' ? 'offered' : 'searching';
     case 'assigned':
     case 'accepted':

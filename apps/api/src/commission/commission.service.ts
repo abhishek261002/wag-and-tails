@@ -11,8 +11,8 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { PaymentsService } from '../payments/payments.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
-import { discountsOn, priceBooking, splitJob } from './money.js';
-import { isOverLimit, limitFor, loadActiveDiscounts, loadDues, loadSettings } from './queries.js';
+import { discountsOn, priceBooking, splitJob, type PriceBreakdown } from './money.js';
+import { isOverLimit, limitFor, loadActiveOffers, loadDues, loadSettings } from './queries.js';
 import { CancelMoneyService } from '../policy/cancel-money.service.js';
 
 export interface Actor {
@@ -54,11 +54,12 @@ export class CommissionService {
     return loadSettings(this.prisma);
   }
 
-  async updateSettings(actor: Actor, patch: { defaultCommissionPct?: unknown; commissionLimit?: unknown; maxPartnerDiscountPct?: unknown }) {
+  async updateSettings(actor: Actor, patch: { defaultCommissionPct?: unknown; commissionLimit?: unknown; maxPartnerDiscountPct?: unknown; partnerDiscountPartnerPct?: unknown }) {
     const data: Prisma.PlatformSettingsUpdateInput = { updatedBy: actor.sub };
     if (patch.defaultCommissionPct !== undefined) data.defaultCommissionPct = assertPct(patch.defaultCommissionPct, 'Default commission %', 0, 90);
     if (patch.commissionLimit !== undefined) data.commissionLimit = assertPct(patch.commissionLimit, 'Commission limit', 1, 10_000_000);
     if (patch.maxPartnerDiscountPct !== undefined) data.maxPartnerDiscountPct = assertPct(patch.maxPartnerDiscountPct, 'Max partner discount %', 0, 90);
+    if (patch.partnerDiscountPartnerPct !== undefined) data.partnerDiscountPartnerPct = assertPct(patch.partnerDiscountPartnerPct, 'Partner pays (%)', 0, 100);
     const before = await loadSettings(this.prisma);
     await this.prisma.platformSettings.update({ where: { id: 1 }, data });
     const after = await loadSettings(this.prisma);
@@ -143,11 +144,15 @@ export class CommissionService {
     return { startsAt: s, endsAt: e };
   }
 
-  async createDiscount(actor: Actor, partnerId: string, input: { percent?: unknown; startsAt?: unknown; endsAt?: unknown; note?: unknown; activate?: unknown }) {
+  async createDiscount(actor: Actor, partnerId: string, input: { percent?: unknown; partnerSharePct?: unknown; startsAt?: unknown; endsAt?: unknown; note?: unknown; activate?: unknown }) {
     const partner = await this.prisma.partnerProfile.findUnique({ where: { userId: partnerId } });
     if (!partner) throw new NotFoundException('Partner not found');
     const settings = await loadSettings(this.prisma);
     const percent = assertPct(input.percent, 'Discount %', 0.01, settings.maxPartnerDiscountPct);
+    // Blank means the company-wide default at the time the discount is made; it is kept on the discount from then on.
+    const partnerSharePct = input.partnerSharePct === undefined || input.partnerSharePct === null || input.partnerSharePct === ''
+      ? settings.partnerDiscountPartnerPct
+      : assertPct(input.partnerSharePct, 'Partner pays (%)', 0, 100);
     const window = this.parseWindow(input.startsAt, input.endsAt);
     if (window.endsAt <= new Date()) throw new BadRequestException('The end date is already in the past');
     const activate = input.activate !== false;
@@ -160,6 +165,7 @@ export class CommissionService {
         data: {
           partnerId,
           percent,
+          partnerSharePct,
           ...window,
           status: activate ? 'active' : 'inactive',
           note: typeof input.note === 'string' ? input.note.slice(0, 300) : null,
@@ -168,16 +174,17 @@ export class CommissionService {
         },
       });
     });
-    await this.log(actor, 'partner.discount.create', partnerId, { discountId: created.id, percent, ...window, activate });
+    await this.log(actor, 'partner.discount.create', partnerId, { discountId: created.id, percent, partnerSharePct, ...window, activate });
     return created;
   }
 
-  async updateDiscount(actor: Actor, discountId: string, patch: { percent?: unknown; startsAt?: unknown; endsAt?: unknown; note?: unknown; status?: unknown }) {
+  async updateDiscount(actor: Actor, discountId: string, patch: { percent?: unknown; partnerSharePct?: unknown; startsAt?: unknown; endsAt?: unknown; note?: unknown; status?: unknown }) {
     const d = await this.prisma.partnerDiscount.findUnique({ where: { id: discountId } });
     if (!d) throw new NotFoundException('Discount not found');
     const settings = await loadSettings(this.prisma);
     const data: Prisma.PartnerDiscountUpdateInput = {};
     if (patch.percent !== undefined) data.percent = assertPct(patch.percent, 'Discount %', 0.01, settings.maxPartnerDiscountPct);
+    if (patch.partnerSharePct !== undefined) data.partnerSharePct = assertPct(patch.partnerSharePct, 'Partner pays (%)', 0, 100);
     if (patch.startsAt !== undefined || patch.endsAt !== undefined) {
       const w = this.parseWindow(patch.startsAt ?? d.startsAt, patch.endsAt ?? d.endsAt);
       data.startsAt = w.startsAt;
@@ -216,25 +223,44 @@ export class CommissionService {
       this.prisma.partnerProfile.findUniqueOrThrow({ where: { userId: partnerId }, select: { commissionPct: true, employmentType: true } }),
       loadSettings(this.prisma),
     ]);
-    const discounts = await loadActiveDiscounts(this.prisma, [partnerId]);
-    const pct = discounts.get(partnerId) ?? null;
-    // Website-linked bookings are priced by the website (one price list), so partner discounts do not apply.
     // Team partners are salaried (decision 8A): no commission split, no dues, no payout share.
     const salaried = partner.employmentType === 'team';
-    const price = priceBooking({
-      // The website's price is final: its full value is what is charged plus the discounts already taken off.
-      // Our own bookings start from the subtotal and coupon.
-      subtotal: booking.wpRef ? Number(booking.total) + Number(booking.discount) : Number(booking.subtotal),
-      couponDiscount: Number(booking.discount),
-      partnerDiscountPct: !booking.wpRef && !salaried && pct && pct <= settings.maxPartnerDiscountPct ? pct : null,
-      commissionPct: salaried ? 0 : partner.commissionPct == null ? settings.defaultCommissionPct : Number(partner.commissionPct),
-    });
+    const commissionPct = salaried ? 0 : partner.commissionPct == null ? settings.defaultCommissionPct : Number(partner.commissionPct);
+
+    let price: PriceBreakdown;
+    if (booking.wpRef) {
+      // Website-linked bookings are priced by the website, which took the partner's discount off when the customer
+      // picked that partner. The price stays; only the split is worked out. If someone else took the job, the company
+      // pays for the discount.
+      const total = Number(booking.total);
+      const stacked = booking.discountSource === 'stacked';
+      const partnerDisc = stacked ? Number(booking.partnerDiscountAmount) : 0;
+      const discounts = Number(booking.discount) + partnerDisc;
+      const sameOne = booking.requestedPartnerId === partnerId;
+      const funded = !salaried && sameOne && partnerDisc > 0 ? Number(booking.partnerFundedAmount) : 0;
+      const split = splitJob(total, discounts, commissionPct, funded);
+      price = {
+        subtotal: total + discounts, couponDiscount: Number(booking.discount), partnerDiscountPct: booking.partnerDiscountPct == null ? null : Number(booking.partnerDiscountPct),
+        partnerDiscountAmount: partnerDisc, partnerFundedAmount: funded, discount: discounts, discountSource: stacked ? 'stacked' : Number(booking.discount) > 0 ? 'coupon' : null,
+        total, commissionPct, commissionAmount: split.commissionAmount, partnerShareAmount: split.partnerShareAmount,
+      };
+    } else {
+      const offer = (await loadActiveOffers(this.prisma, [partnerId])).get(partnerId) ?? null;
+      price = priceBooking({
+        subtotal: Number(booking.subtotal),
+        couponDiscount: Number(booking.discount),
+        partnerDiscountPct: !salaried && offer && offer.pct <= settings.maxPartnerDiscountPct ? offer.pct : null,
+        partnerSharePct: offer?.partnerSharePct,
+        commissionPct,
+      });
+    }
 
     await this.prisma.booking.update({
       where: { id: bookingId },
       data: {
         partnerDiscountPct: price.partnerDiscountPct,
         partnerDiscountAmount: price.partnerDiscountAmount,
+        partnerFundedAmount: price.partnerFundedAmount,
         discountSource: price.discountSource,
         total: price.total,
         commissionPct: price.commissionPct,
@@ -299,7 +325,7 @@ export class CommissionService {
         ]);
         pct = partner.commissionPct == null ? settings.defaultCommissionPct : Number(partner.commissionPct);
       }
-      const split = splitJob(Number(booking.total), discountsOn(booking), pct);
+      const split = splitJob(Number(booking.total), discountsOn(booking), pct, Number(booking.partnerFundedAmount ?? 0));
       const commissionPct = new Prisma.Decimal(split.commissionPct);
       const commissionAmount = new Prisma.Decimal(split.commissionAmount);
       const partnerShareAmount = new Prisma.Decimal(split.partnerShareAmount);
@@ -507,20 +533,22 @@ export class CommissionService {
 
   /** Partner earnings screen: totals split by the ratio each job was actually done at, plus dues. */
   async getEarnings(partnerId: string) {
-    const [jobs, payouts, dues, cancelPay] = await Promise.all([
+    const [jobs, payouts, dues, cancelPay, penalties] = await Promise.all([
       this.prisma.booking.findMany({
         where: { partnerId, status: 'completed' },
         orderBy: { completedAt: 'desc' },
         select: {
           id: true, type: true, petName: true, completedAt: true, total: true, paymentMethod: true,
           commissionPct: true, commissionAmount: true, partnerShareAmount: true,
-          discount: true, partnerDiscountAmount: true, discountSource: true,
+          discount: true, partnerDiscountAmount: true, partnerFundedAmount: true, discountSource: true,
         },
       }),
       this.prisma.payout.findMany({ where: { partnerId }, orderBy: { createdAt: 'desc' }, take: 20 }),
       this.getDuesStatus(partnerId),
       // What the partner earned when a customer cancelled late (credited once the charge was collected).
       this.prisma.customerFee.findMany({ where: { partnerId, partnerPay: { gt: 0 }, partnerPaidAt: { not: null } }, orderBy: { partnerPaidAt: 'desc' }, take: 30 }),
+      // Penalties for giving jobs back late or often; they are already part of what the partner owes (the dues).
+      this.prisma.partnerWithdrawal.findMany({ where: { partnerId, penalty: { gt: 0 } }, orderBy: { createdAt: 'desc' }, take: 20 }),
     ]);
     let collected = 0, share = 0, company = 0, covered = 0, cash = 0, online = 0;
     for (const j of jobs) {
@@ -530,7 +558,8 @@ export class CommissionService {
       share += mine;
       // What the company keeps once it has paid for the discounts; below zero when they were bigger than its fee.
       company += total - mine;
-      covered += discountsOn(j);
+      // Only what Wag & Tails paid: the partner's own discount (their part) is not the company's cost.
+      covered += discountsOn(j) - Number(j.partnerFundedAmount ?? 0);
       if (j.paymentMethod === 'cash_after_service') cash += total; else online += total;
     }
     for (const f of cancelPay) share += Number(f.partnerPay);
@@ -550,6 +579,7 @@ export class CommissionService {
       collectedInCash: round2(cash),
       collectedOnline: round2(online),
       dues,
+      penalties: penalties.map((w) => ({ id: w.id, bookingId: w.bookingId, amount: Number(w.penalty), reason: w.reason, at: w.createdAt })),
       cancellationPay: cancelPay.map((f) => ({ id: f.id, bookingId: f.bookingId, amount: Number(f.partnerPay), paidAt: f.partnerPaidAt, kind: f.kind })),
       recent: jobs.slice(0, 30).map((j) => ({
         bookingId: j.id,
@@ -563,6 +593,8 @@ export class CommissionService {
         yourShare: j.partnerShareAmount == null ? null : Number(j.partnerShareAmount),
         discountAmount: discountsOn(j),
         discountSource: j.discountSource,
+        partnerDiscountAmount: Number(j.partnerDiscountAmount ?? 0),
+        partnerFundedAmount: Number(j.partnerFundedAmount ?? 0),
       })),
     };
   }

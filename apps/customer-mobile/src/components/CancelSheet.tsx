@@ -34,7 +34,7 @@ function Verdict({ tone, headline, body }: { tone: Tone; headline: string; body:
 }
 
 /** The policy text, fetched once. */
-function usePolicy(active: boolean) {
+export function usePolicy(active: boolean) {
   const [policy, setPolicy] = useState<CancellationPolicyText | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {

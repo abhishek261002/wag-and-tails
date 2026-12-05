@@ -22,7 +22,10 @@ const IC = {
 };
 const COORDS = {kanpur:[26.4499,80.3319],lucknow:[26.8467,80.9462],hyderabad:[17.385,78.4867],'north-mumbai':[19.2307,72.8567],'south-mumbai':[18.9388,72.8354],'navi-mumbai':[19.033,73.0297],pune:[18.5204,73.8567],pcmc:[18.6298,73.7997],indore:[22.7196,75.8577],jaipur:[26.9124,75.7873]};
 const AGGRESSION = ['Calm — loves people','Mild — nervous with strangers','Moderate — may nip when handled','High — needs a muzzle'];
-const CANCEL_REASONS = ['Customer requested','Pet is unwell','Customer not reachable','Groomer unavailable','Weather / traffic','Duplicate booking','Other'];
+// When the customer asks to cancel, and the six reasons for the times Wag & Tails cancels (the cancellation policy).
+const CANCEL_REASONS_CUSTOMER = ['Plans changed','Pet is unwell','Booked by mistake','Found another groomer','Price','Other'];
+const CANCEL_REASONS_TEAM = ['No partner available','Partner emergency','Weather or traffic','Unsafe pet or premises','Duplicate booking','Suspected misuse','Other'];
+const CANCEL_WAIVERS = [['pet_illness_or_death','Pet illness or death'],['family_medical_emergency','Family medical emergency'],['natural_disaster_or_curfew','Natural disaster or curfew']];
 const SOURCES = ['Phone call','WhatsApp','Instagram / Facebook','Walk-in / referral','Website'];
 const OPEN = ['Confirmed','Rescheduled'];
 
@@ -870,10 +873,24 @@ function completeModal(b) {
 function cancelModal(b) {
   openModal(`<form class="stack" data-form="desk-cancel" data-id="${esc(b.id)}" novalidate><div class="row between"><h3>Cancel booking</h3><button type="button" class="x" data-act="close" aria-label="Close">×</button></div>
     <p class="muted">${esc(b.id)} · ${esc(b.name)} · ${fmtDate(b.date)}, ${esc(b.slot)}</p>
-    <div class="field"><label for="dx-r">Reason <span class="req">*</span></label><select id="dx-r" name="reason"><option value="">Select a reason</option>${CANCEL_REASONS.map(r => `<option>${r}</option>`).join('')}</select></div>
+    <div class="field"><label>Who is cancelling? <span class="req">*</span></label><div class="seg"><label><input type="radio" name="cancelBy" value="customer" checked data-chg="cancel-by"><span>The customer asked</span></label><label><input type="radio" name="cancelBy" value="team" data-chg="cancel-by"><span>Wag &amp; Tails cancels</span></label></div></div>
+    <div class="field"><label for="dx-r">Reason <span class="req">*</span></label><select id="dx-r" name="reason"></select></div>
     <div class="field"><label for="dx-d">Details</label><textarea id="dx-d" name="details" placeholder="Required if you choose Other"></textarea></div>
-    ${b.payStatus === 'Paid' && b.payMode === 'Online' ? '<p class="note"><b>Paid online.</b> Refund the amount from your Razorpay dashboard after cancelling.</p>' : ''}
+    <div class="field" id="dx-waive"><label for="dx-w">Waive the charge (emergency)</label><select id="dx-w" name="waive"><option value="">No, apply the cancellation rules</option>${CANCEL_WAIVERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select><p class="small muted">If the customer cancels close to the visit, a charge applies. For these emergencies no proof is needed, the charge is removed and your name is logged.</p></div>
+    <p class="note small" id="dx-note"></p>
+    ${b.payStatus === 'Paid' && b.payMode === 'Online' ? '<p class="note small"><b>Paid online.</b> The refund waits in Refunds for approval.</p>' : ''}
     <div class="err" id="m-err" role="alert"></div><div class="row"><button class="btn" type="submit" style="background:var(--bad);color:var(--bg)">Cancel booking</button><button type="button" class="btn ghost" data-act="close">Keep booking</button></div></form>`);
+  cancelByChanged();
+}
+function cancelByChanged() {
+  const f = $('form[data-form="desk-cancel"]'); if (!f) return;
+  const by = (f.querySelector('input[name="cancelBy"]:checked') || {}).value || 'customer';
+  const sel = $('#dx-r'); if (!sel) return;
+  const list = by === 'customer' ? CANCEL_REASONS_CUSTOMER : CANCEL_REASONS_TEAM;
+  sel.innerHTML = '<option value="">Select a reason</option>' + list.map(r => `<option>${r}</option>`).join('');
+  const w = $('#dx-waive'); if (w) w.style.display = by === 'customer' ? '' : 'none';
+  const wsel = $('#dx-w'); if (wsel && by !== 'customer') wsel.value = '';
+  const n = $('#dx-note'); if (n) n.textContent = by === 'customer' ? 'The same rules as the app apply: free when it is early enough or no groomer has accepted, otherwise a charge (kept from an online payment or added to the next booking).' : 'Wag & Tails cancels, so the customer gets a full refund and their coupon and points back.';
 }
 function discountModal(b) {
   const before = Number(b.totalBefore ?? b.total) || 0;
@@ -989,7 +1006,7 @@ function bookingDetail(ref) {
   const p = pkgObj(b.pkg);
   const rows = [['Package', pkgLabel(b) + (b.custom && b.items ? ' — ' + b.items : '')], ['City', cityName(b.city)], ['Date & time', fmtDate(b.date) + ', ' + b.slot], ['Customer', b.name], ['Phone', b.phone], ['Email', b.email || '—'], ['Address', b.address + ' — ' + b.pincode],
     ['Pet', `${b.petType} · ${b.breed} · ${b.gender} · ${b.age}`], ['Aggression', b.aggression], ['Add-ons', (b.addonItems || []).map(i => i.name).join(', ') || 'None'],
-    ['Coupon', b.coupon || 'None'], ['Subtotal', money(b.subtotal)], ['Discount', money(b.discount)], ['Points used', b.pointsUsed || 0], ...(b.extraDiscount ? [['Discount after booking', '−' + money(b.extraDiscount) + ' · ' + (b.discountReason || '') + (b.discountBy ? ' (by ' + b.discountBy + ')' : '')]] : []), ['Total', money(b.total)],
+    ['Coupon', b.coupon || 'None'], ['Subtotal', money(b.subtotal)], ...(b.partnerDisc ? [['Partner discount (' + b.partnerPct + '%)', '−' + money(b.partnerDisc)]] : []), ['Discount', money(b.discount)], ['Points used', b.pointsUsed || 0], ...(b.extraDiscount ? [['Discount after booking', '−' + money(b.extraDiscount) + ' · ' + (b.discountReason || '') + (b.discountBy ? ' (by ' + b.discountBy + ')' : '')]] : []), ['Total', money(b.total)],
     ['Payment', b.payMode ? 'Paid · ' + b.payMode + (b.payId && b.payId !== 'free' ? ' (' + b.payId + ')' : '') : 'Not yet received'], ['Booked via', (b.source || 'Website') + (b.by && b.by !== 'Website' ? ' · ' + b.by : '')], ['Booked on', b.created], ['Points earned', b.ptsEarned || 0], ['Status', b.status + (b.cancelReason ? ' — ' + b.cancelReason : '')]];
   openModal(`<div class="row between"><h3>Booking ${esc(b.id)}</h3><button class="x" data-act="close" aria-label="Close">×</button></div>
     <div style="margin-top:12px">${rows.map(([k, v]) => `<div class="sumline small" style="border-bottom:1px solid var(--line)"><span class="muted">${k}</span><b style="text-align:right">${esc(v)}</b></div>`).join('')}</div>
@@ -1486,6 +1503,7 @@ document.addEventListener('change', async e => {
       if (t.value && d) { const br = breedSize(d, t.value); S.shopPet = br.pet; S.shopSize = br.size || 'All'; } else S.shopSize = 'All';
       rerenderKeep(); break; }
     case 'disc-calc': discCalc(); break;
+    case 'cancel-by': cancelByChanged(); break;
     case 'cl-f': S.cl[t.dataset.k] = t.value; S.cl.page = 1; rerenderKeep(); break;
     case 'edit-slots': { const f = t.closest('form'); const b = findBooking(f.dataset.id); if (b) fillSlotSelect('#de-s', {city: b.city, date: t.value, ref: b.id}); break; }
     case 'redo-slots': { const f = t.closest('form'); const b = findBooking(f.dataset.id); if (b) fillSlotSelect('#rd-s', redoQ(b, t.value)); break; }
@@ -1548,6 +1566,7 @@ document.addEventListener('submit', async e => {
     case 'contact': { const r = await send('contact', fd, '#c-err'); if (r) { S.thanks = ['Message sent', 'We usually reply within an hour during working hours.']; go('thanks'); } break; }
     /* desk */
     case 'desk-complete': if (!fd.mode) { $('#m-err').textContent = 'Choose how the payment was received.'; break; } busy(true); await deskAct(f.dataset.id, {action: 'complete', mode: fd.mode, note: fd.note}, 'Marked complete'); busy(false); break;
+    case 'apps-close-stopped': { if (fd.workDone === '' || Number(fd.workDone) < 0) { $('#m-err').textContent = 'Enter the value of the work done (0 or more).'; break; } busy(true); const r = await panelDo(`panel/jobs/${f.dataset.id}/close-stopped`, {workDone: Number(fd.workDone)}, 'Job closed'); busy(false); if (r) { closeLayer(); try { drop('desk'); await liveRefresh(true); } catch (e) { /* refreshed on the next poll */ } rerenderKeep(); } break; }
     case 'desk-cancel': if (!fd.reason) { $('#m-err').textContent = 'Choose a reason for cancelling.'; break; } busy(true); await deskAct(f.dataset.id, Object.assign({action: 'cancel'}, fd), 'Booking cancelled'); busy(false); break;
     case 'desk-edit': {
       const b = findBooking(f.dataset.id); if (!b) break;
@@ -2958,6 +2977,8 @@ function appsJob(b) {
 function appsBtn(b) {
   if (!APPS_ON || !OPEN.includes(b.status)) return '';
   const j = b.job || {}, st = j.status || 'searching';
+  // The groomer stopped a job the customer asked to stop: the desk enters the value of the work done and closes it.
+  if (j.flag && /stopped the job/i.test(j.flag) && j.id && ['arrived', 'in_progress'].includes(st)) return `<button class="btn sm" data-act="apps-close-stopped" data-id="${esc(b.id)}" data-v="${esc(j.id)}">Close stopped job</button>`;
   if (['on_the_way', 'arrived', 'in_progress'].includes(st)) return '';
   return `<button class="btn ${st === 'needs_staff' ? '' : 'ghost'} sm" data-act="apps-assign" data-id="${esc(b.id)}">${j.partner ? 'Change groomer' : 'Assign groomer'}</button>`;
 }
@@ -3056,7 +3077,7 @@ ADMIN.apps = () => {
     <h4>Partner withdraws or is late</h4>
     <div class="f2">
       ${num('polPartnerWithdrawHours', 'Partner may withdraw in the app up to (hours before)', 'Later, only by calling the team.', 0.5)}
-      ${num('polPartnerPenalty', 'Penalty for a late or frequent withdrawal (₹)', 'Not charged when the reason is an unsafe pet or premises.')}
+      ${num('polPartnerPenalty', 'Penalty for a late or frequent withdrawal (₹)', '0 means no penalty (the current setting until the amount is confirmed). Not charged when the reason is an unsafe pet or premises.')}
       ${num('polPartnerOftenCount', 'Withdrawals that count as "often"', '')}
       ${num('polPartnerOftenDays', 'Counting period for "often" (days)', '')}
       ${num('polPartnerLateMins', 'Partner late by (minutes): customer may cancel free with a full refund', '')}
@@ -3073,6 +3094,13 @@ ADMIN.apps = () => {
 const _teamClickApps = teamClick;
 teamClick = async function (a, t, id, v) {
   if (a === 'apps-assign') { await appsAssignModal(id); return true; }
+  if (a === 'apps-close-stopped') {
+    openModal(`<form class="stack" data-form="apps-close-stopped" data-id="${esc(v)}" novalidate><div class="row between"><h3>Close stopped job</h3><button type="button" class="x" data-act="close" aria-label="Close">×</button></div>
+      <p class="muted">${esc(id)}. The groomer stopped because the customer asked. Enter the value of the work done. The customer pays only that, and any online payment above it is refunded after approval.</p>
+      <div class="field"><label for="cs-w">Work done (₹) <span class="req">*</span></label><input id="cs-w" name="workDone" type="number" min="0" step="1" inputmode="decimal" placeholder="0 if nothing was done"></div>
+      <div class="err" id="m-err" role="alert"></div><div class="row"><button class="btn" type="submit">Close the job</button><button type="button" class="btn ghost" data-act="close">Back</button></div></form>`);
+    return true;
+  }
   if (a === 'apps-pick') { t.disabled = true; try { await api('desk/apps/assign', {method: 'POST', body: {ref: id, partnerId: v}}); await appsAfterChange(id, 'Groomer assigned. They have been notified.'); } catch (err) { t.disabled = false; toast(err.message); } return true; }
   if (a === 'apps-unassign') { t.disabled = true; try { await api('desk/apps/unassign', {method: 'POST', body: {ref: id}}); await appsAfterChange(id, 'Groomer removed. The job is offered to all groomers again.'); } catch (err) { t.disabled = false; toast(err.message); } return true; }
   if (a === 'apps-map-refresh') { appsMapLoad(); return true; }
@@ -3145,8 +3173,10 @@ function partnerDetail(id) {
       ${isOwner() ? `<div class="field"><label for="pm-limit">Dues limit for this partner (blank = default ${m.defaults ? money(m.defaults.commissionLimit) : ''})</label><input id="pm-limit" type="number" min="1" step="50" value="${m.commissionLimitOverride ?? ''}"></div>` : ''}</div>
       <div><button class="btn ghost sm" data-act="pt-commission" data-id="${esc(p.id)}">Save commission</button></div>
       <h4 style="font-family:var(--f-body)">Discounts for this partner</h4>
-      ${(m.discounts || []).length ? `<div class="stack" style="gap:4px">${m.discounts.map(x => `<div class="mini"><div><b>${x.percent}% off the service price</b> · ${day(x.startsAt)} to ${day(x.endsAt)}${x.note ? ' · ' + esc(x.note) : ''}</div><div>${x.status === 'active' ? `<button class="btn ghost sm" data-act="pt-disc-stop" data-id="${esc(x.id)}" data-v="${esc(p.id)}" data-confirm>Stop</button>` : `<span class="pill neu">${esc(x.status)}</span>`}</div></div>`).join('')}</div>` : '<p class="small muted">None.</p>'}
-      <div class="f2"><div class="field"><label for="pd-pct">New discount %</label><input id="pd-pct" type="number" min="1" max="${m.defaults ? m.defaults.maxPartnerDiscountPct : 50}"></div><div class="field"><label for="pd-days">For how many days</label><input id="pd-days" type="number" min="1" max="365" value="30"></div></div>
+      ${(m.discounts || []).length ? `<div class="stack" style="gap:4px">${m.discounts.map(x => `<div class="mini"><div><b>${x.percent}% off the service price</b> · ${day(x.startsAt)} to ${day(x.endsAt)}${x.note ? ' · ' + esc(x.note) : ''}<br><span class="small muted">Partner pays ${fmtPct(x.percent * (x.partnerSharePct == null ? 100 : x.partnerSharePct) / 100)}% · company pays ${fmtPct(x.percent * (1 - (x.partnerSharePct == null ? 100 : x.partnerSharePct) / 100))}%</span></div><div>${x.status === 'active' ? `<button class="btn ghost sm" data-act="pt-disc-stop" data-id="${esc(x.id)}" data-v="${esc(p.id)}" data-confirm>Stop</button>` : `<span class="pill neu">${esc(x.status)}</span>`}</div></div>`).join('')}</div>` : '<p class="small muted">None.</p>'}
+      <div class="f3"><div class="field"><label for="pd-pct">New discount %</label><input id="pd-pct" type="number" min="1" max="${m.defaults ? m.defaults.maxPartnerDiscountPct : 50}"></div><div class="field"><label for="pd-days">For how many days</label><input id="pd-days" type="number" min="1" max="365" value="30"></div>
+      <div class="field"><label for="pd-share">Partner pays how much of it? (%)</label><input id="pd-share" type="number" min="0" max="100" step="1" value="${m.defaults && m.defaults.partnerDiscountPartnerPct != null ? m.defaults.partnerDiscountPartnerPct : 100}"></div></div>
+      <p class="note small">The customer gets the full discount. <b>100</b> means it all comes out of the partner's share; <b>70</b> on a 10% discount means 7% from the partner and 3% from the company. Coupons and points still stack on top and are paid by the company.</p>
       <div class="field"><label for="pd-note">Note</label><input id="pd-note" type="text" maxlength="200"></div><div><button class="btn ghost sm" data-act="pt-disc-add" data-id="${esc(p.id)}">Add discount</button></div>
       ${isOwner() ? `<h4 style="font-family:var(--f-body)">Dues</h4><div class="f2"><div class="field"><label for="pdu-amt">Amount (₹)</label><input id="pdu-amt" type="number" step="1"></div><div class="field"><label for="pdu-note">Note</label><input id="pdu-note" type="text" maxlength="200"></div></div>
         <div class="row"><button class="btn ghost sm" data-act="pt-dues-paid" data-id="${esc(p.id)}" data-confirm>Record cash/UPI paid to us</button><button class="btn ghost sm" data-act="pt-dues-adj" data-id="${esc(p.id)}" data-confirm>Adjust (+ owes more, − owes less)</button></div>` : ''}
@@ -3172,6 +3202,8 @@ function partnerDetail(id) {
   });
 }
 
+const fmtPct = n => String(Math.round(Number(n) * 100) / 100);
+
 function payoutsView() {
   if (!APPS_ON) return appsOff();
   const f = S.po;
@@ -3179,6 +3211,8 @@ function payoutsView() {
     <div class="f3"><div class="field"><label for="ms-pct">Default company commission %</label><input id="ms-pct" type="number" min="0" max="90" step="0.5" value="${s.defaultCommissionPct}" ${isOwner() ? '' : 'disabled'}></div>
     <div class="field"><label for="ms-limit">Dues limit (₹): new jobs pause above it</label><input id="ms-limit" type="number" min="1" step="50" value="${s.commissionLimit}" ${isOwner() ? '' : 'disabled'}></div>
     <div class="field"><label for="ms-disc">Largest partner discount %</label><input id="ms-disc" type="number" min="0" max="90" value="${s.maxPartnerDiscountPct}" ${isOwner() ? '' : 'disabled'}></div></div>
+    <div class="f3"><div class="field"><label for="ms-share">Partner pays this much of a partner discount (%)</label><input id="ms-share" type="number" min="0" max="100" value="${s.partnerDiscountPartnerPct == null ? 100 : s.partnerDiscountPartnerPct}" ${isOwner() ? '' : 'disabled'}></div></div>
+    <p class="small muted">Used when a new discount does not set its own split. Each discount can use a different split.</p>
     ${isOwner() ? `<div class="row"><button class="btn ghost sm" data-act="ms-save">Save rules</button><button class="btn ghost sm" data-act="ms-reconcile" data-confirm>Recheck all completed jobs</button></div>` : '<p class="small muted">Only the owner can change these.</p>'}</div>`);
   const st = {due: 'pending', batch: 'approved', paid: 'paid'}[f.status] || '';
   const list = view('po:' + f.status, () => api('panel/payouts', {q: st ? {status: st} : {}}), d => {
@@ -3372,7 +3406,7 @@ teamClick = async function (a, t, id, v) {
     case 'pt-aadhaar': { t.disabled = true; const r = await panelDo(`panel/partners/${id}/aadhaar-reveal`, {}, ''); t.disabled = false; if (r) aadhaarModal(r); return true; }
     case 'pt-aadhaar-del': { const reason = window.prompt('Why delete the stored Aadhaar number and photos?'); if (reason) await panelDo(`panel/partners/${id}/aadhaar-delete`, {reason}, 'Aadhaar data deleted', () => ptReload(id)); return true; }
     case 'pt-commission': { const body = {commissionPct: valOf('#pm-pct') === '' ? null : Number(valOf('#pm-pct'))}; if ($('#pm-limit')) body.commissionLimitOverride = valOf('#pm-limit') === '' ? null : Number(valOf('#pm-limit')); await panelDo(`panel/partners/${id}/commission`, body, 'Commission saved', () => ptReload(id)); return true; }
-    case 'pt-disc-add': { const days = Number(valOf('#pd-days')) || 30, start = new Date(), end = new Date(Date.now() + days * 86400000); await panelDo(`panel/partners/${id}/discount`, {percent: Number(valOf('#pd-pct')), startsAt: start.toISOString(), endsAt: end.toISOString(), note: valOf('#pd-note')}, 'Discount added', () => ptReload(id)); return true; }
+    case 'pt-disc-add': { const days = Number(valOf('#pd-days')) || 30, start = new Date(), end = new Date(Date.now() + days * 86400000); await panelDo(`panel/partners/${id}/discount`, {percent: Number(valOf('#pd-pct')), partnerSharePct: Number(valOf('#pd-share')), startsAt: start.toISOString(), endsAt: end.toISOString(), note: valOf('#pd-note')}, 'Discount added', () => ptReload(id)); return true; }
     case 'pt-disc-stop': await panelDo(`panel/discounts/${id}`, {status: 'cancelled'}, 'Discount stopped', () => ptReload(v)); return true;
     case 'pt-dues-paid': await panelDo(`panel/partners/${id}/dues-offline`, {amount: Number(valOf('#pdu-amt')), note: valOf('#pdu-note')}, 'Payment recorded', () => ptReload(id)); return true;
     case 'pt-dues-adj': await panelDo(`panel/partners/${id}/dues-adjust`, {amount: Number(valOf('#pdu-amt')), note: valOf('#pdu-note')}, 'Adjusted', () => ptReload(id)); return true;
@@ -3388,7 +3422,7 @@ teamClick = async function (a, t, id, v) {
     case 'fe-waive': await panelDo(`panel/fees/${id}/waive`, {note: valOf('#fe-note-' + id)}, 'Charge waived', () => { drop('fe'); rerenderKeep(); }); return true;
     case 'po-batch': { const ids = [...document.querySelectorAll('.po-pick:checked')].map(x => x.value); if (!ids.length) { toast('Tick the payouts to include first.'); return true; } await panelDo('panel/payouts/batch', {payoutIds: ids}, 'Batch created. Pay it, then mark it paid with the reference.', () => { drop('po'); drop('pov'); rerenderKeep(); }); return true; }
     case 'po-paid': await panelDo(`panel/payouts/batches/${id}/paid`, {reference: valOf('#pb-ref-' + id)}, 'Marked paid. Partners have been told.', () => { drop('po'); drop('pov'); rerenderKeep(); }); return true;
-    case 'ms-save': await panelDo('panel/money', {defaultCommissionPct: valOf('#ms-pct'), commissionLimit: valOf('#ms-limit'), maxPartnerDiscountPct: valOf('#ms-disc')}, 'Rules saved', () => { drop('pm-set'); rerenderKeep(); }); return true;
+    case 'ms-save': await panelDo('panel/money', {defaultCommissionPct: valOf('#ms-pct'), commissionLimit: valOf('#ms-limit'), maxPartnerDiscountPct: valOf('#ms-disc'), partnerDiscountPartnerPct: valOf('#ms-share')}, 'Rules saved', () => { drop('pm-set'); rerenderKeep(); }); return true;
     case 'ms-reconcile': await panelDo('panel/money/reconcile', {}, 'Rechecked', () => { drop('po'); rerenderKeep(); }); return true;
     case 'tk-filter': S.tk.status = v; rerenderKeep(); return true;
     case 'tk-open': S.ticketId = id; drop('tkd:' + id); rerenderKeep(); window.scrollTo(0, 0); return true;

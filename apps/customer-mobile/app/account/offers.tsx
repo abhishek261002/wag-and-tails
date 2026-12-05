@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Clipboard } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, radii } from '@wag/design-tokens';
-import { Icon } from '@wag/ui-mobile';
+import { Icon, inr } from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
 import { format } from 'date-fns';
 import { goBack } from '../../src/lib/nav';
@@ -68,7 +68,7 @@ export default function OffersScreen() {
             </View>
             <View style={styles.couponRight}>
               <Text style={styles.discount}>
-                {coupon.discountType === 'flat' ? `₹${Number(coupon.discountValue)}` : `${Number(coupon.discountValue)}%`}
+                {coupon.discountType === 'flat' ? `${inr(Number(coupon.discountValue))}` : `${Number(coupon.discountValue)}%`}
               </Text>
               <Text style={styles.discountLabel}>off</Text>
             </View>

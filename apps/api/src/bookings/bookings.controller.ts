@@ -112,6 +112,14 @@ export class BookingsController {
     return this.bookingsService.moneyStatus(id, user.sub);
   }
 
+  /** After the groomer withdrew: the customer's choice (find someone else, a new time, or cancel with a full refund). */
+  @Post(':id/withdrawal-choice')
+  @Roles('customer')
+  @HttpCode(HttpStatus.OK)
+  withdrawalChoice(@Param('id') id: string, @CurrentUser() user: { sub: string }, @Body() body: { choice?: string }) {
+    return this.bookingsService.chooseAfterWithdrawal(id, user.sub, body?.choice);
+  }
+
   @Patch(':id/cancel')
   @Roles('customer', 'staff', 'admin')
   @HttpCode(HttpStatus.NO_CONTENT)

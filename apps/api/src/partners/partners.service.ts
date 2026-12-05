@@ -23,6 +23,12 @@ import { BookingType, PartnerEmploymentType, PartnerStatus, PetSpecies, Prisma }
 import { WpJobsService, RELEASED_NOTE } from '../wp/wp-jobs.service.js';
 import { WpBookingsService } from '../wp/wp-bookings.service.js';
 import { appRules } from '../wp/wp-link.js';
+import { ModuleRef } from '@nestjs/core';
+import { BookingsService } from '../bookings/bookings.service.js';
+import { CancelMoneyService } from '../policy/cancel-money.service.js';
+import {
+  PARTNER_STOP_REASONS, PARTNER_WITHDRAW_REASONS, customerUnavailable, partnerWithdraw, serviceStopped, round2, type StopKind,
+} from '../policy/cancellation-policy.js';
 
 // A partner may report "customer not available" only after waiting this long at the door.
 export const NO_SHOW_WAIT_MINUTES = () => Number(process.env['NO_SHOW_WAIT_MINUTES'] ?? appRules().noShowMins);
@@ -46,6 +52,10 @@ function parseEmploymentType(v: unknown): PartnerEmploymentType {
   return v;
 }
 
+// A walk request nobody has accepted stays on a walker's open-jobs list for this long after walkers were first alerted,
+// so a walker who comes online a little late still sees it. It only controls the list; it never cancels a booking.
+export const WAITING_WALK_LIST_MINUTES = 30;
+
 @Injectable()
 export class PartnersService {
   private readonly logger = new Logger(PartnersService.name);
@@ -59,7 +69,10 @@ export class PartnersService {
     private commission: CommissionService,
     private tracking: TrackingService,
     private wpJobs: WpJobsService,
-    private wpBookings: WpBookingsService
+    private wpBookings: WpBookingsService,
+    private bookingsService: BookingsService,
+    private money: CancelMoneyService,
+    private moduleRef: ModuleRef
   ) {}
 
   async getProfile(partnerId: string) {
@@ -205,13 +218,24 @@ export class PartnersService {
         type: { in: validModes },
         // Cats are groomed only, and not every groomer takes cats.
         petSpecies: { in: (partner.petSpecies as PetSpecies[]) },
-        status: 'needs_partner',
         partnerId: null,
-        scheduledAt: { gte: new Date() },
-        // Jobs a customer reserved for another partner are invisible to everyone else.
-        ...claimableBy(partnerId),
-        // A job this partner released goes to the others, not back to them (the desk can still assign them by hand).
-        AND: [{ statusHistory: { none: { changedBy: partnerId, note: { startsWith: RELEASED_NOTE } } } }],
+        AND: [
+          {
+            OR: [
+              // Grooming (and any job waiting for a partner) that has not started yet.
+              { status: 'needs_partner', scheduledAt: { gte: new Date() } },
+              // Walk requests waiting for a walker (they sit at searching_partner and have no start time to wait for):
+              // listed for a while after walkers were first alerted, so late arrivals see them too.
+              { type: 'walking', status: 'searching_partner', statusHistory: { some: { status: 'searching_partner', changedAt: { gte: new Date(Date.now() - WAITING_WALK_LIST_MINUTES * 60_000) } } } },
+              // A walk booked for later stays listed until its time comes (walkers see it as soon as it is booked).
+              { type: 'walking', status: 'searching_partner', scheduledAt: { gte: new Date() }, statusHistory: { some: { status: 'confirmed' } } },
+            ],
+          },
+          // Jobs a customer reserved for another partner are invisible to everyone else.
+          claimableBy(partnerId),
+          // A job this partner released goes to the others, not back to them (the desk can still assign them by hand).
+          { statusHistory: { none: { changedBy: partnerId, note: { startsWith: RELEASED_NOTE } } } },
+        ],
       },
       include: {
         pet: true,
@@ -311,11 +335,20 @@ export class PartnersService {
       throw new ForbiddenException('Your account must be approved before you can accept jobs');
     }
     await this.commission.assertCanTakeJobs(partnerId);
+    // A walk request waits at searching_partner and is accepted through the walking flow (own start code, own messages).
+    // Older app versions call this endpoint for every job, so it hands walks over rather than answering "taken".
+    if (booking?.type === 'walking' && booking.status === 'searching_partner' && !booking.partnerId) {
+      const { WalkingService } = await import('../walking/walking.service.js');
+      return this.moduleRef.get(WalkingService, { strict: false }).acceptWalkRequest(bookingId, partnerId) as any;
+    }
     if (!booking || booking.status !== 'needs_partner' || booking.partnerId) {
       throw new ConflictException({ code: 'JOB_TAKEN', message: 'This job is no longer available' });
     }
     if (!partner.modes.includes(booking.type)) {
       throw new ForbiddenException(`Your profile is not set up for ${booking.type} jobs`);
+    }
+    if (booking.withdrawChoice === 'pending' || booking.withdrawChoice === 'new_time') {
+      throw new ConflictException({ code: 'JOB_ON_HOLD', message: 'The customer is choosing what to do next. Please check again soon.' });
     }
     if (booking.assignmentMode === 'specific' && booking.requestedPartnerId !== partnerId) {
       throw new ConflictException({ code: 'JOB_RESERVED', message: 'The customer chose another partner for this job' });
@@ -653,17 +686,94 @@ export class PartnersService {
 
   // ── Problems on a job (P1, flows 4.4) ────────────────────────────────────────
 
-  /** "Release job": the partner cannot do it after all. It is offered to everyone again and the desk is told. */
-  async releaseJob(bookingId: string, partnerId: string, reason: unknown) {
-    const why = typeof reason === 'string' ? reason.trim().slice(0, 200) : '';
-    if (why.length < 3) throw new BadRequestException('Tell us why you cannot do this job');
+  /** How many times this partner gave a job back in the "often" window, before now. */
+  private async recentWithdrawals(partnerId: string) {
+    const since = new Date(Date.now() - appRules().partnerOftenDays * 86_400_000);
+    return this.prisma.partnerWithdrawal.count({ where: { partnerId, createdAt: { gte: since } } });
+  }
+
+  /**
+   * What the partner may do about a problem right now, with the penalty each reason would carry (5.1 to 5.3), and the
+   * three steps to finish at the door before "customer not available" (4.2).
+   */
+  async problemInfo(bookingId: string, partnerId: string) {
+    const b = await this.prisma.booking.findFirst({ where: { id: bookingId, partnerId } });
+    if (!b) throw new NotFoundException('Job not found');
+    const r = appRules();
+    const recent = await this.recentWithdrawals(partnerId);
+    const now = new Date();
+    const options = PARTNER_WITHDRAW_REASONS.map((x) => {
+      const d = partnerWithdraw({ scheduledAt: b.scheduledAt, now, reason: x.code, recentWithdrawals: recent }, r);
+      return { code: x.code, label: x.label, penalty: d.penalty, why: d.reason };
+    });
+    const how = partnerWithdraw({ scheduledAt: b.scheduledAt, now, reason: 'other', recentWithdrawals: recent }, r).how;
+    const arrived = b.status === 'arrived'
+      ? await this.prisma.bookingStatusHistory.findFirst({ where: { bookingId, status: 'arrived', note: 'Partner has arrived' }, orderBy: { changedAt: 'desc' } })
+      : null;
+    const waited = arrived ? (now.getTime() - arrived.changedAt.getTime()) / 60_000 : 0;
+    const wait = NO_SHOW_WAIT_MINUTES();
+    const timerDone = !!arrived && waited >= wait;
+    return {
+      release: { how, hoursLeft: b.scheduledAt ? round2((b.scheduledAt.getTime() - now.getTime()) / 3_600_000) : null, withdrawHours: r.partnerWithdrawHours, penalty: r.partnerPenalty, options },
+      door: {
+        waitMins: wait, minutesLeft: arrived ? Math.max(0, Math.ceil(wait - waited)) : wait,
+        calledCustomer: !!b.doorCalledAt, photo: !!b.noShowPhoto, calledTeam: !!b.doorTeamCalledAt, timerDone,
+        // The photo is checked off when the report is sent, so only the call steps and the timer decide readiness here.
+        readyForPhoto: timerDone && !!b.doorCalledAt && !!b.doorTeamCalledAt,
+      },
+      stopReasons: PARTNER_STOP_REASONS,
+    };
+  }
+
+  /** "Release job": the partner cannot do it after all. Up to the withdraw window in the app; later through the team. */
+  async releaseJob(bookingId: string, partnerId: string, reason: unknown, noteIn?: unknown) {
+    const text = typeof reason === 'string' ? reason.trim().slice(0, 200) : '';
+    if (text.length < 3) throw new BadRequestException('Tell us why you cannot do this job');
+    const known = PARTNER_WITHDRAW_REASONS.find((x) => x.code === text);
+    // A reason that is not one of the listed codes is an older app's free text: treat it as "something else".
+    const code = known ? known.code : 'other';
+    const note = (typeof noteIn === 'string' && noteIn.trim() ? noteIn.trim() : known ? '' : text).slice(0, 200);
+    if (code === 'other' && note.length < 3) throw new BadRequestException('Tell us a little more about why');
     const b = await this.prisma.booking.findFirst({ where: { id: bookingId, partnerId, status: { in: ['assigned', 'accepted', 'partner_on_the_way'] } } });
     if (!b) throw new NotFoundException('You can release a job only before you arrive');
-    const me = await this.prisma.partnerProfile.update({ where: { userId: partnerId }, data: { releaseCount: { increment: 1 } }, include: { user: { include: { profile: true } } } });
+
+    const now = new Date();
+    const d = partnerWithdraw({ scheduledAt: b.scheduledAt, now, reason: code, recentWithdrawals: await this.recentWithdrawals(partnerId) });
+    if (d.how === 'call_team') {
+      throw new ConflictException({
+        code: 'CALL_TEAM',
+        message: `This job starts in less than ${appRules().partnerWithdrawHours} hours. Please call the team to give it back.`,
+      });
+    }
+    const label = known?.label ?? 'Something else';
+    const whyText = `${label}${note ? ': ' + note : ''}`;
+    const me = await this.prisma.partnerProfile.findUnique({ where: { userId: partnerId }, include: { user: { include: { profile: true } } } });
+    if (!me) throw new NotFoundException('Partner not found');
     const name = me.user?.profile ? `${me.user.profile.firstName} ${me.user.profile.lastName}`.trim() : 'Partner';
-    const ok = await this.wpJobs.unassign(bookingId, partnerId, 'released', `${name}: ${why}`, partnerId);
+    // The customer decides first for grooming (5.4): the job is held for the customer for up to 30 minutes, or half the time left.
+    const holdMins = b.scheduledAt ? Math.max(5, Math.min(30, Math.floor((b.scheduledAt.getTime() - now.getTime()) / 120_000))) : 30;
+    // Only app customers can answer in the app; a website customer is called by the desk, so that job goes straight back out.
+    const hold = b.type === 'grooming' && b.wpSource === 'App' ? new Date(now.getTime() + holdMins * 60_000) : undefined;
+    const ok = await this.wpJobs.unassign(bookingId, partnerId, 'released', `${name}: ${whyText}`, partnerId, hold ? { holdForCustomer: hold } : {});
     if (!ok) throw new ConflictException('This job changed a moment ago. Refresh and try again.');
-    return { released: true };
+    await this.prisma.partnerProfile.update({ where: { userId: partnerId }, data: { releaseCount: { increment: 1 } } });
+    await this.recordWithdrawal(partnerId, bookingId, code, note, b.scheduledAt, d.penalty, 'in_app', now);
+    return { released: true, penalty: d.penalty, penaltyReason: d.penalty ? d.reason : null };
+  }
+
+  /** Writes the withdrawal, and its penalty on the partner's account (it raises what they owe, so the apps' dues show it). */
+  async recordWithdrawal(partnerId: string, bookingId: string, reason: string, note: string, scheduledAt: Date | null, penalty: number, how: 'in_app' | 'by_team', now = new Date()) {
+    await this.prisma.partnerWithdrawal.create({
+      data: {
+        partnerId, bookingId, reason, note: note || null, penalty, how,
+        hoursBefore: scheduledAt ? round2((scheduledAt.getTime() - now.getTime()) / 3_600_000) : null,
+      },
+    });
+    if (penalty > 0) {
+      await this.prisma.partnerLedgerEntry.create({
+        data: { partnerId, bookingId: null, type: 'penalty', amount: penalty, note: `Gave a job back: ${reason}${how === 'by_team' ? ' (through the team)' : ''}`.slice(0, 300), createdBy: partnerId },
+      });
+    }
   }
 
   /** The partner confirms the new time after a reschedule (otherwise the job is offered again after 2 hours). */
@@ -675,7 +785,24 @@ export class PartnersService {
     return { confirmed: true };
   }
 
-  /** "Customer not available": after waiting at the door, with a photo as proof. The desk decides what happens. */
+  /**
+   * The door steps (4.2): "called" = the partner rang the customer from the app, "team" = they rang the team. The server
+   * only records that the partner tapped Call, since the phone call itself happens outside the app.
+   */
+  async doorStep(bookingId: string, partnerId: string, step: unknown) {
+    if (step !== 'called_customer' && step !== 'called_team') throw new BadRequestException('Unknown step');
+    const b = await this.prisma.booking.findFirst({ where: { id: bookingId, partnerId, status: 'arrived' } });
+    if (!b) throw new NotFoundException('Mark yourself arrived first');
+    const data = step === 'called_customer' ? { doorCalledAt: b.doorCalledAt ?? new Date() } : { doorTeamCalledAt: b.doorTeamCalledAt ?? new Date() };
+    await this.prisma.booking.update({ where: { id: bookingId }, data });
+    return { ok: true };
+  }
+
+  /**
+   * "Customer not available": after waiting at the door and finishing the three steps (call the customer, a photo, call
+   * the team). The visit then ends by the policy: online payments are refunded 50% (the team approves it) and the partner
+   * gets the visit pay; pay-after customers get a visit fee on their next booking.
+   */
   async customerNotAvailable(bookingId: string, partnerId: string, photoUrl: unknown) {
     if (!isStoredPhotoUrl(photoUrl)) throw new BadRequestException('Take a photo at the door first');
     const b = await this.prisma.booking.findFirst({ where: { id: bookingId, partnerId, status: 'arrived' } });
@@ -687,26 +814,76 @@ export class PartnersService {
     if (waited < NO_SHOW_WAIT_MINUTES()) {
       throw new ConflictException({ code: 'WAIT_LONGER', message: `Please wait ${Math.ceil(NO_SHOW_WAIT_MINUTES() - waited)} more minutes and try calling the customer.`, minutesLeft: Math.ceil(NO_SHOW_WAIT_MINUTES() - waited) });
     }
+    const missing = [!b.doorCalledAt ? 'call the customer' : null, !b.doorTeamCalledAt ? 'call the team' : null].filter(Boolean) as string[];
+    if (missing.length) {
+      throw new ConflictException({ code: 'STEPS_MISSING', message: `Before reporting, please ${missing.join(' and ')}.`, missing });
+    }
     await this.prisma.booking.update({ where: { id: bookingId }, data: { noShowPhoto: photoUrl } });
     await this.prisma.bookingStatusHistory.create({ data: { bookingId, status: 'arrived', changedBy: partnerId, note: 'Customer not available' } });
-    await this.wpJobs.flag(bookingId, 'customer_not_available', `waited ${Math.round(waited)} min`);
+
+    const paid = b.paymentStatus === 'paid' ? Number(b.total) : 0;
+    const mode = b.type === 'walking' || b.paymentMethod === 'cash_after_service' ? 'after' : 'online';
+    const decision = customerUnavailable({ service: b.type as 'grooming' | 'walking', mode, paid });
+    const note = `Customer not available after ${Math.round(waited)} minutes. ${decision.reason}`;
+    await this.bookingsService.cancelWithDecision(b, partnerId, 'partner', note, decision, 'unavailable', { by: 'Partner (app)', tellPartner: false });
+    this.realtime.emitToRole('staff', 'booking:flag', { bookingId, flag: 'customer_not_available', note });
     await this.notificationsService.sendPush(b.customerId, {
-      title: 'Your partner is at the door',
-      body: `Your partner has been waiting for ${Math.round(waited)} minutes for ${b.petName}. Please call them or our team.`,
+      title: 'We could not reach you',
+      body: `Your partner waited ${Math.round(waited)} minutes for ${b.petName}, so the visit has ended. ${decision.refund > 0 ? `${decision.refund === paid ? 'Everything' : 'Part'} will be refunded after our team approves it.` : decision.fee > 0 ? `A ₹${decision.fee} visit fee is added to your next booking.` : ''}`.trim(),
       data: { type: 'booking:no_show', bookingId },
     }).catch(() => {});
-    return { reported: true };
+    return { reported: true, fee: decision.fee, refund: decision.refund, partnerPay: decision.partnerPay };
   }
 
-  /** "Stop job": the pet is unsafe or the job cannot go on. The desk is alerted and decides. */
-  async stopJob(bookingId: string, partnerId: string, reason: unknown) {
-    const why = typeof reason === 'string' ? reason.trim().slice(0, 200) : '';
-    if (why.length < 3) throw new BadRequestException('Tell us why the job has to stop');
+  /**
+   * "Stop job" (4.4 to 4.6). An unsafe or unwell pet ends the job with no charge and a full refund, and no penalty for the
+   * partner. If the customer asked to stop, the desk enters the value of the work done and closes it (see closeStoppedJob).
+   */
+  async stopJob(bookingId: string, partnerId: string, reason: unknown, noteIn?: unknown) {
+    const text = typeof reason === 'string' ? reason.trim().slice(0, 200) : '';
+    if (text.length < 3) throw new BadRequestException('Tell us why the job has to stop');
     const b = await this.prisma.booking.findFirst({ where: { id: bookingId, partnerId, status: { in: ['arrived', 'in_progress'] } } });
     if (!b) throw new NotFoundException('Active job not found');
-    await this.prisma.bookingStatusHistory.create({ data: { bookingId, status: b.status, changedBy: partnerId, note: `Stopped: ${why}` } });
-    await this.wpJobs.flag(bookingId, 'stopped', why);
-    return { reported: true };
+    const kind = PARTNER_STOP_REASONS.find((x) => x.code === text)?.code as StopKind | undefined;
+    const note = (typeof noteIn === 'string' ? noteIn.trim().slice(0, 200) : '');
+    const label = PARTNER_STOP_REASONS.find((x) => x.code === kind)?.label ?? text;
+    await this.prisma.bookingStatusHistory.create({ data: { bookingId, status: b.status, changedBy: partnerId, note: `Stopped: ${label}${note ? ' (' + note + ')' : ''}` } });
+    if (!kind || kind === 'customer_request') {
+      // The desk decides how much work was done and closes the job.
+      await this.prisma.booking.update({ where: { id: bookingId }, data: { stopKind: kind ?? null } });
+      await this.wpJobs.flag(bookingId, 'stopped', `${label}${note ? ': ' + note : ''}`);
+      return { reported: true, closed: false };
+    }
+    const paid = b.paymentStatus === 'paid' ? Number(b.total) : 0;
+    const mode = b.type === 'walking' || b.paymentMethod === 'cash_after_service' ? 'after' : 'online';
+    const decision = serviceStopped({ kind, mode, paid, total: Number(b.total) });
+    await this.prisma.booking.update({ where: { id: bookingId }, data: { stopKind: kind } });
+    await this.bookingsService.cancelWithDecision(b, partnerId, 'partner', `Service stopped: ${label}${note ? ' (' + note + ')' : ''}. ${decision.reason}`, decision, 'stopped', { by: 'Partner (app)', tellPartner: false });
+    this.realtime.emitToRole('staff', 'booking:flag', { bookingId, flag: 'stopped', note: label });
+    await this.notificationsService.sendPush(b.customerId, {
+      title: 'The service was stopped',
+      body: `${label}. You will not be charged${paid > 0 ? ', and your payment will be refunded after our team approves it' : ''}.`,
+      data: { type: 'booking:stopped', bookingId },
+    }).catch(() => {});
+    return { reported: true, closed: true, refund: decision.refund };
+  }
+
+  /** The desk closes a job the customer asked to stop, with the value of the work done (C7). */
+  async closeStoppedJob(bookingId: string, workDone: number, by: { id: string; name: string }) {
+    const b = await this.prisma.booking.findFirst({ where: { id: bookingId, status: { in: ['arrived', 'in_progress'] } } });
+    if (!b) throw new NotFoundException('This job is not waiting to be closed');
+    if (!Number.isFinite(workDone) || workDone < 0) throw new BadRequestException('Enter the value of the work done (0 or more)');
+    const paid = b.paymentStatus === 'paid' ? Number(b.total) : 0;
+    const mode = b.type === 'walking' || b.paymentMethod === 'cash_after_service' ? 'after' : 'online';
+    const decision = serviceStopped({ kind: 'customer_request', mode, paid, total: Number(b.total), workDone });
+    const note = `Stopped at the customer's request. Work completed ₹${decision.fee} (entered by ${by.name}). ${decision.reason}`;
+    await this.bookingsService.cancelWithDecision(b, b.customerId, 'staff', note, decision, 'stopped', { by: by.name, tellPartner: true, partnerNote: 'the customer asked to stop' });
+    await this.notificationsService.sendPush(b.customerId, {
+      title: 'The service was stopped',
+      body: decision.fee > 0 ? `You pay ₹${decision.fee} for the work done${decision.refund > 0 ? `; ₹${decision.refund} will be refunded after our team approves it` : ''}.` : 'You will not be charged.',
+      data: { type: 'booking:stopped', bookingId },
+    }).catch(() => {});
+    return { closed: true, charged: decision.fee, refund: decision.refund };
   }
 
   async getEarnings(partnerId: string) {

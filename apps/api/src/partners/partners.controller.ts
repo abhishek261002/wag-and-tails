@@ -120,8 +120,22 @@ export class PartnersController {
   @Post('jobs/:bookingId/release')
   @Roles('partner')
   @HttpCode(200)
-  releaseJob(@Param('bookingId') bookingId: string, @CurrentUser() user: { sub: string }, @Body() body: { reason?: string }) {
-    return this.partnersService.releaseJob(bookingId, user.sub, body?.reason);
+  releaseJob(@Param('bookingId') bookingId: string, @CurrentUser() user: { sub: string }, @Body() body: { reason?: string; note?: string }) {
+    return this.partnersService.releaseJob(bookingId, user.sub, body?.reason, body?.note);
+  }
+
+  /** What the partner may do about a problem right now: withdraw (and the penalty), the door steps, and the stop reasons. */
+  @Get('jobs/:bookingId/problem-info')
+  @Roles('partner')
+  problemInfo(@Param('bookingId') bookingId: string, @CurrentUser() user: { sub: string }) {
+    return this.partnersService.problemInfo(bookingId, user.sub);
+  }
+
+  @Post('jobs/:bookingId/door-step')
+  @Roles('partner')
+  @HttpCode(200)
+  doorStep(@Param('bookingId') bookingId: string, @CurrentUser() user: { sub: string }, @Body() body: { step?: string }) {
+    return this.partnersService.doorStep(bookingId, user.sub, body?.step);
   }
 
   @Post('jobs/:bookingId/confirm-time')
@@ -141,8 +155,8 @@ export class PartnersController {
   @Post('jobs/:bookingId/stop')
   @Roles('partner')
   @HttpCode(200)
-  stopJob(@Param('bookingId') bookingId: string, @CurrentUser() user: { sub: string }, @Body() body: { reason?: string }) {
-    return this.partnersService.stopJob(bookingId, user.sub, body?.reason);
+  stopJob(@Param('bookingId') bookingId: string, @CurrentUser() user: { sub: string }, @Body() body: { reason?: string; note?: string }) {
+    return this.partnersService.stopJob(bookingId, user.sub, body?.reason, body?.note);
   }
 
   @Get('earnings')

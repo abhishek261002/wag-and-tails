@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon, Input, OptionPicker } from '@wag/ui-mobile';
+import { Button, Icon, Input, OptionPicker, useFormBack } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import {
   BREEDS_BY_SPECIES, MAX_PET_AGE_YEARS, MAX_SIGNUP_PETS, OPERATING_CITIES, SPECIES_LABEL,
@@ -72,6 +72,14 @@ export default function RegisterScreen() {
   const [loading, setLoading] = useState(false);
   const submitting = useRef(false);
   const scroller = useRef<ScrollView>(null);
+
+  // The phone's Back button goes back one step, and asks before leaving a form that has been filled in.
+  const goBack_ = useFormBack({
+    step,
+    goStep: () => setStep(0),
+    dirty: !!(name.trim() || email.trim() || cityChoice || pets.some((p) => p.name.trim())),
+    leave: () => goBack('/(auth)/login'),
+  });
 
   // Opened without the verified phone and code (reload or stale link): start again from the login screen.
   if (!phone || !otp) return <Redirect href="/(auth)/login" />;
@@ -170,7 +178,7 @@ export default function RegisterScreen() {
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <View style={styles.topBar}>
-          <TouchableOpacity onPress={() => (step === 1 ? setStep(0) : goBack('/(auth)/login'))} accessibilityLabel="Go back" style={styles.backBtn}>
+          <TouchableOpacity onPress={goBack_} accessibilityLabel="Go back" style={styles.backBtn}>
             <Icon name="back" size={20} color={colors.brandBrown} />
           </TouchableOpacity>
           <View style={styles.steps}>

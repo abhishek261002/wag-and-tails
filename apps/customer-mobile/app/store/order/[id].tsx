@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Badge, Icon, PageState } from '@wag/ui-mobile';
+import { Badge, Button, Icon, PageState, inr, orderStatusLabel } from '@wag/ui-mobile';
+import type { CancelQuote } from '@wag/api-client';
+import { CancelSheet } from '../../../src/components/CancelSheet';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { format } from 'date-fns';
@@ -14,6 +16,24 @@ export default function OrderDetailScreen() {
   const [order, setOrder] = useState<any>(null);
   const [paying, setPaying] = useState(false);
   const [failed, setFailed] = useState(false);
+  // Cancel the whole order until it is dispatched (everything about cost and refund is in the drawer).
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [quote, setQuote] = useState<CancelQuote | null>(null);
+  const openCancel = () => {
+    setCancelOpen(true);
+    setQuote(null);
+    wagApi.store.cancelOrderQuote(orderId!).then(setQuote).catch(() => { setCancelOpen(false); Alert.alert('Could not check', 'Please try again in a moment.'); });
+  };
+  const confirmCancel = async (reason: string) => {
+    try {
+      const r = await wagApi.store.cancelOrder(orderId!, reason);
+      setCancelOpen(false);
+      if (r.needsApproval) Alert.alert('Order cancelled', `Our team will approve your refund of ${inr(r.refund)}. ${r.timing ?? ''}`.trim());
+    } catch (err: any) {
+      Alert.alert('Could not cancel', err?.response?.data?.message ?? err?.message ?? 'Please try again.');
+    }
+    load();
+  };
 
   const load = () => {
     if (!orderId) return;
@@ -70,13 +90,13 @@ export default function OrderDetailScreen() {
         {/* Status */}
         <View style={styles.statusHeader}>
           <Text style={styles.orderNum}>#{order.orderNumber}</Text>
-          <Badge variant={STATUS_VARIANT[order.status] ?? 'info'} label={order.status.replace(/_/g, ' ')} />
+          <Badge variant={STATUS_VARIANT[order.status] ?? 'info'} label={orderStatusLabel(order.status)} />
         </View>
         {unpaid && (
           <View style={{ backgroundColor: colors.white, borderRadius: radii.xl, padding: spacing[4], marginVertical: spacing[3], borderWidth: 1, borderColor: colors.borderLight }}>
             <Text style={{ fontFamily: 'Inter', color: colors.textPrimary, marginBottom: spacing[2] }}>Payment pending. Your items are kept for you for a short while. Pay to confirm the order.</Text>
             <TouchableOpacity onPress={payNow} disabled={paying} accessibilityRole="button" style={{ backgroundColor: colors.brandBrown, borderRadius: radii.lg, paddingVertical: spacing[3], alignItems: 'center' }}>
-              <Text style={{ color: colors.white, fontFamily: 'Inter', fontWeight: '600' }}>{paying ? 'Opening payment…' : `Pay ₹${Number(order.total)} now`}</Text>
+              <Text style={{ color: colors.white, fontFamily: 'Inter', fontWeight: '600' }}>{paying ? 'Opening payment…' : `Pay ${inr(Number(order.total))} now`}</Text>
             </TouchableOpacity>
           </View>
         )}
@@ -89,7 +109,7 @@ export default function OrderDetailScreen() {
               <View key={step} style={styles.trackerStep}>
                 <View style={[styles.trackerDot, i <= stepIndex && styles.trackerDotActive]} />
                 <Text style={[styles.trackerLabel, i <= stepIndex && styles.trackerLabelActive]}>
-                  {step.replace(/_/g, ' ')}
+                  {orderStatusLabel(step)}
                 </Text>
                 {i < STATUS_STEPS.length - 1 && (
                   <View style={[styles.trackerLine, i < stepIndex && styles.trackerLineActive]} />
@@ -107,10 +127,10 @@ export default function OrderDetailScreen() {
               <View style={styles.itemImg}><Icon name="bag" size={20} color={colors.textDisabled} /></View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.itemName}>{item.productName}</Text>
-                {item.variantName && <Text style={styles.itemVariant}>{item.variantName}</Text>}
+                {item.variantName && !String(item.productName ?? '').toLowerCase().includes(String(item.variantName).toLowerCase()) && <Text style={styles.itemVariant}>{item.variantName}</Text>}
                 <Text style={styles.itemQty}>Qty: {item.quantity}</Text>
               </View>
-              <Text style={styles.itemPrice}>₹{Number(item.totalPrice)}</Text>
+              <Text style={styles.itemPrice}>{inr(Number(item.totalPrice))}</Text>
             </View>
           ))}
         </View>
@@ -134,15 +154,20 @@ export default function OrderDetailScreen() {
         {/* Price breakdown */}
         <SectionTitle title="Payment" />
         <View style={styles.card}>
-          <PriceRow label="Subtotal" value={`₹${Number(order.subtotal)}`} />
+          <PriceRow label="Subtotal" value={`${inr(Number(order.subtotal))}`} />
           {Number(order.discount) > 0 && (
-            <PriceRow label="Discount" value={`-₹${Number(order.discount)}`} accent={colors.success} />
+            <PriceRow label="Discount" value={`-${inr(Number(order.discount))}`} accent={colors.success} />
           )}
-          <PriceRow label="Shipping" value={Number(order.shippingFee) === 0 ? 'Free' : `₹${Number(order.shippingFee)}`} />
-          <PriceRow label="Total" value={`₹${Number(order.total)}`} bold />
+          <PriceRow label="Shipping" value={Number(order.shippingFee) === 0 ? 'Free' : `${inr(Number(order.shippingFee))}`} />
+          <PriceRow label="Total" value={`${inr(Number(order.total))}`} bold />
           <PriceRow label="Payment" value={order.paymentMethod === 'cod' ? 'Cash on delivery' : order.paymentStatus === 'paid' ? 'Paid online' : 'Awaiting payment'} />
         </View>
+
+        {['placed', 'packed'].includes(order.status) && (
+          <Button variant="outline" onPress={openCancel} fullWidth style={{ marginTop: spacing[5] }}>Cancel order</Button>
+        )}
       </ScrollView>
+      <CancelSheet visible={cancelOpen} quote={quote} noun="order" onClose={() => setCancelOpen(false)} onConfirm={confirmCancel} />
     </SafeAreaView>
   );
 }

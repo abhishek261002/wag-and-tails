@@ -1,5 +1,6 @@
 import { getNotifications } from './notifications-module';
 import { isPushRegistered } from './push';
+import { inr } from '@wag/ui-mobile';
 
 // Foreground jobs are surfaced by jobs.tsx's own in-app popup modal, not
 // the OS notification tray — this handler only governs notifications
@@ -56,7 +57,7 @@ export async function notifyIncomingJob(params: {
     await Notifications.scheduleNotificationAsync({
       content: {
         title: params.title,
-        body: `${params.petName} · ${params.petBreed} · ₹${params.partnerPayout} · ${params.addressLine}`,
+        body: `${params.petName} · ${params.petBreed} · ${inr(params.partnerPayout)} · ${params.addressLine}`,
         sound: true,
       },
       trigger: null, // fire immediately

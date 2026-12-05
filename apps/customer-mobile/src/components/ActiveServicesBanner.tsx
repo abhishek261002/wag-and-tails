@@ -74,21 +74,8 @@ export function ActiveServicesBanner({ services, petPhotos }: Props) {
   const key = services.map((s) => s.id).join('|');
   useEffect(() => { current.current = 0; setIndex(0); scroller.current?.scrollTo({ x: 0, animated: false }); }, [key]);
 
-  useEffect(() => {
-    if (!multiple || !width) return;
-    let settle: ReturnType<typeof setTimeout> | null = null;
-    const tick = setInterval(() => {
-      if (paused.current || AppState.currentState !== 'active') return;
-      const next = current.current + 1;
-      goTo(next);
-      setIndex(next % services.length);
-      if (next >= services.length) {
-        // Landed on the repeated first slide: jump back to the real one without animating.
-        settle = setTimeout(() => { goTo(0, false); }, SLIDE_SETTLE_MS);
-      }
-    }, ROTATE_MS);
-    return () => { clearInterval(tick); if (settle) clearTimeout(settle); };
-  }, [multiple, width, services.length, goTo]);
+  // The strip no longer slides by itself: a tap could land on a different booking than the one being looked at.
+  // The customer swipes between bookings.
 
   const onEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     paused.current = false;

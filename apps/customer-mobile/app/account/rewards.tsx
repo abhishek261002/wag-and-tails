@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, 
 import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, radii } from '@wag/design-tokens';
-import { Icon } from '@wag/ui-mobile';
+import { Icon, inr } from '@wag/ui-mobile';
 import type { PointsEntry, RewardRules } from '@wag/api-client';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
@@ -52,7 +52,7 @@ export default function RewardsScreen() {
               </View>
               {rules?.enabled ? (
                 <Text style={styles.rules}>
-                  You earn {rules.bookingRate} points for every ₹100 of grooming. From {rules.minRedeem} points you can pay up to {rules.maxPct}% of a booking with points (1 point = ₹{rules.pointValue}). Same points on wagandtails.in.
+                  You earn {rules.bookingRate} points for every ₹100 of grooming. From {rules.minRedeem} points you can pay up to {rules.maxPct}% of a booking with points (1 point = {inr(rules.pointValue)}). Same points on wagandtails.in.
                 </Text>
               ) : data && !data.connected ? (
                 <Text style={styles.rules}>Points are not available right now.</Text>

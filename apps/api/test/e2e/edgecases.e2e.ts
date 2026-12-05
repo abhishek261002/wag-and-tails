@@ -79,7 +79,7 @@ describe('partners and money', () => {
     expect(Number(sql(`select coalesce(sum(amount),0) from partner_ledger_entries where booking_id='${id}' and type='commission_due'`))).toBeCloseTo(total * 0.2, 1);
   });
 
-  it('a partner discount never lowers a website-priced job (one price list)', async () => {
+  it('a partner discount is never added after the website has priced the job (find-anyone booking)', async () => {
     sql(`insert into partner_discounts(partner_id,percent,starts_at,ends_at,status,note,created_by,activated_by,updated_at) values ('${ritikaId}',30,now()-interval '1 day',now()+interval '30 days','active','audit discount','${ritikaId}','${ritikaId}',now())`);
     const { id, ref } = await newJob(3);
     const before = Number(sql(`select total from bookings where id='${id}'`));
@@ -309,7 +309,7 @@ describe('desk bookings and desk powers', () => {
     expect((await signedApi('POST', 'connector/desk/assign', { body: { ref: 'WT-NOPE', partnerId: ritikaId } })).s).toBe(404);
   });
 
-  it('a desk price change while the groomer waits at the door does not restart the 15-minute wait', async () => {
+  it('a desk price change while the groomer waits at the door does not restart the wait', async () => {
     const { id, ref } = await newJob(9, 1);
     await claim(ritika, id);
     expect((await api(ritika, 'PATCH', `/partner/jobs/${id}/on-the-way`, {})).s).toBe(200);
@@ -319,9 +319,14 @@ describe('desk bookings and desk powers', () => {
     expect((await deskAction(ref, { action: 'edit', price: 1550, reason: 'extra service at the door' })).s).toBe(200);
     // the desk change reaches the job (and writes its own history row, still with status "arrived")
     expect(await waitFor(() => sql(`select count(*) from booking_status_history where booking_id='${id}' and note like 'Changed on the desk%'`) !== '0' || undefined)).toBeTruthy();
+    // The three door steps come first: call the customer, call the team (and the photo with the report).
+    expect((await api(ritika, 'POST', `/partner/jobs/${id}/customer-not-available`, { photoUrl: 'https://example.com/door.jpg' })).s).toBe(409);
+    expect((await api(ritika, 'POST', `/partner/jobs/${id}/door-step`, { step: 'called_customer' })).s).toBe(200);
+    expect((await api(ritika, 'POST', `/partner/jobs/${id}/door-step`, { step: 'called_team' })).s).toBe(200);
     const r = await api(ritika, 'POST', `/partner/jobs/${id}/customer-not-available`, { photoUrl: 'https://example.com/door.jpg' });
     expect(r.s).toBe(200);
-    expect(jobByRef(ref).flag).toBe('customer_not_available');
+    // The visit ends by the policy: the booking is cancelled and the desk sees why.
+    expect(sql(`select status from bookings where id='${id}'`)).toBe('cancelled');
   });
 
   it('a partner with commission dues over the limit gets no offers and cannot claim (dues limit)', async () => {

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Image, Animated } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Badge, Icon, QuantityStepper, useCart, useFlyToCart, cartErrorMessage, MAX_PER_LINE, PageState } from '@wag/ui-mobile';
+import { Button, Badge, Icon, QuantityStepper, useCart, useFlyToCart, cartErrorMessage, MAX_PER_LINE, PageState, inr } from '@wag/ui-mobile';
 import { cart } from '../../src/store/cart';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
@@ -104,8 +104,8 @@ export default function ProductDetailScreen() {
         {/* Title & price */}
         <Text style={styles.productName}>{product.name}</Text>
         <View style={styles.priceRow}>
-          <Text style={styles.price}>₹{price}</Text>
-          {hasDiscount && <Text style={styles.mrp}>₹{mrp}</Text>}
+          <Text style={styles.price}>{inr(price)}</Text>
+          {hasDiscount && <Text style={styles.mrp}>{inr(mrp)}</Text>}
           {hasDiscount && (
             <View style={styles.discountBadge}>
               <Text style={styles.discountText}>{Math.round((1 - price/mrp)*100)}% off</Text>
@@ -164,7 +164,7 @@ export default function ProductDetailScreen() {
       <View style={styles.footer}>
         <View style={styles.footerPrice}>
           <Text style={styles.footerPriceLabel}>Price</Text>
-          <Text style={styles.footerPriceValue}>₹{price}</Text>
+          <Text style={styles.footerPriceValue}>{inr(price)}</Text>
         </View>
         {inCart > 0 ? (
           <>

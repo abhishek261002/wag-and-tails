@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Input, DateField, Icon, OptionPicker } from '@wag/ui-mobile';
+import { Button, Input, DateField, Icon, OptionPicker, useFormBack } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import {
   BREEDS_BY_SPECIES,
@@ -117,13 +117,12 @@ export default function AddPetScreen() {
     }
   };
 
-  const goBack = () => {
-    if (step === 0) {
-      safeBack();
-    } else {
-      setStep((s) => s - 1);
-    }
-  };
+  const goBack = useFormBack({
+    step,
+    goStep: () => setStep((s) => s - 1),
+    dirty: !!(form.name.trim() || form.breed.trim() || photo),
+    leave: () => safeBack(),
+  });
 
   const handleSubmit = async () => {
     if (!species || !form.sex || form.isNeutered === null) return;

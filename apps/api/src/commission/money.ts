@@ -10,8 +10,10 @@ export interface PriceBreakdown {
   couponDiscount: number;
   partnerDiscountPct: number | null;
   partnerDiscountAmount: number;
+  /** The part of the partner discount that comes out of the partner's share. */
+  partnerFundedAmount: number;
   discount: number;
-  discountSource: 'coupon' | 'partner' | null;
+  discountSource: 'coupon' | 'stacked' | null;
   total: number;
   commissionPct: number;
   commissionAmount: number;
@@ -20,55 +22,66 @@ export interface PriceBreakdown {
 
 /**
  * Who gets what for one job. The partner is paid on the full service value, before any coupon, reward points or
- * discount: those are promotions and Wag & Tails pays for them. `commissionAmount` is the platform fee on that full
- * value. What the company actually keeps is `total - partnerShareAmount`, which is below zero when a promotion is
- * bigger than the fee.
+ * discount: coupons and points are promotions and Wag & Tails pays for them. A partner's own discount is different:
+ * `partnerFunded` of it (all of it, unless the company agreed to share) comes out of the partner's share.
+ * `commissionAmount` is the platform fee on the full value. What the company actually keeps is
+ * `total - partnerShareAmount`, which is below zero when a promotion is bigger than the fee.
  */
-export function splitJob(total: number, discounts: number, commissionPct: number) {
+export function splitJob(total: number, discounts: number, commissionPct: number, partnerFunded = 0) {
   const value = toPaise(total) + Math.max(0, toPaise(discounts));
   const fee = percentOf(value, commissionPct);
-  return { serviceValue: fromPaise(value), commissionPct, commissionAmount: fromPaise(fee), partnerShareAmount: fromPaise(value - fee) };
+  const funded = Math.min(Math.max(0, toPaise(partnerFunded)), value - fee);
+  return { serviceValue: fromPaise(value), commissionPct, commissionAmount: fromPaise(fee), partnerShareAmount: fromPaise(value - fee - funded) };
 }
 
 type Amount = number | string | { toString(): string };
 
 /**
- * Everything taken off a booking's price. A coupon and a partner discount are never both taken off; for website
- * bookings `discount` holds the coupon, reward points and any discount the desk gave, together.
+ * Everything taken off a booking's price. A partner discount stacks with the coupon and reward points ('stacked'):
+ * `discount` holds the coupon, points and any desk discount, `partnerDiscountAmount` the partner's own. Bookings made
+ * before that rule say 'partner' (only the partner discount was taken off) or 'coupon'.
  */
 export function discountsOn(b: { discount?: Amount | null; discountSource?: string | null; partnerDiscountAmount?: Amount | null }): number {
-  return Number((b.discountSource === 'partner' ? b.partnerDiscountAmount : b.discount)?.toString() ?? 0);
+  const coupon = Number(b.discount?.toString() ?? 0);
+  const partner = Number(b.partnerDiscountAmount?.toString() ?? 0);
+  if (b.discountSource === 'partner') return partner;
+  if (b.discountSource === 'stacked') return coupon + partner;
+  return coupon;
 }
 
 /** What a job will pay a partner on `commissionPct`, for job cards and alerts before anyone has accepted it. */
-export function expectedPayout(b: Parameters<typeof discountsOn>[0] & { total: Amount }, commissionPct: number): number {
-  return splitJob(Number(b.total.toString()), discountsOn(b), commissionPct).partnerShareAmount;
+export function expectedPayout(b: Parameters<typeof discountsOn>[0] & { total: Amount; partnerFundedAmount?: Amount | null }, commissionPct: number): number {
+  return splitJob(Number(b.total.toString()), discountsOn(b), commissionPct, Number(b.partnerFundedAmount?.toString() ?? 0)).partnerShareAmount;
 }
 
 /**
  * The price a customer pays once a specific partner has claimed the job, and how it splits (see splitJob).
- * A partner discount and a coupon are never stacked: whichever gives the customer more wins.
+ * A partner discount and a coupon stack; the coupon is trimmed if together they would pass the subtotal.
+ * `partnerSharePct` is how much of the partner discount the partner pays (100 = all of it).
  */
 export function priceBooking(input: {
   subtotal: number;
   couponDiscount: number;
   partnerDiscountPct: number | null;
+  partnerSharePct?: number;
   commissionPct: number;
 }): PriceBreakdown {
   const sub = toPaise(input.subtotal);
-  const coupon = Math.min(toPaise(input.couponDiscount), sub);
-  const pd = input.partnerDiscountPct && input.partnerDiscountPct > 0 ? percentOf(sub, input.partnerDiscountPct) : 0;
-  const partnerWins = pd > coupon;
-  const discount = partnerWins ? pd : coupon;
+  const pd = input.partnerDiscountPct && input.partnerDiscountPct > 0 ? Math.min(percentOf(sub, input.partnerDiscountPct), sub) : 0;
+  const coupon = Math.min(toPaise(input.couponDiscount), sub - pd);
+  const discount = pd + coupon;
   const total = sub - discount;
-  const split = splitJob(fromPaise(total), fromPaise(discount), input.commissionPct);
+  const sharePct = Math.min(100, Math.max(0, input.partnerSharePct ?? 100));
+  const funded = percentOf(pd, sharePct);
+  const split = splitJob(fromPaise(total), fromPaise(discount), input.commissionPct, fromPaise(funded));
   return {
     subtotal: fromPaise(sub),
     couponDiscount: fromPaise(coupon),
     partnerDiscountPct: input.partnerDiscountPct ?? null,
     partnerDiscountAmount: fromPaise(pd),
+    partnerFundedAmount: fromPaise(Math.min(funded, pd)),
     discount: fromPaise(discount),
-    discountSource: discount === 0 ? null : partnerWins ? 'partner' : 'coupon',
+    discountSource: pd > 0 ? 'stacked' : coupon > 0 ? 'coupon' : null,
     total: fromPaise(total),
     commissionPct: input.commissionPct,
     commissionAmount: split.commissionAmount,

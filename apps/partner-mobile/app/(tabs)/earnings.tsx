@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIn
 import { useFocusEffect } from 'expo-router';
 import type { PartnerEarnings } from '@wag/shared-types';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Icon, type IconName, inr } from '@wag/ui-mobile';
+import { Button, Card, Icon, type IconName, inr, payoutStatusLabel } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { DuesBanner } from '../../src/components/DuesBanner';
@@ -28,7 +28,7 @@ export default function EarningsScreen() {
     }
     Alert.alert(
       'Request Payout',
-      `Request ₹${earnings.pending} payout to your registered bank account?`,
+      `Request ${inr(earnings.pending)} payout to your registered bank account?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -73,10 +73,10 @@ export default function EarningsScreen() {
         {/* Split of everything completed, at each job's own ratio */}
         <Card style={styles.splitCard}>
           <Text style={styles.payoutTitle}>Collected from customers</Text>
-          <Text style={styles.splitTotal}>₹{earnings?.totalCollected ?? 0}</Text>
+          <Text style={styles.splitTotal}>{inr(earnings?.totalCollected ?? 0)}</Text>
           <View style={styles.splitRow}>
             <View style={styles.splitCol}>
-              <Text style={styles.splitValue}>₹{earnings?.yourShare ?? 0}</Text>
+              <Text style={styles.splitValue}>{inr(earnings?.yourShare ?? 0)}</Text>
               <Text style={styles.kpiLabel}>Your share</Text>
             </View>
             <View style={styles.splitDivider} />
@@ -86,7 +86,7 @@ export default function EarningsScreen() {
             </View>
           </View>
           <Text style={styles.splitNote}>
-            {earnings?.completedJobs ?? 0} jobs · ₹{earnings?.collectedInCash ?? 0} paid to you directly, ₹{earnings?.collectedOnline ?? 0} paid online
+            {earnings?.completedJobs ?? 0} jobs · {inr(earnings?.collectedInCash ?? 0)} paid to you directly, {inr(earnings?.collectedOnline ?? 0)} paid online
           </Text>
           {!!earnings?.discountsCovered && (
             <Text style={styles.splitNote}>
@@ -97,13 +97,13 @@ export default function EarningsScreen() {
 
         {/* Summary cards */}
         <View style={styles.kpiRow}>
-          <KpiCard label="Paid out" value={`₹${earnings?.total ?? 0}`} icon="wallet" />
-          <KpiCard label="Payout pending" value={`₹${earnings?.pending ?? 0}`} icon="clock" accent={colors.warning} />
+          <KpiCard label="Paid out" value={`${inr(earnings?.total ?? 0)}`} icon="wallet" />
+          <KpiCard label="Payout pending" value={`${inr(earnings?.pending ?? 0)}`} icon="clock" accent={colors.warning} />
         </View>
 
         <Card style={styles.payoutCard}>
           <Text style={styles.payoutTitle}>Company owes you (online payments)</Text>
-          <Text style={styles.payoutAmount}>₹{earnings?.pending ?? 0}</Text>
+          <Text style={styles.payoutAmount}>{inr(earnings?.pending ?? 0)}</Text>
           <Button
             onPress={handleRequestPayout}
             loading={requesting}
@@ -120,14 +120,15 @@ export default function EarningsScreen() {
             {earnings!.recent.slice(0, 10).map((j) => (
               <Card key={j.bookingId} style={styles.payoutRow}>
                 <View style={styles.payoutLeft}>
-                  <Text style={styles.payoutNet}>{j.petName} · ₹{j.total}</Text>
+                  <Text style={styles.payoutNet}>{j.petName} · {inr(j.total)}</Text>
                   <Text style={styles.payoutDate}>
                     {j.paymentMethod === 'cash_after_service' ? 'Paid to you' : 'Paid online'}
-                    {j.discountAmount > 0 ? ` · ${inr(j.discountAmount)} discount, paid by Wag & Tails` : ''}
+                    {j.discountAmount - (j.partnerFundedAmount ?? 0) > 0 ? ` · ${inr(j.discountAmount - (j.partnerFundedAmount ?? 0))} discount, paid by Wag & Tails` : ''}
+                    {(j.partnerFundedAmount ?? 0) > 0 ? ` · ${inr(j.partnerFundedAmount ?? 0)} discount, paid by you` : ''}
                   </Text>
                 </View>
                 <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={styles.payoutNet}>₹{j.yourShare ?? '—'}</Text>
+                  <Text style={styles.payoutNet}>{j.yourShare == null ? '—' : inr(j.yourShare)}</Text>
                   <Text style={styles.payoutDate}>{j.commissionPct != null ? `${100 - j.commissionPct}% yours` : ''}</Text>
                 </View>
               </Card>
@@ -141,10 +142,25 @@ export default function EarningsScreen() {
             {earnings!.cancellationPay!.slice(0, 10).map((c) => (
               <Card key={c.id} style={styles.payoutRow}>
                 <View style={styles.payoutLeft}>
-                  <Text style={styles.payoutNet}>Customer cancelled late</Text>
+                  <Text style={styles.payoutNet}>{({ unavailable: 'Customer was not at home', stopped: 'Work completed on a stopped job', walker_arrived: 'Walk cancelled at the door', walk_now: 'Walk cancelled late' } as Record<string, string>)[c.kind] ?? 'Customer cancelled late'}</Text>
                   <Text style={styles.payoutDate}>{new Date(c.paidAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</Text>
                 </View>
-                <Text style={styles.payoutNet}>+₹{c.amount}</Text>
+                <Text style={styles.payoutNet}>+{inr(c.amount)}</Text>
+              </Card>
+            ))}
+          </>
+        )}
+
+        {(earnings?.penalties ?? []).length > 0 && (
+          <>
+            <Text style={styles.sectionTitle}>Penalties</Text>
+            {earnings!.penalties!.slice(0, 10).map((p) => (
+              <Card key={p.id} style={styles.payoutRow}>
+                <View style={styles.payoutLeft}>
+                  <Text style={styles.payoutNet}>Gave a job back</Text>
+                  <Text style={styles.payoutDate}>{new Date(p.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}. Added to what you owe.</Text>
+                </View>
+                <Text style={[styles.payoutNet, { color: colors.error }]}>-{inr(p.amount)}</Text>
               </Card>
             ))}
           </>
@@ -161,13 +177,13 @@ export default function EarningsScreen() {
           earnings.payouts.map((p) => (
             <Card key={p.id} style={styles.payoutRow}>
               <View style={styles.payoutLeft}>
-                <Text style={styles.payoutNet}>₹{p.netAmount}</Text>
+                <Text style={styles.payoutNet}>{inr(p.netAmount)}</Text>
                 <Text style={styles.payoutDate}>
                   {new Date(p.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                 </Text>
               </View>
               <View style={[styles.statusBadge, { backgroundColor: statusColor(p.status) }]}>
-                <Text style={styles.statusText}>{p.status}</Text>
+                <Text style={styles.statusText}>{payoutStatusLabel(p.status)}</Text>
               </View>
             </Card>
           ))

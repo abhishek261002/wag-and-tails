@@ -26,7 +26,10 @@ export interface EarningsJob {
   commissionAmount: number | null;
   yourShare: number | null;
   discountAmount: number;
-  discountSource: 'coupon' | 'partner' | null;
+  discountSource: 'coupon' | 'partner' | 'stacked' | null;
+  /** The partner's own discount, and the part of it that came out of the partner's share. */
+  partnerDiscountAmount?: number;
+  partnerFundedAmount?: number;
 }
 
 export interface DuesPayOrder {

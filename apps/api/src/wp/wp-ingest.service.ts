@@ -290,8 +290,23 @@ export class WpIngestService {
       await this.prisma.bookingStatusHistory.create({ data: { bookingId: b.id, status: 'cancelled', changedBy: b.customerId, note: `Cancelled on the desk: ${rec.cancelReason ?? ''}` } });
       // Cancelled by the team: a full refund waits for approval and the coupon comes back (the team may change the amount there).
       await this.money.releaseApplied(b.id).catch(() => {});
-      await this.money.settle(b, cancelledByUs(b.paymentStatus === 'paid' ? Number(b.total) : 0), { reason: `Cancelled by the desk: ${rec.cancelReason ?? ''}`.trim(), kind: 'late_cancel' })
-        .catch((e) => console.error(`Cancel money for ${b.id} failed: ${(e as Error).message}`));
+      // Who cancelled decides the money: on the customer's request the same rules apply as in the app (a waived emergency
+      // charges nothing); when Wag & Tails cancels, a full refund.
+      const cancelBy = rec['cancelBy'] === 'customer' ? 'customer' : 'team';
+      const waive = typeof rec['cancelWaive'] === 'string' ? (rec['cancelWaive'] as string) : undefined;
+      try {
+        const { BookingsService } = await import('../bookings/bookings.service.js');
+        const bookings = this.moduleRef.get(BookingsService, { strict: false });
+        const { d, feeKind } = await bookings.deskCancelDecision(b as any, cancelBy, waive);
+        if (waive) {
+          await this.prisma.bookingStatusHistory.create({ data: { bookingId: b.id, status: 'cancelled', changedBy: b.customerId, note: `Charge waived by ${String(rec['cancelWaiveBy'] ?? 'the desk')}: ${waive.replace(/_/g, ' ')}` } });
+        }
+        const who = cancelBy === 'customer' ? "at the customer's request" : 'by Wag & Tails';
+        await this.money.settle(b, d, { reason: `Cancelled by the desk (${who}): ${rec.cancelReason ?? ''}`.trim(), kind: feeKind });
+      } catch (e) {
+        console.error(`Cancel money for ${b.id} failed: ${(e as Error).message}`);
+        await this.jobs.flag(b.id, 'stopped', 'Cancelled at the desk, but the refund or charge could not be recorded. Please check it by hand.').catch(() => {});
+      }
       await this.tellParties(b, 'cancelled', 'Booking cancelled', `${b.petName}'s grooming was cancelled by the desk.`);
       return { action: 'cancelled', bookingId: b.id };
     }
@@ -339,14 +354,14 @@ export class WpIngestService {
     }
     // Price
     const total = num(rec.total);
-    if (rec.total !== undefined && Math.abs(total - Number(b.total)) > 0.009 && !b.partnerDiscountAmount?.gt?.(0)) {
+    if (rec.total !== undefined && Math.abs(total - Number(b.total)) > 0.009) {
       const discount = websiteDiscounts(rec);
       data.total = total;
-      data.subtotal = num(rec.subtotal) || total + discount;
+      data.subtotal = num(rec.subtotal) || total + discount + num(rec.partnerDisc);
       data.discount = discount;
       // The partner's side of an accepted job follows the new price.
       if (b.partnerId && b.commissionPct != null && Number(b.commissionPct) > 0) {
-        const split = splitJob(total, discount, Number(b.commissionPct));
+        const split = splitJob(total, discount + Number(b.partnerDiscountAmount ?? 0), Number(b.commissionPct), Number(b.partnerFundedAmount ?? 0));
         data.commissionAmount = split.commissionAmount;
         data.partnerShareAmount = split.partnerShareAmount;
       }

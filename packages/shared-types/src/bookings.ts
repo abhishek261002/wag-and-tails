@@ -103,7 +103,10 @@ export interface Booking {
   /** Set when a partner claims the job: their discount, which discount won, and the price the customer pays. */
   partnerDiscountPct?: string | number | null;
   partnerDiscountAmount?: string | number;
-  discountSource?: 'coupon' | 'partner' | null;
+  /** The part of the partner discount that comes out of the partner's share. */
+  partnerFundedAmount?: string | number;
+  /** 'stacked' = a partner discount plus any coupon and points; 'partner' and 'coupon' are older bookings. */
+  discountSource?: 'coupon' | 'partner' | 'stacked' | null;
   afterPhotos?: string[];
   partnerId: string | null;
   partnerName: string | null;

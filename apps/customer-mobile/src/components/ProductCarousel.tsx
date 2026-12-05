@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image } from 'react-native';
 import { router } from 'expo-router';
 import type { Product } from '@wag/shared-types';
-import { Icon } from '@wag/ui-mobile';
+import { Icon, inr } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../lib/api';
 
@@ -44,14 +44,14 @@ export function ProductCarousel() {
               activeOpacity={0.85}
               onPress={() => router.push({ pathname: '/store/[id]', params: { id: p.id } } as any)}
               accessibilityRole="button"
-              accessibilityLabel={`${p.name}, ₹${Number(p.retailPrice)}`}
+              accessibilityLabel={`${p.name}, ${inr(Number(p.retailPrice))}`}
             >
               <View style={styles.imgBox}>
                 {img ? <Image source={{ uri: img }} style={styles.img} resizeMode="cover" /> : <Icon name="bag" size={26} color={colors.textDisabled} />}
                 {off > 0 && <View style={styles.off}><Text style={styles.offText}>{off}% off</Text></View>}
               </View>
               <Text style={styles.name} numberOfLines={2}>{p.name}</Text>
-              <Text style={styles.price}>₹{Number(p.retailPrice)}</Text>
+              <Text style={styles.price}>{inr(Number(p.retailPrice))}</Text>
             </TouchableOpacity>
           );
         })}

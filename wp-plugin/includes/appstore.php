@@ -5,7 +5,7 @@
  *  - connector/store/catalog        products, variations, stock and the partner discount, copied by the backend
  *  - connector/store/quote          what an order would cost: WooCommerce prices, coupon, shipping, cash on delivery
  *  - connector/store/orders         create the order (pending until paid online, processing for cash on delivery)
- *  - connector/store/orders/{id}    read it; /paid confirms the online payment; /cancel cancels an unpaid one
+ *  - connector/store/orders/{id}    read it; /paid confirms the online payment; /cancel cancels an unpaid one, or a paid or cash-on-delivery one that has not been dispatched when force is set
  *
  * App orders are ordinary WooCommerce orders (created_via "wag-app"), handled in WooCommerce → Orders and by
  * Shiprocket/BigShip like website orders. Their status changes are sent to the backend so the app shows them.
@@ -570,7 +570,9 @@ function wt_conn_store_cancel( $in ) {
 	if ( is_wp_error( $o ) ) {
 		return $o;
 	}
-	if ( 'pending' === $o->get_status() ) {
+	// Before payment, or (force) until the order is dispatched: the customer cancelled a paid or cash-on-delivery order in the app.
+	$open = ! empty( $in['force'] ) ? array( 'pending', 'processing', 'on-hold' ) : array( 'pending' );
+	if ( in_array( $o->get_status(), $open, true ) ) {
 		$o->update_status( 'cancelled', sanitize_text_field( (string) ( $in['reason'] ?? 'Cancelled in the app before payment.' ) ) );
 	}
 	return wt_store_out( wc_get_order( $o->get_id() ) );

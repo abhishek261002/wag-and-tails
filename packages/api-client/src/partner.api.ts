@@ -133,8 +133,18 @@ export class PartnerApi {
 
   // Decline a job a customer reserved for you specifically.
   /** "Release job": the partner cannot do it after all (before arriving). It is offered to everyone again. */
-  releaseJob(bookingId: string, reason: string): Promise<{ released: true }> {
-    return this.client.post(`/partner/jobs/${bookingId}/release`, { reason });
+  releaseJob(bookingId: string, reason: string, note?: string): Promise<{ released: true; penalty?: number; penaltyReason?: string | null }> {
+    return this.client.post(`/partner/jobs/${bookingId}/release`, { reason, ...(note ? { note } : {}) });
+  }
+
+  /** What the partner can do about a problem now: giving the job back (and the penalty), the door steps, the stop reasons. */
+  problemInfo(bookingId: string): Promise<PartnerProblemInfo> {
+    return this.client.get(`/partner/jobs/${bookingId}/problem-info`);
+  }
+
+  /** Records a door step: the partner tapped Call for the customer or for the team. */
+  doorStep(bookingId: string, step: 'called_customer' | 'called_team'): Promise<{ ok: true }> {
+    return this.client.post(`/partner/jobs/${bookingId}/door-step`, { step });
   }
 
   /** Confirm the new time after the desk or the customer moved the booking. */
@@ -143,13 +153,13 @@ export class PartnerApi {
   }
 
   /** At the door, the customer cannot be reached (after waiting); a photo at the door is the proof. */
-  customerNotAvailable(bookingId: string, photoUrl: string): Promise<{ reported: true }> {
+  customerNotAvailable(bookingId: string, photoUrl: string): Promise<{ reported: true; fee?: number; refund?: number; partnerPay?: number }> {
     return this.client.post(`/partner/jobs/${bookingId}/customer-not-available`, { photoUrl });
   }
 
   /** Stop the job (pet unsafe, cannot continue). The desk is alerted and decides. */
-  stopJob(bookingId: string, reason: string): Promise<{ reported: true }> {
-    return this.client.post(`/partner/jobs/${bookingId}/stop`, { reason });
+  stopJob(bookingId: string, reason: string, note?: string): Promise<{ reported: true; closed?: boolean; refund?: number }> {
+    return this.client.post(`/partner/jobs/${bookingId}/stop`, { reason, ...(note ? { note } : {}) });
   }
 
   rejectJob(bookingId: string): Promise<{ rejected: true }> {
@@ -243,4 +253,17 @@ export class PartnerApi {
   getReviews(): Promise<{ reviews: Array<{ id: string; reviewerName: string; rating: number; comment: string | null; tip: number | null; createdAt: string }>; avg: number; count: number }> {
     return this.client.get('/partner/reviews');
   }
+}
+
+export interface PartnerProblemInfo {
+  release: {
+    /** in_app = the partner can do it in the app; call_team = too close to the start, so only through the team. */
+    how: 'in_app' | 'call_team';
+    hoursLeft: number | null;
+    withdrawHours: number;
+    penalty: number;
+    options: { code: string; label: string; penalty: number; why: string }[];
+  };
+  door: { waitMins: number; minutesLeft: number; calledCustomer: boolean; photo: boolean; calledTeam: boolean; timerDone: boolean; readyForPhoto: boolean };
+  stopReasons: { code: 'unsafe_pet' | 'pet_unwell' | 'customer_request'; label: string }[];
 }

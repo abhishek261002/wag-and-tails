@@ -97,7 +97,7 @@ function wt_api_panel_partner_action( $in ) {
 		return $ok;
 	}
 	$body = array();
-	foreach ( array( 'employmentType', 'city', 'reason', 'commissionPct', 'commissionLimitOverride', 'percent', 'startsAt', 'endsAt', 'note', 'amount' ) as $k ) {
+	foreach ( array( 'employmentType', 'city', 'reason', 'commissionPct', 'commissionLimitOverride', 'percent', 'partnerSharePct', 'startsAt', 'endsAt', 'note', 'amount' ) as $k ) {
 		if ( array_key_exists( $k, $in ) ) {
 			$body[ $k ] = is_scalar( $in[ $k ] ) || null === $in[ $k ] ? ( is_string( $in[ $k ] ) ? sanitize_text_field( $in[ $k ] ) : $in[ $k ] ) : null;
 		}
@@ -119,7 +119,7 @@ function wt_api_panel_discount( $in ) {
 		return wt_err( 'Not found.', 'wt_404', 404 );
 	}
 	$body = array();
-	foreach ( array( 'percent', 'startsAt', 'endsAt', 'note', 'status' ) as $k ) {
+	foreach ( array( 'percent', 'partnerSharePct', 'startsAt', 'endsAt', 'note', 'status' ) as $k ) {
 		if ( array_key_exists( $k, $in ) ) {
 			$body[ $k ] = is_string( $in[ $k ] ) ? sanitize_text_field( $in[ $k ] ) : $in[ $k ];
 		}
@@ -130,7 +130,7 @@ function wt_api_panel_discount( $in ) {
 function wt_api_panel_money( $in, $r ) {
 	if ( 'POST' === $r->get_method() ) {
 		$body = array();
-		foreach ( array( 'defaultCommissionPct', 'commissionLimit', 'maxPartnerDiscountPct' ) as $k ) {
+		foreach ( array( 'defaultCommissionPct', 'commissionLimit', 'maxPartnerDiscountPct', 'partnerDiscountPartnerPct' ) as $k ) {
 			if ( isset( $in[ $k ] ) && '' !== $in[ $k ] ) {
 				$body[ $k ] = (float) $in[ $k ];
 			}
@@ -209,6 +209,14 @@ function wt_api_panel_fee_waive( $in ) {
 	return $id ? wt_apps_call( 'POST', 'connector/panel/fees/' . $id . '/waive', array(), array_merge( array( 'note' => sanitize_text_field( (string) ( $in['note'] ?? '' ) ) ), wt_panel_who() ) ) : wt_err( 'Not found.', 'wt_404', 404 );
 }
 
+function wt_api_panel_close_stopped( $in ) {
+	$id = wt_panel_id( $in['id'] ?? '' );
+	if ( ! $id ) {
+		return wt_err( 'Not found.', 'wt_404', 404 );
+	}
+	return wt_apps_call( 'POST', 'connector/panel/jobs/' . $id . '/close-stopped', array(), array_merge( array( 'workDone' => (float) ( $in['workDone'] ?? 0 ) ), wt_panel_who() ) );
+}
+
 function wt_api_panel_tickets( $in ) {
 	$q = array();
 	if ( ! empty( $in['status'] ) ) {
@@ -276,6 +284,7 @@ add_action(
 			array( 'POST', 'panel/refunds/' . $uuid . '/(?P<action>[a-z]+)', 'wt_panel_can', 'wt_api_panel_refund_action' ),
 			array( 'GET', 'panel/fees', 'wt_panel_can', 'wt_api_panel_fees' ),
 			array( 'POST', 'panel/fees/' . $uuid . '/waive', 'wt_panel_can', 'wt_api_panel_fee_waive' ),
+			array( 'POST', 'panel/jobs/' . $uuid . '/close-stopped', 'wt_panel_can', 'wt_api_panel_close_stopped' ),
 			array( 'GET', 'panel/tickets', 'wt_panel_can', 'wt_api_panel_tickets' ),
 			array( 'GET', 'panel/tickets/' . $uuid, 'wt_panel_can', 'wt_api_panel_ticket' ),
 			array( 'POST', 'panel/tickets/' . $uuid . '/(?P<action>[a-z]+)', 'wt_panel_can', 'wt_api_panel_ticket_action' ),

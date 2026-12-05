@@ -1,7 +1,7 @@
 // The store is the website's WooCommerce shop: catalogue copy, quotes (price, coupon, shipping, COD), orders created in
 // WooCommerce, online payment confirmed there, stock, status coming back, partner price, and insurance leads.
 // LOCAL ONLY (API on :3001, dev DB, staging WordPress on :8090).
-import { APP_CUSTOMER, PARTNERS, api, http, login, otpLogin, preflight, runWpQueue, signedWp, sql, waitFor, wp, wpJson } from './helpers';
+import { APP_CUSTOMER, PARTNERS, api, http, login, otpLogin, preflight, runWpQueue, signedApi, signedWp, sql, waitFor, wp, wpJson } from './helpers';
 
 const stamp = String(Date.now()).slice(-6);
 let cust = '';
@@ -368,5 +368,104 @@ describe('pet insurance goes to the website\'s Insurance leads and the status co
     wp(`$l = wt_rec_get( 'insurance', '${lead![0].id}' ); $l['status'] = 'Contacted'; wt_rec_save( 'insurance', $l ); echo 'ok';`);
     const ok = await waitFor(() => { runWpQueue(); return sql(`select status from pet_insurance_requests where id='${r.b.id}'`) === 'contacted' ? true : undefined; }, 150000, 5000);
     expect(ok).toBe(true);
+  });
+});
+
+describe('cancelling an order and refused cash on delivery (the cancellation policy)', () => {
+  const place = async (method: 'cod' | 'upi', qty = 1) => {
+    await clearCart(cust);
+    await addToCart(cust, appProduct(simple.id), appVariant(simple.id), qty);
+    const quote = (await api(cust, 'POST', '/store/quote', { addressId })).b;
+    const o = await api(cust, 'POST', '/store/orders', { addressId, paymentMethod: method, expectedTotal: quote.total });
+    if (o.s >= 300) return o;
+    orders.push(o.b.wcOrderId);
+    return o;
+  };
+  const wcStatus = (id: number) => wcOrder(id).status;
+  const waitWc = (id: number, st: string) => waitFor(() => { runWpQueue(); return wcStatus(id) === st ? true : undefined; }, 90000, 3000);
+
+  beforeAll(() => { setStock(simple.id, 30); sql(`update store_orders set refused_at=null where user_id=(select id from users where phone='${APP_CUSTOMER}')`); });
+  afterAll(() => { sql(`update store_orders set refused_at=null where user_id=(select id from users where phone='${APP_CUSTOMER}')`); });
+
+  it('a cash-on-delivery order can be cancelled until it is dispatched: WooCommerce cancels too, stock returns, nothing to refund', async () => {
+    const o = await place('cod', 2);
+    expect(o.s).toBeLessThan(300);
+    const before = stock(simple.id);
+    const q = await api(cust, 'GET', `/store/orders/${o.b.id}/cancel-quote`);
+    expect(q.b).toMatchObject({ canCancel: true, outcome: 'free', refund: 0, refundNote: null });
+    expect((await api(cust, 'POST', `/store/orders/${o.b.id}/cancel`, {})).s).toBe(400); // a reason is required
+    const r = await api(cust, 'POST', `/store/orders/${o.b.id}/cancel`, { reason: 'Ordered by mistake' });
+    expect(r.s).toBe(200);
+    expect(r.b).toMatchObject({ cancelled: true, refund: 0, needsApproval: false });
+    expect(sql(`select status||'|'||cancel_reason from store_orders where id='${o.b.id}'`)).toBe('cancelled|Ordered by mistake');
+    expect(await waitWc(o.b.wcOrderId, 'cancelled')).toBe(true);
+    expect(stock(simple.id)).toBe(before + 2);
+    expect(sql(`select count(*) from refund_requests where order_id='${o.b.id}'`)).toBe('0');
+    expect((await api(cust, 'POST', `/store/orders/${o.b.id}/cancel`, { reason: 'again' })).s).toBe(409);
+  });
+
+  it('a paid online order: the refund waits in the team\'s list, and approving it sends the money back', async () => {
+    const o = await place('upi', 1);
+    expect(o.s).toBeLessThan(300);
+    const pay = await api(cust, 'POST', '/payments/orders', { orderId: o.b.id });
+    expect((await api(cust, 'PATCH', `/payments/${pay.b.payment.id}/confirm`, { method: 'upi', providerPaymentId: 'mock_pay_c' + stamp, signature: 'mock' })).s).toBeLessThan(300);
+    expect(await waitWc(o.b.wcOrderId, 'processing')).toBe(true);
+    const q = await api(cust, 'GET', `/store/orders/${o.b.id}/cancel-quote`);
+    expect(q.b).toMatchObject({ canCancel: true, refund: Number(o.b.total) });
+    expect(q.b.refundNote).toMatch(/approves each refund/);
+    const r = await api(cust, 'POST', `/store/orders/${o.b.id}/cancel`, { reason: 'Found a better price' });
+    expect(r.s).toBe(200);
+    expect(r.b.needsApproval).toBe(true);
+    expect(sql(`select status||'|'||amount from refund_requests where order_id='${o.b.id}'`)).toBe(`pending|${Number(o.b.total).toFixed(2)}`);
+    expect(await waitWc(o.b.wcOrderId, 'cancelled')).toBe(true);
+    // the team's list shows it with the order number, and approving pays it back (mock provider)
+    const list = await signedApi('GET', 'connector/panel/refunds', { query: { status: 'pending' } });
+    const item = list.b.items.find((x: any) => x.booking?.id === o.b.id);
+    expect(item.booking.ref).toMatch(/^Order WC\d+$/);
+    const ok = await signedApi('POST', `connector/panel/refunds/${item.id}/approve`, { body: { by: 'Test Desk', role: 'staff' } });
+    expect(ok.s).toBe(200);
+    expect(sql(`select status from refund_requests where order_id='${o.b.id}'`)).toBe('paid');
+    expect(sql(`select payment_status from store_orders where id='${o.b.id}'`)).toBe('refunded');
+  });
+
+  it('once it is out for delivery or delivered the app will not cancel it', async () => {
+    const o = await place('cod', 1);
+    wp(`wc_get_order( ${o.b.wcOrderId} )->update_status( 'completed' ); echo 'ok';`);
+    const done = await waitFor(() => { runWpQueue(); return sql(`select status from store_orders where id='${o.b.id}'`) === 'delivered' ? true : undefined; }, 60000, 3000);
+    expect(done).toBe(true);
+    const q = await api(cust, 'GET', `/store/orders/${o.b.id}/cancel-quote`);
+    expect(q.b).toMatchObject({ canCancel: false, outcome: 'not_allowed' });
+    const r = await api(cust, 'POST', `/store/orders/${o.b.id}/cancel`, { reason: 'Changed my mind' });
+    expect(r.s).toBe(409);
+    expect(r.b.code).toBe('ORDER_DISPATCHED');
+  });
+
+  it('nobody else can cancel your order', async () => {
+    const o = await place('cod', 1);
+    const other = await login(PARTNERS.ritika.email, PARTNERS.ritika.password);
+    expect([403, 404]).toContain((await api(other, 'POST', `/store/orders/${o.b.id}/cancel`, { reason: 'not mine' })).s);
+    await api(cust, 'POST', `/store/orders/${o.b.id}/cancel`, { reason: 'Changed my mind' });
+  });
+
+  it('two cash-on-delivery orders refused at the door switch cash on delivery off; online still works', async () => {
+    for (let i = 0; i < 2; i++) {
+      const o = await place('cod', 1);
+      expect(o.s).toBeLessThan(300);
+      if (i === 1) expect((await api(cust, 'POST', '/store/quote', { addressId })).b.cod).not.toBe(false); // one refusal is not enough
+      wp(`wc_get_order( ${o.b.wcOrderId} )->update_status( 'failed', 'Refused at the door' ); echo 'ok';`);
+      const marked = await waitFor(() => { runWpQueue(); return sql(`select refused_at is not null from store_orders where id='${o.b.id}'`) === 't' ? true : undefined; }, 60000, 3000);
+      expect(marked).toBe(true);
+    }
+    await clearCart(cust);
+    await addToCart(cust, appProduct(simple.id), appVariant(simple.id), 1);
+    const quote = (await api(cust, 'POST', '/store/quote', { addressId })).b;
+    expect(quote.cod).toBe(false);
+    const cod = await api(cust, 'POST', '/store/orders', { addressId, paymentMethod: 'cod', expectedTotal: quote.total });
+    expect(cod.s).toBe(409);
+    expect(cod.b.code).toBe('COD_OFF');
+    const online = await api(cust, 'POST', '/store/orders', { addressId, paymentMethod: 'upi', expectedTotal: quote.total });
+    expect(online.s).toBeLessThan(300);
+    orders.push(online.b.wcOrderId);
+    await api(cust, 'POST', `/store/orders/${online.b.id}/cancel`, { reason: 'Ordered by mistake' });
   });
 });

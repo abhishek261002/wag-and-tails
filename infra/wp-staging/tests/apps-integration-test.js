@@ -355,13 +355,19 @@ const jobByRef = (ref) => sql(`select id||'|'||status||'|'||coalesce(partner_id:
   r = await api(ritika, 'POST', `/partner/jobs/${jobId6}/customer-not-available`, { photoUrl: 'https://example.com/door.jpg' });
   check('"customer not available" refused before waiting 20 minutes', r.s === 409 && r.b.code === 'WAIT_LONGER', r.b);
   sql(`update booking_status_history set changed_at=now()-interval '25 minutes' where booking_id='${jobId6}' and status='arrived'`);
-  r = await api(ritika, 'POST', `/partner/jobs/${jobId6}/customer-not-available`, { photoUrl: 'https://example.com/door.jpg' });
-  check('"customer not available" after waiting: desk flagged', r.s === 200 && jobByRef(ref6)[3] === 'customer_not_available', r.b);
+  // An older app sends free text for "stop": the desk is flagged and decides (a new app sends a reason code and the policy decides).
   r = await api(ritika, 'POST', `/partner/jobs/${jobId6}/stop`, { reason: 'Dog is biting, not safe' });
-  check('"stop job" flags the desk', r.s === 200 && jobByRef(ref6)[3] === 'stopped', r.b);
+  check('"stop job" with free text flags the desk', r.s === 200 && jobByRef(ref6)[3] === 'stopped', r.b);
   await drainOutbox();
   pb = await plugin(ref6);
   check('desk card shows the stop reason', /stopped/i.test(pb.job.flag || '') && /biting/.test(pb.job.flag || ''), pb.job);
+  // "Customer not available" needs the call steps first, then the visit ends by the policy.
+  r = await api(ritika, 'POST', `/partner/jobs/${jobId6}/customer-not-available`, { photoUrl: 'https://example.com/door.jpg' });
+  check('"customer not available" refused until the call steps are done', r.s === 409 && r.b.code === 'STEPS_MISSING', r.b);
+  await api(ritika, 'POST', `/partner/jobs/${jobId6}/door-step`, { step: 'called_customer' });
+  await api(ritika, 'POST', `/partner/jobs/${jobId6}/door-step`, { step: 'called_team' });
+  r = await api(ritika, 'POST', `/partner/jobs/${jobId6}/customer-not-available`, { photoUrl: 'https://example.com/door.jpg' });
+  check('"customer not available" after waiting and the steps: the visit ends', r.s === 200 && jobByRef(ref6)[1] === 'cancelled', r.b);
   wp(`$c = wt_config(); $c['settings']['polRescheduleHours'] = 6; wt_save_config($c);`);
   await api(admin, 'POST', '/admin/wp/sync');
   r = await api(cust, 'GET', '/config/booking');

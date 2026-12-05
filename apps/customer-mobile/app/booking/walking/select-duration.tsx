@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button } from '@wag/ui-mobile';
+import { Button, inr } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
@@ -70,7 +70,7 @@ export default function SelectDurationScreen() {
                 <Text style={styles.cardDesc}>{DETAILS[d]}</Text>
               </View>
               <Text style={[styles.price, active && styles.priceActive]}>
-                {price ? `₹${price}` : ''}
+                {price ? `${inr(price)}` : ''}
               </Text>
             </TouchableOpacity>
           );

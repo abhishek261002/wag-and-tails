@@ -1,3 +1,4 @@
+import { codAllowed } from '../policy/cancellation-policy.js';
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { Prisma, type OrderStatus } from '@prisma/client';
@@ -204,12 +205,21 @@ export class WpStoreService implements OnModuleInit, OnModuleDestroy {
     throw e;
   }
 
+  /** False once the customer has refused as many cash-on-delivery parcels as the rules allow. */
+  async codOpenFor(userId: string): Promise<boolean> {
+    const refused = await this.prisma.storeOrder.count({ where: { userId, paymentMethod: 'cod', refusedAt: { not: null } } });
+    return codAllowed(refused);
+  }
+
   /** What the cart costs now, as WooCommerce calculates it (coupon, shipping, cash on delivery). */
   async quote(userId: string, role: string, addressId: string, coupon?: string): Promise<WcOrderOut> {
     const { lines } = await this.cartLines(userId);
     const w = await this.who(userId, addressId);
     try {
-      return await this.wp.post<WcOrderOut>('store/quote', { items: lines, coupon: coupon ?? '', partner: role === 'partner', customer: w.customer, address: w.addr });
+      const q = await this.wp.post<WcOrderOut>('store/quote', { items: lines, coupon: coupon ?? '', partner: role === 'partner', customer: w.customer, address: w.addr });
+      // Two parcels refused at the door switch cash on delivery off for this customer (11.5).
+      if (!(await this.codOpenFor(userId))) q.cod = false;
+      return q;
     } catch (e) {
       this.translate(e);
     }
@@ -222,6 +232,9 @@ export class WpStoreService implements OnModuleInit, OnModuleDestroy {
   async placeOrder(userId: string, role: string, addressId: string, paymentMethod: string, coupon: string | undefined, expectedTotal: number | undefined) {
     const cod = paymentMethod === 'cod';
     if (!cod && !['upi', 'card', 'online'].includes(paymentMethod)) throw new BadRequestException('Choose a payment method.');
+    if (cod && !(await this.codOpenFor(userId))) {
+      throw new ConflictException({ code: 'COD_OFF', message: 'Cash on delivery is switched off for your account because orders were refused at the door. Please pay online.' });
+    }
     const { cart, lines } = await this.cartLines(userId);
     const w = await this.who(userId, addressId);
     const appOrderId = randomUUID();
@@ -307,6 +320,8 @@ export class WpStoreService implements OnModuleInit, OnModuleDestroy {
     }
     const status = statusFromWc(wc.status, o.status);
     const data: Prisma.StoreOrderUpdateInput = { wcStatus: wc.status, status };
+    // A cash-on-delivery order the team marks "Failed" in WooCommerce was refused at the door: it counts towards switching cash on delivery off.
+    if (o.paymentMethod === 'cod' && wc.status === 'failed' && !o.refusedAt) data.refusedAt = new Date();
     if (wc.paid && o.paymentStatus !== 'paid' && o.paymentMethod !== 'cod') data.paymentStatus = 'paid';
     if (o.paymentMethod === 'cod' && status === 'delivered') data.paymentStatus = 'paid';
     if (status === 'delivered' && !o.deliveredAt) data.deliveredAt = new Date();

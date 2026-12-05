@@ -141,7 +141,7 @@ export default function SelectPackageScreen() {
               activeOpacity={0.9}
               accessibilityRole="radio"
               accessibilityState={{ selected }}
-              accessibilityLabel={`${pkg.name} package, ₹${pkg.price}`}
+              accessibilityLabel={`${pkg.name} package, ${inr(pkg.price)}`}
             >
               <View style={styles.cardRow}>
                 <View style={[styles.radio, selected && styles.radioOn]}>{selected && <View style={styles.radioDot} />}</View>

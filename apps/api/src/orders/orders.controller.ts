@@ -1,4 +1,4 @@
-import { Controller, Get, Patch, Param, Body, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Patch, Post, Param, Body, Query, UseGuards, HttpCode } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
 import { OrdersService } from './orders.service.js';
@@ -20,6 +20,20 @@ export class OrdersController {
       return this.ordersService.listByUser(user.sub);
     }
     return this.ordersService.listAll(parsePagination(query));
+  }
+
+  @Get(':id/cancel-quote')
+  @Roles('customer', 'partner')
+  cancelQuote(@Param('id') id: string, @CurrentUser() user: { sub: string }) {
+    return this.ordersService.cancelQuote(id, user.sub);
+  }
+
+  /** Cancel a whole order until it is dispatched. A paid order goes to the refund approval list. */
+  @Post(':id/cancel')
+  @Roles('customer', 'partner')
+  @HttpCode(200)
+  cancel(@Param('id') id: string, @CurrentUser() user: { sub: string }, @Body() body: { reason?: string }) {
+    return this.ordersService.cancelByCustomer(id, user.sub, body?.reason);
   }
 
   @Get(':id')

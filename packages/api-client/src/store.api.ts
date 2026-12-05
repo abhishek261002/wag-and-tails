@@ -1,3 +1,4 @@
+import type { CancelQuote } from './bookings.api';
 import type { ApiClient } from './client.js';
 import type { Product, ProductVariant, Cart, StoreOrder } from '@wag/shared-types';
 import type { PaginatedResponse } from './bookings.api.js';
@@ -94,6 +95,16 @@ export class StoreApi {
 
   listOrders(): Promise<StoreOrder[]> {
     return this.client.get('/store/orders');
+  }
+
+  /** What cancelling this order would do (same shape as a booking's cancel quote). */
+  cancelOrderQuote(orderId: string): Promise<CancelQuote> {
+    return this.client.get(`/store/orders/${orderId}/cancel-quote`);
+  }
+
+  /** Cancel a whole order until it is dispatched. A paid order's refund waits for the team's approval. */
+  cancelOrder(orderId: string, reason: string): Promise<{ cancelled: true; refund: number; needsApproval: boolean; timing: string | null }> {
+    return this.client.post(`/store/orders/${orderId}/cancel`, { reason });
   }
 
   getOrder(orderId: string): Promise<StoreOrder> {

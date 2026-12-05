@@ -184,6 +184,8 @@ function wt_conn_quote( $in ) {
 		'petType' => 'Cat' === ( $in['petType'] ?? '' ) ? 'Cat' : 'Dog',
 		'coupon'  => strtoupper( wt_str( $in, 'coupon', 30 ) ),
 		'usePts'  => ! empty( $in['usePts'] ),
+		// The chosen partner's own discount, worked out by the app's backend (a signed caller).
+		'partnerPct' => isset( $in['partnerPct'] ) ? max( 0, min( 90, (float) $in['partnerPct'] ) ) : 0,
 	);
 	$phone = wt_phone( $in['phone'] ?? '' );
 	$q     = wt_booking_quote( $b, $b['usePts'] && wt_valid_mobile( $phone ) ? $phone : null );
@@ -264,6 +266,7 @@ function wt_conn_create_booking_run( $in ) {
 		'coupon'     => strtoupper( wt_str( $in, 'coupon', 30 ) ),
 		'usePts'     => ! empty( $in['usePts'] ),
 		'notes'      => mb_substr( sanitize_textarea_field( (string) ( $in['notes'] ?? '' ) ), 0, 500 ),
+		'partnerPct' => isset( $in['partnerPct'] ) ? max( 0, min( 90, (float) $in['partnerPct'] ) ) : 0,
 	);
 	if ( mb_strlen( $b['name'] ) < 2 || ! wt_valid_mobile( $b['phone'] ) ) {
 		return wt_err( 'Customer name and a valid mobile number are required.' );
@@ -323,6 +326,7 @@ function wt_conn_create_booking_run( $in ) {
 			'discount'    => $q['discount'],
 			'pointsUsed'  => $use_pts ? $q['pointsUsed'] : 0,
 			'ptsDiscount' => $use_pts ? $q['ptsDiscount'] : 0,
+			'partnerDisc' => $q['partnerDisc'] ?? 0,
 			'total'       => $total,
 			'status'      => $await ? 'Pending payment' : 'Confirmed',
 			'pay'         => $paid ? 'online' : 'later',

@@ -91,15 +91,26 @@ function wt_booking_quote( $in, $points_phone = null, $ctx = 'web' ) {
 		}
 	}
 	$subtotal = $base + $add;
-	$discount = 0;
-	$code     = isset( $in['coupon'] ) ? strtoupper( trim( (string) $in['coupon'] ) ) : '';
+	// A partner's own discount (set by the app's backend only; the website forms never send it). It comes off first,
+	// then the coupon and points work on what is left, so the total can never go below zero.
+	$partner_pct = isset( $in['partnerPct'] ) ? max( 0, min( 90, (float) $in['partnerPct'] ) ) : 0;
+	$partner_amt = $partner_pct > 0 ? (int) round( $subtotal * $partner_pct / 100 ) : 0;
+	$reduced     = $subtotal - $partner_amt;
+	$discount    = 0;
+	$code        = isset( $in['coupon'] ) ? strtoupper( trim( (string) $in['coupon'] ) ) : '';
 	if ( $code ) {
+		// The minimum order is checked on the full price; the amount is taken from the reduced price.
 		$discount = wt_coupon_discount( $code, $subtotal, $ctx );
 		if ( is_wp_error( $discount ) ) {
 			return $discount;
 		}
+		if ( $partner_amt > 0 && $discount > 0 ) {
+			$cp       = wt_find_coupon( $code, $ctx );
+			$d        = 'pct' === $cp['type'] ? $reduced * (float) $cp['value'] / 100 : (float) $cp['value'];
+			$discount = (int) min( round( $d ), $reduced );
+		}
 	}
-	$after   = $subtotal - $discount;
+	$after   = $reduced - $discount;
 	$pts     = 0;
 	$pts_amt = 0;
 	if ( $points_phone && ! empty( $in['usePts'] ) ) {
@@ -116,6 +127,8 @@ function wt_booking_quote( $in, $points_phone = null, $ctx = 'web' ) {
 		'discount'    => $discount,
 		'pointsUsed'  => $pts,
 		'ptsDiscount' => $pts_amt,
+		'partnerPct'  => $partner_pct,
+		'partnerDisc' => $partner_amt,
 		'total'       => max( 0, $after - $pts_amt ),
 	);
 }
@@ -340,6 +353,21 @@ function wt_desk_name() {
 	}
 	$u = wp_get_current_user();
 	return $u->display_name ? $u->display_name : $u->user_login;
+}
+
+/** Everyone on the team who should hear about cancellations: the address in Settings, the booking staff and the admins. */
+function wt_team_emails() {
+	$out = array();
+	$set = wt_config()['settings']['notifyEmail'] ?? '';
+	if ( $set ) {
+		$out[] = $set;
+	}
+	foreach ( get_users( array( 'role__in' => array( 'wt_desk', 'administrator' ), 'number' => 300, 'fields' => array( 'user_email' ) ) ) as $u ) {
+		if ( ! empty( $u->user_email ) ) {
+			$out[] = $u->user_email;
+		}
+	}
+	return array_values( array_unique( array_filter( array_map( 'sanitize_email', $out ) ) ) );
 }
 
 function wt_desk_can_see( $b ) {
@@ -630,20 +658,52 @@ function wt_desk_action( $ref, $in ) {
 			if ( 'Other' === $reason && ! $details ) {
 				return wt_err( 'Add details when the reason is Other.' );
 			}
+			// Who is cancelling: the customer asked (the cancellation rules apply, unless the desk waives the charge for an emergency),
+			// or Wag & Tails cancelled (a full refund). The apps' server works out the money from this.
+			$cancel_by = ( 'customer' === ( $in['cancelBy'] ?? '' ) ) ? 'customer' : 'team';
+			$waive     = sanitize_key( $in['waive'] ?? '' );
+			if ( $waive && ! in_array( $waive, array( 'pet_illness_or_death', 'family_medical_emergency', 'natural_disaster_or_curfew' ), true ) ) {
+				return wt_err( 'Choose one of the emergency reasons to waive the charge.' );
+			}
+			if ( $waive && 'customer' !== $cancel_by ) {
+				return wt_err( 'A charge can only be waived when the customer asked to cancel.' );
+			}
 			$b['status']       = 'Cancelled';
 			$b['cancelReason'] = $reason . ( $details ? ': ' . $details : '' );
 			$b['cancelledBy']  = $by;
 			$b['cancelledAt']  = wt_now_label();
-			if ( ! empty( $in['keepPoints'] ) && ! empty( $b['pointsUsed'] ) ) {
-				// A late cancellation: the points used are not given back (the apps' policy). Points earned are still reversed.
+			$b['cancelBy']     = $cancel_by;
+			if ( $waive ) {
+				$b['cancelWaive']   = $waive;
+				$b['cancelWaiveBy'] = $by; // logged with the person's name
+			}
+			$keep_points = ! empty( $in['keepPoints'] );
+			if ( 'customer' === $cancel_by && ! $waive && ! $keep_points && ! empty( $b['pointsUsed'] ) ) {
+				// A late cancellation on the customer's request (less than the free-cancel hours before, with a groomer already on it):
+				// the points used are not given back, the same as in the apps.
+				$st    = $b['job']['status'] ?? '';
+				$start = ! empty( $b['start'] ) ? strtotime( $b['date'] . ' ' . $b['start'] ) : 0;
+				if ( $start && in_array( $st, array( 'assigned', 'on_the_way', 'arrived', 'in_progress' ), true ) ) {
+					$free = (float) ( wt_config()['settings']['polFreeCancelHours'] ?? 12 );
+					$keep_points = ( $start - time() ) / 3600 < $free;
+				}
+			}
+			if ( $keep_points && ! empty( $b['pointsUsed'] ) ) {
+				// Points earned are still reversed.
 				$b['ptsRefunded'] = true;
 			}
 			wt_booking_refund_points( $b );
 			wt_whatsapp( $b['phone'], 'cancelled', array( $first, $b['id'], $b['cancelReason'] ), sprintf( 'Hi %s, your grooming %s on %s at %s has been cancelled. Reason: %s.', $first, $b['id'], wt_fmt_date( $b['date'] ), $b['slot'], $b['cancelReason'] ) );
 			if ( ! empty( $b['email'] ) ) {
-				wt_email( $b['email'], 'Your Wag & Tails booking is cancelled', sprintf( "Hi %s,\n\nYour grooming %s on %s at %s has been cancelled.\nReason: %s", $first, $b['id'], wt_fmt_date( $b['date'] ), $b['slot'], $b['cancelReason'] ) );
+				wt_email( $b['email'], 'Your Wag & Tails booking is cancelled', sprintf( "Hi %s,
+
+Your grooming %s on %s at %s has been cancelled.
+Reason: %s", $first, $b['id'], wt_fmt_date( $b['date'] ), $b['slot'], $b['cancelReason'] ) );
 			}
-			wt_email( wt_config()['settings']['notifyEmail'], 'Booking ' . $b['id'] . ' cancelled', sprintf( '%s (%s) cancelled by %s. Reason: %s.', $b['id'], $b['name'], $by, $b['cancelReason'] ) );
+			// Every team member is told about every cancellation (not only the one address in Settings).
+			foreach ( wt_team_emails() as $to ) {
+				wt_email( $to, 'Booking ' . $b['id'] . ' cancelled', sprintf( '%s (%s) cancelled by %s. Reason: %s.%s', $b['id'], $b['name'], $by, $b['cancelReason'], $waive ? ' Charge waived: ' . str_replace( '_', ' ', $waive ) . '.' : '' ) );
+			}
 			break;
 
 		case 'reschedule':

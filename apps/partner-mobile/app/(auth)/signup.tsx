@@ -8,7 +8,7 @@ import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Input, Icon, ListState, OptionPicker } from '@wag/ui-mobile';
+import { Button, Input, Icon, ListState, OptionPicker, useFormBack } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { useAuthStore } from '../../src/store/auth.store';
@@ -182,11 +182,12 @@ export default function PartnerSignupScreen() {
     }
   };
 
-  const goBack = () => {
-    setError('');
-    if (step === 0) safeBack('/(auth)/login');
-    else setStep(step - 1);
-  };
+  const goBack = useFormBack({
+    step,
+    goStep: () => { setError(''); setStep((s) => s - 1); },
+    dirty: !!(firstName.trim() || lastName.trim() || email.trim() || phone.trim() || address.trim() || photo),
+    leave: () => { setError(''); safeBack('/(auth)/login'); },
+  });
 
   return (
     <SafeAreaView style={styles.safe}>

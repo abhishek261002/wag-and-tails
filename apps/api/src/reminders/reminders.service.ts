@@ -340,10 +340,11 @@ export class RemindersService {
     return done;
   }
 
-  // Walks booked for later have no search step of their own; start it when the time gets close.
+  // Walks booked for later have no search step of their own; walkers are told as soon as the walk is booked (policy 6.2),
+  // so this starts the search on the next run, and keeps it open until the walk's time has passed by half an hour.
   private async announceScheduledWalks(now: Date): Promise<number> {
     const walks = await this.prisma.booking.findMany({
-      where: { type: 'walking', status: 'confirmed', partnerId: null, scheduledAt: { gte: new Date(now.getTime() - 30 * 60_000), lte: new Date(now.getTime() + 30 * 60_000) } },
+      where: { type: 'walking', status: 'confirmed', partnerId: null, scheduledAt: { gte: new Date(now.getTime() - 30 * 60_000) } },
       select: { id: true, customerId: true },
       take: 100,
     });

@@ -56,7 +56,6 @@ export default function RootLayout() {
           <Stack.Screen name="(auth)" />
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="job/[id]" />
-          <Stack.Screen name="walk/[id]" />
           <Stack.Screen name="navigate/[id]" options={{ gestureEnabled: false }} />
         </Stack>
         <OfflineNotice visible={offline} />

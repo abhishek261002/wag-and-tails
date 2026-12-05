@@ -34,6 +34,12 @@ export default function WorkingHoursScreen() {
   const toggle = (day: string) => setSchedule((s) => ({ ...s, [day]: { ...s[day]!, active: !s[day]!.active } }));
 
   const save = async () => {
+    // An end time that is not after the start would save a day with no hours at all.
+    const bad = DAYS.find((d) => schedule[d]?.active && schedule[d]!.end <= schedule[d]!.start);
+    if (bad) {
+      Alert.alert('Check the hours', `On ${DAY_LABELS[bad]} the end time must be after the start time.`);
+      return;
+    }
     setSaving(true);
     try {
       const availability = DAYS.filter((d) => schedule[d]?.active).map((d) => ({

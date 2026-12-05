@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, Act
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { format, isToday, isTomorrow } from 'date-fns';
-import { PetAvatar } from '@wag/ui-mobile';
+import { PetAvatar, inr } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 
@@ -196,7 +196,7 @@ export default function BookingsScreen() {
 
               <View style={styles.divider} />
               <View style={styles.cardBottom}>
-                <Text style={styles.price}>₹{Number(b.total ?? 0).toLocaleString('en-IN')}</Text>
+                <Text style={styles.price}>{inr(b.total ?? 0)}</Text>
                 <View style={styles.actions}>
                   {TRACKABLE.has(b.status) ? (
                     <TouchableOpacity style={[styles.btn, styles.btnPrimary]} onPress={() => track(b)} accessibilityLabel="Track"><Text style={styles.btnPrimaryText}>Track</Text></TouchableOpacity>

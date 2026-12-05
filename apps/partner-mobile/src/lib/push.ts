@@ -95,7 +95,7 @@ export function openNotification(data: Record<string, any> | undefined) {
     if (type.startsWith('commission')) {
       goTab('/(tabs)/earnings');
     } else if (type === 'booking.soon' && data?.bookingId) {
-      router.push({ pathname: data.bookingType === 'walking' ? '/walk/[id]' : '/job/[id]', params: { id: String(data.bookingId) } } as any);
+      router.push({ pathname: '/job/[id]', params: { id: String(data.bookingId) } } as any);
     } else {
       // New or direct job requests, walk requests and everything else: the jobs list has the actions.
       goTab('/(tabs)/jobs');

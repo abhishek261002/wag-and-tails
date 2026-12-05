@@ -6,7 +6,7 @@ import {
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
-import { Icon, useFlyToCart, useProductLines, describeOptions } from '@wag/ui-mobile';
+import { Icon, useFlyToCart, useProductLines, describeOptions, inr } from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
 import { cart } from '../../src/store/cart';
 import { CartButton, type CartButtonControls } from '../../src/components/CartButton';
@@ -240,8 +240,8 @@ function CardPrice({ product, onShowOptions }: { product: any; onShowOptions: ()
     <>
       <View style={styles.priceRow}>
         {from && <Text style={styles.fromText}>From</Text>}
-        <Text style={styles.productPrice}>₹{price}</Text>
-        {mrp > price && <Text style={styles.productMrp}>₹{mrp}</Text>}
+        <Text style={styles.productPrice}>{inr(price)}</Text>
+        {mrp > price && <Text style={styles.productMrp}>{inr(mrp)}</Text>}
       </View>
       {several && (inCart ? (
         <TouchableOpacity

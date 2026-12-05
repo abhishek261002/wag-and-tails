@@ -244,10 +244,12 @@ export default function JobsScreen() {
     await load();
   };
 
-  const handleClaim = async (bookingId: string) => {
+  const handleClaim = async (bookingId: string, type?: string) => {
     setClaimingId(bookingId);
     try {
-      await wagApi.partner.claimJob(bookingId);
+      // A waiting walk request is accepted through the walking flow; grooming is claimed.
+      if (type === 'walking') await wagApi.partner.acceptWalkRequest(bookingId);
+      else await wagApi.partner.claimJob(bookingId);
       await load();
     } catch (err: any) {
       Alert.alert('Could not claim', err?.response?.data?.message ?? err?.message ?? 'Job may have been taken.');
@@ -351,7 +353,7 @@ export default function JobsScreen() {
                     key={job.bookingId}
                     job={job}
                     claiming={claimingId === job.bookingId}
-                    onClaim={() => handleClaim(job.bookingId)}
+                    onClaim={() => handleClaim(job.bookingId, job.type)}
                     onDecline={() => handleDecline(job.bookingId)}
                   />
                 ))

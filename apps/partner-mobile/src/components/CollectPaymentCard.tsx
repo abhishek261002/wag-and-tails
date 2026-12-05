@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Alert } from 'react-native';
-import { Button, Icon } from '@wag/ui-mobile';
+import { Button, Icon, inr } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../lib/api';
 
@@ -15,7 +15,7 @@ export function CollectPaymentCard({ bookingId, amount, onCollected }: { booking
   const collect = (method: 'cash' | 'upi') => {
     Alert.alert(
       method === 'cash' ? 'Cash received?' : 'UPI payment received?',
-      `Confirm you received ₹${amount} ${method === 'cash' ? 'in cash' : 'by UPI'} from the customer. This cannot be undone.`,
+      `Confirm you received ${inr(amount)} ${method === 'cash' ? 'in cash' : 'by UPI'} from the customer. This cannot be undone.`,
       [
         { text: 'Not yet', style: 'cancel' },
         {
@@ -40,7 +40,7 @@ export function CollectPaymentCard({ bookingId, amount, onCollected }: { booking
     <View style={styles.card}>
       <View style={styles.row}>
         <Icon name="wallet" size={18} color={colors.brandBrown} />
-        <Text style={styles.title}>Collect ₹{amount} from the customer</Text>
+        <Text style={styles.title}>Collect {inr(amount)} from the customer</Text>
       </View>
       <Text style={styles.sub}>The customer chose to pay after service. Take the payment, then mark it received to finish the job.</Text>
       <View style={styles.actions}>

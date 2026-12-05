@@ -7,6 +7,7 @@ import { WpConfigSyncService } from '../wp/wp-config-sync.service.js';
 import { WpOutboxService } from '../wp/wp-outbox.service.js';
 import { WpStoreService } from '../wp/wp-store.service.js';
 import { RefundApprovalsService } from '../payments/refund-approvals.service.js';
+import { PartnersService } from '../partners/partners.service.js';
 
 // The website plugin's panel pages (Partners, Partner money, Support, dashboard, customers, activity).
 // Server to server only: every call is signed with the connector secret (checkSigned), so a browser can never reach
@@ -24,7 +25,7 @@ function caller(src: Record<string, unknown> | undefined): PanelCaller {
 @SkipThrottle()
 @Controller('connector/panel')
 export class PanelController {
-  constructor(private panel: PanelService, private sync: WpConfigSyncService, private outbox: WpOutboxService, private store: WpStoreService, private refunds: RefundApprovalsService) {}
+  constructor(private panel: PanelService, private sync: WpConfigSyncService, private outbox: WpOutboxService, private store: WpStoreService, private refunds: RefundApprovalsService, private partnerSvc: PartnersService) {}
 
   /** Is the link healthy: last price-list copy, writes waiting or failed. Owner only (the plugin checks the role). */
   @Get('system')
@@ -76,6 +77,16 @@ export class PanelController {
     return this.refunds.waive(id, caller(b), b);
   }
 
+  /** The desk closes a job the customer asked the partner to stop, with the value of the work done (policy C7). */
+  @Post('jobs/:id/close-stopped')
+  @HttpCode(200)
+  async closeStopped(@Req() req: any, @Param('id', ParseUUIDPipe) id: string, @Body() b: Record<string, unknown>) {
+    checkSigned(req);
+    const c = caller(b);
+    const work = Number(b['workDone']);
+    return this.partnerSvc.closeStoppedJob(id, work, { id: '00000000-0000-0000-0000-000000000000', name: c.by });
+  }
+
   @Get('overview')
   overview(@Req() req: any) {
     checkSigned(req);
@@ -109,7 +120,7 @@ export class PanelController {
       case 'aadhaar-reveal': return this.panel.revealAadhaar(c, id);
       case 'aadhaar-delete': return this.panel.deleteAadhaar(c, id, b['reason']);
       case 'commission': return this.panel.setCommission(c, id, pick(b, ['commissionPct', 'commissionLimitOverride']));
-      case 'discount': return this.panel.addDiscount(c, id, pick(b, ['percent', 'startsAt', 'endsAt', 'note']));
+      case 'discount': return this.panel.addDiscount(c, id, pick(b, ['percent', 'partnerSharePct', 'startsAt', 'endsAt', 'note']));
       case 'dues-offline': return this.panel.duesOffline(c, id, pick(b, ['amount', 'note']));
       case 'dues-adjust': return this.panel.duesAdjust(c, id, pick(b, ['amount', 'note']));
       default: throw new BadRequestException('Unknown action');
@@ -133,7 +144,7 @@ export class PanelController {
   @HttpCode(200)
   setMoneySettings(@Req() req: any, @Body() b: Record<string, unknown>) {
     checkSigned(req);
-    return this.panel.setMoneySettings(caller(b), pick(b, ['defaultCommissionPct', 'commissionLimit', 'maxPartnerDiscountPct']));
+    return this.panel.setMoneySettings(caller(b), pick(b, ['defaultCommissionPct', 'commissionLimit', 'maxPartnerDiscountPct', 'partnerDiscountPartnerPct']));
   }
 
   @Post('money/reconcile')

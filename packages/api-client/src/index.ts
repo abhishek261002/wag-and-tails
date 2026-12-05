@@ -7,7 +7,7 @@ export { BookingsApi } from './bookings.api';
 export type { PaginatedResponse, BookingFilters, AvailableCoupon, CancelQuote, CancellationPolicyText, BookingMoney } from './bookings.api';
 export { StoreApi } from './store.api';
 export { PartnerApi } from './partner.api';
-export type { ToolMedia, ToolsResponse } from './partner.api';
+export type { ToolMedia, ToolsResponse, PartnerProblemInfo } from './partner.api';
 export { MessagingApi } from './messaging.api';
 export { AiApi } from './ai.api';
 export { PaymentsApi } from './payments.api';

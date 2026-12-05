@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Image, Animated } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon, QuantityStepper, useCart, useFlyToCart, cartErrorMessage, MAX_PER_LINE, PageState } from '@wag/ui-mobile';
+import { Button, Icon, QuantityStepper, useCart, useFlyToCart, cartErrorMessage, MAX_PER_LINE, PageState, inr } from '@wag/ui-mobile';
 import { cart } from '../../src/store/cart';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
@@ -82,8 +82,8 @@ export default function PartnerProductDetailScreen() {
         {isPartnerPrice && <View style={styles.tradeBadge}><Text style={styles.tradeText}>Partner price</Text></View>}
         <Text style={styles.productName}>{product.name}</Text>
         <View style={styles.priceRow}>
-          <Text style={styles.price}>₹{tradePrice}</Text>
-          {saving > 0 && <Text style={styles.mrp}>₹{struck}</Text>}
+          <Text style={styles.price}>{inr(tradePrice)}</Text>
+          {saving > 0 && <Text style={styles.mrp}>{inr(struck)}</Text>}
           {saving > 0 && (
             <View style={styles.discountBadge}>
               <Text style={styles.discountText}>{saving}% {isPartnerPrice ? 'below retail' : 'off'}</Text>
@@ -128,7 +128,7 @@ export default function PartnerProductDetailScreen() {
       <View style={styles.footer}>
         <View style={styles.footerPrice}>
           <Text style={styles.footerPriceLabel}>{isPartnerPrice ? 'Partner price' : 'Price'}</Text>
-          <Text style={styles.footerPriceValue}>₹{tradePrice}</Text>
+          <Text style={styles.footerPriceValue}>{inr(tradePrice)}</Text>
         </View>
         {inCart > 0 ? (
           <>

@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { inr } from '@wag/ui-mobile';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, radii } from '@wag/design-tokens';
@@ -51,7 +52,7 @@ export default function WebsiteBookingsScreen() {
               </View>
               <Text style={styles.meta}>{b.date} · {b.slot}</Text>
               {b.pet ? <Text style={styles.meta}>{b.pet}</Text> : null}
-              <Text style={styles.meta}>₹{b.total}{b.payMode ? ` · ${b.payMode}` : ''} · {b.source} · {b.ref}{b.groomer ? ` · ${b.groomer}` : ''}</Text>
+              <Text style={styles.meta}>{inr(b.total)}{b.payMode ? ` · ${b.payMode}` : ''} · {b.source} · {b.ref}{b.groomer ? ` · ${b.groomer}` : ''}</Text>
             </TouchableOpacity>
           )}
           ListEmptyComponent={<Text style={styles.empty}>No website or phone bookings with this number yet.</Text>}

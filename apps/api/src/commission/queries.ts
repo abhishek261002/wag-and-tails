@@ -4,6 +4,8 @@ export interface EffectiveSettings {
   defaultCommissionPct: number;
   commissionLimit: number;
   maxPartnerDiscountPct: number;
+  /** How much of a partner discount the partner pays when a discount does not say (100 = all of it). */
+  partnerDiscountPartnerPct: number;
 }
 
 export async function loadSettings(prisma: PrismaService): Promise<EffectiveSettings> {
@@ -12,6 +14,7 @@ export async function loadSettings(prisma: PrismaService): Promise<EffectiveSett
     defaultCommissionPct: Number(s.defaultCommissionPct),
     commissionLimit: Number(s.commissionLimit),
     maxPartnerDiscountPct: Number(s.maxPartnerDiscountPct),
+    partnerDiscountPartnerPct: Number(s.partnerDiscountPartnerPct),
   };
 }
 
@@ -28,19 +31,43 @@ export async function loadDues(prisma: PrismaService, partnerIds: string[]): Pro
   return map;
 }
 
-/** Discount percent currently valid for each partner (active status, inside its window). */
-export async function loadActiveDiscounts(prisma: PrismaService, partnerIds: string[], now = new Date()): Promise<Map<string, number>> {
-  const map = new Map<string, number>();
+export interface ActiveOffer { pct: number; partnerSharePct: number }
+
+/** The discount each partner is offering right now (active, inside its window), with how much of it the partner pays. */
+export async function loadActiveOffers(prisma: PrismaService, partnerIds: string[], now = new Date()): Promise<Map<string, ActiveOffer>> {
+  const map = new Map<string, ActiveOffer>();
   if (!partnerIds.length) return map;
   const rows = await prisma.partnerDiscount.findMany({
     where: { partnerId: { in: partnerIds }, status: 'active', startsAt: { lte: now }, endsAt: { gte: now } },
     orderBy: { createdAt: 'asc' },
   });
-  for (const r of rows) map.set(r.partnerId, Number(r.percent)); // newest wins
+  for (const r of rows) map.set(r.partnerId, { pct: Number(r.percent), partnerSharePct: Number(r.partnerSharePct) }); // newest wins
   return map;
+}
+
+/** Discount percent currently valid for each partner (active status, inside its window). */
+export async function loadActiveDiscounts(prisma: PrismaService, partnerIds: string[], now = new Date()): Promise<Map<string, number>> {
+  const offers = await loadActiveOffers(prisma, partnerIds, now);
+  return new Map([...offers].map(([id, o]) => [id, o.pct]));
 }
 
 export const limitFor = (override: unknown, settings: EffectiveSettings) =>
   override == null ? settings.commissionLimit : Number(override);
 
 export const isOverLimit = (due: number, limit: number) => limit > 0 && due >= limit;
+
+/**
+ * The discount a customer really gets for picking this partner: active, inside its window, not above the allowed
+ * maximum, and not for a salaried team partner (their jobs have no split).
+ */
+export async function partnerOfferFor(prisma: PrismaService, partnerId: string | null | undefined): Promise<ActiveOffer | null> {
+  if (!partnerId) return null;
+  const [p, settings, offers] = await Promise.all([
+    prisma.partnerProfile.findUnique({ where: { userId: partnerId }, select: { employmentType: true } }),
+    loadSettings(prisma),
+    loadActiveOffers(prisma, [partnerId]),
+  ]);
+  const offer = offers.get(partnerId);
+  if (!p || p.employmentType === 'team' || !offer || offer.pct > settings.maxPartnerDiscountPct) return null;
+  return offer;
+}

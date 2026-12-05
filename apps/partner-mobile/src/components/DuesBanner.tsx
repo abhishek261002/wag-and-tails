@@ -2,12 +2,11 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, Alert } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import type { DuesStatus } from '@wag/shared-types';
-import { Button, Icon } from '@wag/ui-mobile';
+import { Button, Icon, inr } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../lib/api';
 import { payWithProvider } from '../lib/razorpay';
 
-const inr = (n: number) => `₹${Math.round(n * 100) / 100}`;
 
 /**
  * Commission the partner owes the company for jobs paid directly to them (pay-after-service). At the

@@ -16,7 +16,7 @@ export interface CancelledBooking {
   couponCode: string | null;
 }
 
-export type FeeKind = 'late_cancel' | 'walk_now' | 'walker_arrived' | 'unavailable';
+export type FeeKind = 'late_cancel' | 'walk_now' | 'walker_arrived' | 'unavailable' | 'stopped';
 
 const rs = (n: number) => `₹${Number.isInteger(n) ? n.toLocaleString('en-IN') : n.toFixed(2)}`;
 
@@ -118,7 +118,7 @@ export class CancelMoneyService {
     const rows = await this.prisma.customerFee.findMany({ where: { customerId, status: 'owed' }, orderBy: { createdAt: 'asc' } });
     if (!rows.length) return [];
     const day = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
-    const name: Record<string, string> = { late_cancel: 'Late cancellation fee', walk_now: 'Cancellation fee', walker_arrived: 'Walker arrived fee', unavailable: 'Missed visit fee' };
+    const name: Record<string, string> = { late_cancel: 'Late cancellation fee', walk_now: 'Cancellation fee', walker_arrived: 'Walker arrived fee', unavailable: 'Missed visit fee', stopped: 'Work completed' };
     if (rows.length > 3) return [{ label: `Earlier cancellation charges (${rows.length})`, price: round2(rows.reduce((s, f) => s + Number(f.amount), 0)) }];
     return rows.map((f) => ({ label: `${name[f.kind] ?? 'Cancellation fee'} (${day(f.createdAt)})`, price: Number(f.amount) }));
   }

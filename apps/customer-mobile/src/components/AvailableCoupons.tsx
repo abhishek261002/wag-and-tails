@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { inr } from '@wag/ui-mobile';
 import { format } from 'date-fns';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import type { AvailableCoupon } from '@wag/api-client';
@@ -14,8 +15,8 @@ interface Props {
 }
 
 function offerText(c: AvailableCoupon): string {
-  const base = c.discountType === 'percent' ? `${c.discountValue}% off` : `₹${c.discountValue} off`;
-  return c.discountType === 'percent' && c.maxDiscount ? `${base} up to ₹${c.maxDiscount}` : base;
+  const base = c.discountType === 'percent' ? `${c.discountValue}% off` : `${inr(c.discountValue)} off`;
+  return c.discountType === 'percent' && c.maxDiscount ? `${base} up to ${inr(c.maxDiscount)}` : base;
 }
 
 /**
@@ -49,7 +50,7 @@ export function AvailableCoupons({ service, orderValue, appliedCode, onApply }: 
           <View key={c.code} style={[styles.card, !c.eligible && styles.cardLocked, applied && styles.cardApplied]}>
             <View style={styles.info}>
               <Text style={styles.code}>{c.code}</Text>
-              <Text style={styles.offer}>{offerText(c)}{c.eligible && c.discount > 0 ? ` · you save ₹${c.discount}` : ''}</Text>
+              <Text style={styles.offer}>{offerText(c)}{c.eligible && c.discount > 0 ? ` · you save ${inr(c.discount)}` : ''}</Text>
               {!!c.description && <Text style={styles.desc} numberOfLines={2}>{c.description}</Text>}
               <Text style={[styles.meta, !c.eligible && styles.reason]}>
                 {c.eligible ? `Valid till ${format(new Date(c.validUntil), 'd MMM yyyy')}` : c.reason}

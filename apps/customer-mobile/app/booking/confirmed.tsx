@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Share, Animated, ScrollView, Alert } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, LiveMapView, Icon, PageState } from '@wag/ui-mobile';
+import { Button, LiveMapView, Icon, PageState, inr, paymentLabel } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { useLiveRoute } from '../../src/hooks/useLiveRoute';
 import { wagApi } from '../../src/lib/api';
@@ -151,6 +151,12 @@ export default function BookingConfirmedScreen() {
   const who = booking.type === 'walking' ? 'walker' : 'groomer';
   const headline = headlineFor(booking);
 
+  // A walk booked for later is not being searched yet: walkers are alerted shortly before the walk.
+  const bookedForLater = booking.type === 'walking' && booking.status === 'confirmed';
+  const walkTime = booking.scheduledAt
+    ? new Date(booking.scheduledAt).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+    : '';
+
   if (isWaiting) {
     return (
       <SafeAreaView style={styles.safe}>
@@ -160,11 +166,13 @@ export default function BookingConfirmedScreen() {
               <Icon name="paw" size={44} color={colors.white} />
             </View>
           </Animated.View>
-          <Text style={styles.headline}>Fetching your partner…</Text>
+          <Text style={styles.headline}>{bookedForLater ? 'Walk booked' : 'Fetching your partner…'}</Text>
           <Text style={styles.sub}>
-            {booking?.type === 'walking'
-              ? 'We\'ve notified walkers near you. This usually takes a couple of minutes.'
-              : 'We\'ve notified groomers near you. This usually takes a couple of minutes.'}
+            {bookedForLater
+              ? `${walkTime ? `Booked for ${walkTime}. ` : ''}We will alert walkers about 30 minutes before, and tell you as soon as one accepts.`
+              : booking?.type === 'walking'
+                ? 'We\'ve notified walkers near you. This usually takes a couple of minutes.'
+                : 'We\'ve notified groomers near you. This usually takes a couple of minutes.'}
           </Text>
           <TouchableOpacity style={styles.supportBtn} onPress={contactSupport} accessibilityRole="button" accessibilityLabel="Contact support about this booking">
             <Icon name="help" size={17} color={colors.brandBrown} />
@@ -230,8 +238,8 @@ export default function BookingConfirmedScreen() {
               <ReceiptRow label="Scheduled" value={format(new Date(booking.scheduledAt), 'EEE, d MMM yyyy · h:mm a')} />
             )}
             <ReceiptRow label="Address" value={booking.addressLine} />
-            <ReceiptRow label="Total" value={`₹${booking.total}`} bold />
-            <ReceiptRow label="Payment" value={booking.paymentMethod?.replace(/_/g, ' ')} />
+            <ReceiptRow label="Total" value={`${inr(booking.total)}`} bold />
+            <ReceiptRow label="Payment" value={paymentLabel(booking.paymentMethod)} />
           </View>
         )}
 

@@ -16,6 +16,8 @@ export interface BookingConfig {
 }
 export interface WebsiteQuote {
   base: number; subtotal: number; coupon: string; discount: number; pointsUsed: number; ptsDiscount: number; total: number;
+  /** The chosen partner's own discount, taken off first (0 when there is none). */
+  partnerPct?: number; partnerDisc?: number;
   points: number; mins: number; cityId: string; cityName: string;
   /** Charges from earlier cancellations already inside subtotal and total. */
   fees?: { lines: { label: string; price: number }[]; total: number };
@@ -34,7 +36,7 @@ export class WebsiteApi {
     return this.client.get('/config/booking');
   }
 
-  quote(input: { packageId: string; addressId: string; cityId?: string; couponCode?: string; usePoints?: boolean; addOnIds?: string[]; petId?: string }): Promise<WebsiteQuote> {
+  quote(input: { packageId: string; addressId: string; cityId?: string; couponCode?: string; usePoints?: boolean; addOnIds?: string[]; petId?: string; partnerId?: string }): Promise<WebsiteQuote> {
     return this.client.post('/grooming/quote', input);
   }
 

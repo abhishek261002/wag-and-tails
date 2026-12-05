@@ -137,7 +137,7 @@ function wt_default_config() {
 			'polNoShowRefundPct'     => 50,
 			'polNoShowVisitFee'      => 350,
 			'polPartnerWithdrawHours' => 5,
-			'polPartnerPenalty'      => 200,
+			'polPartnerPenalty'      => 0,
 			'polPartnerLateMins'     => 30,
 			'polPartnerOftenCount'   => 3,
 			'polPartnerOftenDays'    => 30,

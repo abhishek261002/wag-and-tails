@@ -220,7 +220,8 @@ export function serviceStopped(i: StopInput): Decision {
     return mk({ outcome: charged > 0 ? 'fee' : 'free', fee: charged, refund: round2(Math.max(0, i.paid - charged)), partnerPay: charged,
       reason: 'You pay for the work completed.' });
   }
-  return mk({ outcome: charged > 0 ? 'fee' : 'free', fee: charged, partnerPay: charged, partnerPayWhenCollected: charged > 0,
+  // Pay after service: the charge goes onto the next booking and the partner is paid once it is collected.
+  return mk({ outcome: charged > 0 ? 'fee' : 'free', fee: charged, feeOnNextBooking: charged > 0, partnerPay: charged, partnerPayWhenCollected: charged > 0,
     reason: 'You pay for the work completed.' });
 }
 
@@ -228,6 +229,20 @@ export function serviceStopped(i: StopInput): Decision {
 
 /** Reasons that carry no penalty (5.3). The rest are penalised when late or frequent. */
 export const NO_PENALTY_WITHDRAW_REASONS = ['unsafe_pet_or_premises'] as const;
+/** What a partner can pick when giving a job back (5.3). Only the first carries no penalty. */
+export const PARTNER_WITHDRAW_REASONS: { code: string; label: string }[] = [
+  { code: 'unsafe_pet_or_premises', label: 'Unsafe pet or premises' },
+  { code: 'unwell', label: 'I am unwell' },
+  { code: 'vehicle_breakdown', label: 'Vehicle breakdown' },
+  { code: 'emergency', label: 'Family or personal emergency' },
+  { code: 'other', label: 'Something else' },
+];
+/** What a partner can pick when stopping a job that has started (4.4 to 4.6). */
+export const PARTNER_STOP_REASONS: { code: StopKind; label: string }[] = [
+  { code: 'unsafe_pet', label: 'The pet is aggressive or unsafe' },
+  { code: 'pet_unwell', label: 'The pet became unwell' },
+  { code: 'customer_request', label: 'The customer asked me to stop' },
+];
 
 export interface WithdrawInput {
   scheduledAt: Date | null;
@@ -263,6 +278,12 @@ export function partnerLate(i: { scheduledAt: Date | null; now: Date; paid: numb
   const late = !i.arrived && !!i.scheduledAt && minsBetween(i.scheduledAt, i.now) >= r.partnerLateMins;
   if (!late) return { ...mk({ outcome: 'not_allowed', reason: 'Your partner is not late yet.' }), available: false };
   return { ...freeAndFull(i.paid, `Your partner is more than ${r.partnerLateMins} minutes late, so you can cancel free.`, true), available: true };
+}
+
+/** The desk waives the charge for an emergency (7.3): nothing charged, everything back, no proof needed. */
+export function waivedCancel(paid: number, emergency: string): Decision {
+  const label = emergency.replace(/_/g, ' ');
+  return freeAndFull(paid, `The charge was waived by our team (${label}).`);
 }
 
 /** Cancelled by the partner or by Wag & Tails: a full refund and everything back (9.3, 9.4). */

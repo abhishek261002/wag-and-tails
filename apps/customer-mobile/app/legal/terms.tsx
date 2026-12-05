@@ -3,8 +3,11 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { goBack } from '../../src/lib/nav';
+import { PolicyBody, usePolicy } from '../../src/components/CancelSheet';
 
 export default function TermsScreen() {
+  // The cancellation and refund rules are read from the live policy, so the terms always say what the app does.
+  const { policy, failed } = usePolicy(true);
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
@@ -20,10 +23,10 @@ export default function TermsScreen() {
         <Text style={styles.body}>By using Wag & Tails, you agree to these Terms of Service. If you do not agree, please discontinue use immediately.</Text>
         <Text style={styles.heading}>2. Services</Text>
         <Text style={styles.body}>Wag & Tails provides pet grooming, dog walking, and pet supplies delivery services. Services are subject to availability and partner acceptance.</Text>
-        <Text style={styles.heading}>3. Bookings & Cancellations</Text>
-        <Text style={styles.body}>You can reschedule or cancel free up to 3 hours before your slot. Cancellations made within 3 hours of the slot, or a visit where the groomer arrives and nobody is available, are not refunded, but we will reschedule the visit once at no extra charge. Wag & Tails reserves the right to cancel bookings due to partner unavailability, with a full refund.</Text>
+        <Text style={styles.heading}>3. Bookings, Cancellations & Refunds</Text>
+        <PolicyBody policy={policy} failed={failed} />
         <Text style={styles.heading}>4. Payments</Text>
-        <Text style={styles.body}>All payments are processed securely. Refunds for cancelled services are returned to the original payment method within 5–7 business days.</Text>
+        <Text style={styles.body}>All payments are processed securely. Refunds follow the cancellation policy above and go back to your original payment method.</Text>
         <Text style={styles.heading}>5. Partner Conduct</Text>
         <Text style={styles.body}>All Wag & Tails partners are background-verified. However, you are encouraged to review partner profiles and ratings before booking.</Text>
         <Text style={styles.heading}>6. Liability</Text>

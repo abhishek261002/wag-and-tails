@@ -1,10 +1,11 @@
 import { DEFAULT_APP_RULES, setAppRules } from '../wp/wp-link.js';
 import {
-  stageOf, customerCancel, reschedule, customerUnavailable, serviceStopped, partnerWithdraw, partnerLate, cancelledByUs,
+  stageOf, customerCancel, reschedule, customerUnavailable, serviceStopped, partnerWithdraw, PARTNER_WITHDRAW_REASONS, PARTNER_STOP_REASONS, NO_PENALTY_WITHDRAW_REASONS, partnerLate, cancelledByUs,
   noPartnerPlan, mustPayOnline, canWaive, refundTimingText, cancelOrder, codAllowed, REFUND_RULES,
 } from './cancellation-policy.js';
 
-const R = DEFAULT_APP_RULES;
+// Penalties are off by default until the client confirms the amount; the tests check the rules with the planned ₹200.
+const R = { ...DEFAULT_APP_RULES, partnerPenalty: 200 };
 // Saturday 10:00 appointment, used in the plan's examples.
 const appt = new Date('2026-12-05T10:00:00+05:30');
 const before = (hours: number) => new Date(appt.getTime() - hours * 3_600_000);
@@ -26,7 +27,7 @@ describe('rules from the plugin', () => {
     expect(r.freeCancelHours).toBe(72);
     expect(r.lateCancelFee).toBe(0);
     expect(r.noShowRefundPct).toBe(100);
-    expect(r.partnerPenalty).toBe(200); // not sent: the default
+    expect(r.partnerPenalty).toBe(0); // not sent: the default (penalties are off until the client confirms)
   });
 });
 
@@ -247,5 +248,17 @@ describe('G, H, K. waivers, refunds and store', () => {
   it('K5: cash on delivery is switched off after 2 refusals', () => {
     expect(codAllowed(1, R)).toBe(true);
     expect(codAllowed(2, R)).toBe(false);
+  });
+});
+
+describe('partner-side lists and stopped jobs paid after service', () => {
+  it('a stopped job paid after service puts the work done on the next booking', () => {
+    const d = serviceStopped({ kind: 'customer_request', mode: 'after', paid: 0, total: 1200, workDone: 500 });
+    expect(d).toMatchObject({ fee: 500, feeOnNextBooking: true, partnerPay: 500, partnerPayWhenCollected: true });
+  });
+  it('only "unsafe pet or premises" is listed as a no-penalty reason, and every listed reason exists', () => {
+    expect(NO_PENALTY_WITHDRAW_REASONS).toEqual(['unsafe_pet_or_premises']);
+    expect(PARTNER_WITHDRAW_REASONS.map((r) => r.code)).toEqual(['unsafe_pet_or_premises', 'unwell', 'vehicle_breakdown', 'emergency', 'other']);
+    expect(PARTNER_STOP_REASONS.map((r) => r.code)).toEqual(['unsafe_pet', 'pet_unwell', 'customer_request']);
   });
 });

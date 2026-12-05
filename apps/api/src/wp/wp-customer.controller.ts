@@ -9,6 +9,7 @@ import { WpConfigSyncService } from './wp-config-sync.service.js';
 import { selfServiceCutoffHours } from '../bookings/bookings.service.js';
 import { cancellationPolicyText } from '../policy/cancel-quote.js';
 import { CancelMoneyService } from '../policy/cancel-money.service.js';
+import { partnerOfferFor } from '../commission/queries.js';
 
 // Customer app (A1, B8): booking setup from the website, a price quote, points, website booking history, complaints.
 
@@ -64,7 +65,7 @@ export class WpCustomerController {
   /** The website's price for a grooming booking (city price, coupon, points), before booking. */
   @Post('grooming/quote')
   @Roles('customer')
-  async quote(@CurrentUser() user: { sub: string }, @Body() body: { packageId?: string; addressId?: string; cityId?: string; couponCode?: string; usePoints?: boolean; addOnIds?: string[]; petId?: string }) {
+  async quote(@CurrentUser() user: { sub: string }, @Body() body: { packageId?: string; addressId?: string; cityId?: string; couponCode?: string; usePoints?: boolean; addOnIds?: string[]; petId?: string; partnerId?: string }) {
     if (!this.wp.enabled) throw new BadRequestException('Quotes come from the website, which is not connected');
     const pkg = body?.packageId ? await this.prisma.groomingPackage.findUnique({ where: { id: body.packageId } }) : null;
     if (!pkg?.wpId) throw new NotFoundException('Package not found');
@@ -73,8 +74,11 @@ export class WpCustomerController {
     const pet = body.petId ? await this.prisma.pet.findFirst({ where: { id: body.petId, customerId: user.sub } }) : null;
     const addOns = body.addOnIds?.length ? await this.prisma.addOn.findMany({ where: { id: { in: body.addOnIds }, isActive: true } }) : [];
     const feeLines = await this.money.owedLines(user.sub);
+    // Only a chosen partner's own discount counts (the same rule the booking uses).
+    const offer = await partnerOfferFor(this.prisma, body.partnerId);
     const q = await this.wp.quote({
       cityId: city.id, pkgWpId: pkg.wpId, petType: pet?.species === 'cat' ? 'Cat' : 'Dog', coupon: body.couponCode, usePts: !!body.usePoints,
+      partnerPct: offer?.pct ?? 0,
       phone: await this.phone(user.sub), extras: [...addOns.map((a) => ({ name: a.name, price: Number(a.price) })), ...feeLines.map((f) => ({ name: f.label, price: f.price }))],
     });
     return { ...q, cityId: city.id, cityName: city.name, fees: { lines: feeLines, total: feeLines.reduce((s, f) => s + f.price, 0) } };

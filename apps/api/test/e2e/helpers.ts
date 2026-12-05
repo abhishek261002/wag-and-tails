@@ -176,6 +176,7 @@ export function resetWorld() {
   // Charges and refunds left by earlier runs would be added to this run's bills and switch pay-after off.
   sql(`delete from customer_fees`);
   sql(`delete from refund_requests`);
+  sql(`delete from partner_withdrawals`);
 }
 export const userId = (phone: string) => sql(`select id from users where phone='${phone}'`);
 

@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Badge, Icon, useElapsedSeconds, PageState } from '@wag/ui-mobile';
+import { Button, Card, Badge, Icon, useElapsedSeconds, PageState, inr, paymentLabel } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { format } from 'date-fns';
@@ -14,8 +14,8 @@ import { LiveTrackingTile } from '../../src/components/LiveTrackingTile';
 import { CodeTile } from '../../src/components/CodeTile';
 import { CancelSheet, TeamSheet } from '../../src/components/CancelSheet';
 import type { BookingMoney, CancelQuote } from '@wag/api-client';
+import { canPayNow, heldUntil, payForBooking } from '../../src/lib/payAgain';
 
-const inr = (n: number) => `₹${Number.isInteger(n) ? n.toLocaleString('en-IN') : n.toFixed(2)}`;
 
 const STATUS_LABELS: Record<string, string> = {
   draft: 'Draft',
@@ -127,6 +127,44 @@ export default function BookingDetailScreen() {
     await load();
   };
 
+  // The groomer gave the job back: the customer picks what happens next.
+  const [choosingNext, setChoosingNext] = useState(false);
+  const chooseAfterWithdrawal = async (choice: 'find_someone' | 'new_time' | 'cancel') => {
+    if (!id) return;
+    if (choice === 'new_time') { router.push({ pathname: '/booking/reschedule', params: { id } } as any); return; }
+    setChoosingNext(true);
+    try {
+      await wagApi.bookings.chooseAfterWithdrawal(id, choice);
+    } catch (err: any) {
+      Alert.alert('Could not save your choice', err?.response?.data?.message ?? err?.message ?? 'Please try again.');
+    } finally {
+      setChoosingNext(false);
+      await load();
+    }
+  };
+
+  // An unpaid online booking: pay it from here, on the same booking.
+  const [paying, setPaying] = useState(false);
+  const payNow = async () => {
+    if (!booking) return;
+    setPaying(true);
+    try {
+      await payForBooking(booking.id, `${booking.packageName ?? 'Grooming'} for ${booking.petName ?? 'your pet'}`);
+      await load();
+    } catch (err: any) {
+      Alert.alert('Payment didn\'t go through', err?.response?.data?.message ?? err?.message ?? 'Please try again. No money was taken.');
+      await load();
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  const handleCall = () => {
+    const phone: string | undefined = booking?.partner?.user?.phone;
+    if (!phone) return;
+    Linking.openURL(`tel:${phone}`).catch(() => Alert.alert('Could not open the dialer', phone));
+  };
+
   const handleMessage = () => {
     router.push({ pathname: '/messaging/[bookingId]', params: { bookingId: id! } } as any);
   };
@@ -153,9 +191,13 @@ export default function BookingDetailScreen() {
   const walkMinutes = booking.durationMinutes ?? 30;
   const endCodeReady = isGrooming || walkSeconds >= walkMinutes * 60;
   const partnerWord = isGrooming ? 'groomer' : 'walker';
+  const unpaidNow = canPayNow(booking);
+  const until = heldUntil(booking.createdAt);
+  const partnerPhone: string | undefined = booking.partner?.user?.phone;
   const partnerName = booking.partner?.user?.profile
     ? `${booking.partner.user.profile.firstName} ${booking.partner.user.profile.lastName}`
     : null;
+  const canContact = !!partnerName && !isCompleted && !isCancelled;
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -175,7 +217,7 @@ export default function BookingDetailScreen() {
               <Icon name={isGrooming ? 'scissors' : 'route'} size={22} color={colors.marigoldDark} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.statusTitle}>{STATUS_LABELS[booking.status] ?? booking.status}</Text>
+              <Text style={styles.statusTitle}>{unpaidNow ? 'Waiting for payment' : (STATUS_LABELS[booking.status] ?? booking.status)}</Text>
               <Text style={styles.bookingId}>Booking #{booking.id.slice(-8).toUpperCase()}</Text>
             </View>
             <Badge
@@ -184,6 +226,28 @@ export default function BookingDetailScreen() {
             />
           </View>
         </Card>
+
+        {/* The groomer cannot make it: say sorry and let the customer choose (policy 5.4, 5.5). */}
+        {(booking as any).withdrawChoice === 'pending' || (booking as any).withdrawChoice === 'new_time' ? (
+          <View style={styles.payCard}>
+            <Text style={styles.payTitle}>We're sorry, your groomer can't make it</Text>
+            <Text style={styles.paySub}>Tell us what you'd like. If you cancel, you get a full refund and your coupon and points back.</Text>
+            <Button onPress={() => chooseAfterWithdrawal('find_someone')} loading={choosingNext} fullWidth>Find someone else</Button>
+            <Button variant="outline" onPress={() => chooseAfterWithdrawal('new_time')} fullWidth style={{ marginTop: spacing[2] }}>Choose a new time</Button>
+            <Button variant="outline" onPress={() => chooseAfterWithdrawal('cancel')} fullWidth style={{ marginTop: spacing[2] }}>Cancel with a full refund</Button>
+          </View>
+        ) : null}
+
+        {/* An online booking nobody has paid for yet: pay it here, on this same booking. */}
+        {unpaidNow && (
+          <View style={styles.payCard}>
+            <Text style={styles.payTitle}>Pay to keep your slot</Text>
+            <Text style={styles.paySub}>
+              {until ? `Your time is held until ${format(until, 'h:mm a').toLowerCase()}. After that it may be given to someone else.` : 'Your time is held for a short while. After that it may be given to someone else.'}
+            </Text>
+            <Button onPress={payNow} loading={paying} fullWidth>{`Pay ${inr(booking.total)} now`}</Button>
+          </View>
+        )}
 
         {/* A cancelled booking: where the refund or the charge stands. */}
         {isCancelled && money && (money.refund || money.fee) && (
@@ -319,20 +383,33 @@ export default function BookingDetailScreen() {
             <Row label="Name" value={partnerName} />
             {booking.partner?.rating != null && <Row label="Rating" value={(booking.partner.reviewCount ?? 0) > 0 ? `${Number(booking.partner.rating).toFixed(1)} ★ (${booking.partner.reviewCount})` : 'New'} />}
             <Row label="Jobs done" value={`${booking.partner.completedJobs ?? 0} jobs`} />
+            {canContact && (
+              <View style={styles.contactRow}>
+                {!!partnerPhone && (
+                  <Button onPress={handleCall} variant="outline" style={{ flex: 1 }} leftIcon={<Icon name="phone" size={16} color={colors.brandBrown} />}>
+                    {`Call ${booking.partner?.user?.profile?.firstName ?? ''}`.trim()}
+                  </Button>
+                )}
+                <Button onPress={handleMessage} variant="outline" style={{ flex: 1 }} leftIcon={<Icon name="chat" size={16} color={colors.brandBrown} />}>
+                  Message
+                </Button>
+              </View>
+            )}
           </Section>
         )}
 
         {/* Payment receipt */}
         <Section title="Receipt">
-          <Row label="Subtotal" value={`₹${booking.subtotal}`} />
-          {booking.discountSource === 'partner' ? (
-            <Row label={`Partner discount (${Number(booking.partnerDiscountPct)}%)`} value={`-₹${booking.partnerDiscountAmount}`} valueColor={colors.success} />
-          ) : Number(booking.discount) > 0 ? (
-            <Row label="Coupon discount" value={`-₹${booking.discount}`} valueColor={colors.success} />
-          ) : null}
-          {Number(booking.feesAmount ?? 0) > 0 && <Row label="Earlier cancellation charges" value={`+₹${booking.feesAmount}`} />}
-          <Row label={booking.paymentMethod === 'cash_after_service' ? 'You pay the partner' : 'Total'} value={`₹${booking.total}`} bold />
-          <Row label="Payment" value={booking.paymentMethod?.replace(/_/g, ' ') ?? '—'} />
+          <Row label="Subtotal" value={`${inr(booking.subtotal)}`} />
+          {(booking.discountSource === 'partner' || booking.discountSource === 'stacked') && Number(booking.partnerDiscountAmount) > 0 && (
+            <Row label={`${partnerName ? partnerName.split(' ')[0] + "'s partner" : 'Partner'} discount (${Number(booking.partnerDiscountPct)}%)`} value={`-${inr(booking.partnerDiscountAmount)}`} valueColor={colors.success} />
+          )}
+          {booking.discountSource !== 'partner' && Number(booking.discount) > 0 && (
+            <Row label={booking.wpRef ? 'Coupon and points' : 'Coupon discount'} value={`-${inr(booking.discount)}`} valueColor={colors.success} />
+          )}
+          {Number(booking.feesAmount ?? 0) > 0 && <Row label="Earlier cancellation charges" value={`+${inr(booking.feesAmount)}`} />}
+          <Row label={booking.paymentMethod === 'cash_after_service' ? 'You pay the partner' : 'Total'} value={`${inr(booking.total)}`} bold />
+          <Row label="Payment" value={paymentLabel(booking.paymentMethod) || '—'} />
           <Row label="Status" value={booking.paymentStatus ?? '—'} />
         </Section>
 
@@ -358,17 +435,6 @@ export default function BookingDetailScreen() {
 
         {/* Actions */}
         <View style={styles.actions}>
-          {partnerName && !isCompleted && !isCancelled && (
-            <Button
-              onPress={handleMessage}
-              variant="outline"
-              fullWidth
-              leftIcon={<Icon name="chat" size={16} color={colors.brandBrown} />}
-              style={styles.actionBtn}
-            >
-              Message Partner
-            </Button>
-          )}
           {RESCHEDULABLE.includes(booking.status) && (
             <Button
               onPress={handleReschedule}
@@ -475,6 +541,10 @@ const styles = StyleSheet.create({
   timelineNote: { fontFamily: 'Inter', fontSize: 12, color: colors.textSecondary, fontStyle: 'italic' },
   actions: { gap: spacing[3], marginTop: spacing[2] },
   actionBtn: {},
+  payCard: { backgroundColor: colors.marigoldBg, borderRadius: radii.xl, padding: spacing[4], marginBottom: spacing[4], borderWidth: 1, borderColor: colors.marigold },
+  payTitle: { fontFamily: 'Inter', fontSize: 15, fontWeight: '800', color: colors.textPrimary },
+  paySub: { fontFamily: 'Inter', fontSize: 13, color: colors.textSecondary, lineHeight: 19, marginTop: 4, marginBottom: spacing[3] },
+  contactRow: { flexDirection: 'row', gap: spacing[3], marginTop: spacing[3] },
   moneyCard: { backgroundColor: colors.biscuitLighter, borderRadius: radii.xl, padding: spacing[4], marginBottom: spacing[4] },
   moneyTitle: { fontFamily: 'Inter', fontSize: 15, fontWeight: '800', color: colors.textPrimary },
   moneySub: { fontFamily: 'Inter', fontSize: 12.5, color: colors.textSecondary, lineHeight: 18, marginTop: 3 },

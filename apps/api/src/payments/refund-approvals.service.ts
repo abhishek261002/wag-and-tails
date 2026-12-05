@@ -37,16 +37,24 @@ export class RefundApprovalsService {
       select: { id: true, wpRef: true, type: true, petName: true, scheduledAt: true, total: true, paymentMethod: true, customer: { select: { phone: true, profile: { select: { firstName: true, lastName: true } } } } },
     });
     const byId = new Map(bookings.map((b) => [b.id, b]));
+    // Store orders cancelled by the customer.
+    const orders = await this.prisma.storeOrder.findMany({
+      where: { id: { in: rows.map((r) => r.orderId).filter((x): x is string => !!x) } },
+      select: { id: true, orderNumber: true, total: true, paymentMethod: true, customerName: true, customerPhone: true },
+    });
+    const orderById = new Map(orders.map((o) => [o.id, o]));
     return {
       pendingCount: await this.prisma.refundRequest.count({ where: { status: 'pending' } }),
       refundDays: refundTimingText(),
       items: rows.map((r) => {
         const b = r.bookingId ? byId.get(r.bookingId) : undefined;
+        const o = r.orderId ? orderById.get(r.orderId) : undefined;
         return {
           id: r.id, status: r.status, mode: r.mode, amount: Number(r.amount), amountAsked: Number(r.amountAsked), reason: r.reason,
           note: r.note, upiRef: r.upiRef, failureReason: r.failureReason, decidedBy: r.decidedByName, decidedAt: r.decidedAt, createdAt: r.createdAt,
-          booking: b ? { id: b.id, ref: b.wpRef, type: b.type, petName: b.petName, scheduledAt: b.scheduledAt, total: Number(b.total), paymentMethod: b.paymentMethod } : null,
-          customer: b ? { name: `${b.customer.profile?.firstName ?? ''} ${b.customer.profile?.lastName ?? ''}`.trim() || 'Customer', phone: b.customer.phone } : null,
+          booking: b ? { id: b.id, ref: b.wpRef, type: b.type, petName: b.petName, scheduledAt: b.scheduledAt, total: Number(b.total), paymentMethod: b.paymentMethod }
+            : o ? { id: o.id, ref: `Order ${o.orderNumber}`, type: 'store order', petName: 'Store order', scheduledAt: null, total: Number(o.total), paymentMethod: o.paymentMethod } : null,
+          customer: o ? { name: o.customerName, phone: o.customerPhone } : b ? { name: `${b.customer.profile?.firstName ?? ''} ${b.customer.profile?.lastName ?? ''}`.trim() || 'Customer', phone: b.customer.phone } : null,
         };
       }),
     };
@@ -73,6 +81,9 @@ export class RefundApprovalsService {
       // Everything paid has gone back: the booking shows as refunded.
       if (r.bookingId && (await this.prisma.payment.findUnique({ where: { id: r.paymentId } }))?.status === 'refunded') {
         await this.prisma.booking.update({ where: { id: r.bookingId }, data: { paymentStatus: 'refunded' } }).catch(() => {});
+      }
+      if (r.orderId && (await this.prisma.payment.findUnique({ where: { id: r.paymentId } }))?.status === 'refunded') {
+        await this.prisma.storeOrder.update({ where: { id: r.orderId }, data: { paymentStatus: 'refunded' } }).catch(() => {});
       }
       await this.notifications.sendPush(r.customerId, {
         title: 'Your refund is on its way',

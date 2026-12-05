@@ -6,7 +6,7 @@ import {
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { PetAvatar, Card, Icon } from '@wag/ui-mobile';
+import { PetAvatar, Card, Icon, inr } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import type { Pet, GroomingBooking, WalkingBooking } from '@wag/shared-types';
@@ -283,7 +283,7 @@ export default function HomeScreen() {
                       </View>
                     </View>
                     <View style={styles.rebookBottom}>
-                      <Text style={styles.rebookPrice}>₹{Number((b as any).total ?? 0)}</Text>
+                      <Text style={styles.rebookPrice}>{inr(Number((b as any).total ?? 0))}</Text>
                       <TouchableOpacity style={styles.rebookBadge} onPress={() => rebook(b)} accessibilityLabel="Rebook">
                         <Text style={styles.rebookBadgeText}>Rebook</Text>
                       </TouchableOpacity>

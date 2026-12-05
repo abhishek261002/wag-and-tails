@@ -183,7 +183,32 @@ export function cancellationPolicyText(r: AppRules = appRules()): { sections: { 
       },
       {
         title: 'If we cancel, or your partner is late',
-        lines: [`If we cancel, or your partner is more than ${r.partnerLateMins} minutes late, you get a full refund and your coupon and points back.`],
+        lines: [
+          `If we cancel, or your partner is more than ${r.partnerLateMins} minutes late, you get a full refund and your coupon and points back.`,
+          'If your groomer cannot make it, we are sorry. You can choose to find someone else, pick a new time, or cancel with a full refund.',
+        ],
+      },
+      {
+        title: 'If nobody accepts',
+        lines: [
+          `Walk Now: if no walker accepts within ${r.walkNowSearchMins} minutes, the request closes and you are not charged.`,
+          `Walk for later: we tell you ${r.walkLaterWarnHours} hours before if no walker has accepted, and close it ${r.walkLaterCloseMins} minutes before.`,
+          `Grooming: we tell you ${hoursText(r.groomingWarnHours)} before if we are still finding a groomer. At the appointment time our team calls you to agree a new time, or you cancel with a full refund.`,
+        ],
+      },
+      {
+        title: 'At your door',
+        lines: [
+          `If nobody is home, your partner waits ${r.noShowMins} minutes and tries to reach you. For grooming paid online, ${r.noShowRefundPct}% is refunded. If you pay after the service, a ${rs(r.noShowVisitFee)} visit fee is added to your next booking.`,
+          'If your pet is not safe to handle or becomes unwell, the service stops and you are not charged. If you ask us to stop partway, you pay for the work completed.',
+        ],
+      },
+      {
+        title: 'Store orders',
+        lines: [
+          'You can cancel a whole order from its page until it is dispatched. If you paid online, your refund is approved by our team first.',
+          `Cash on delivery is switched off after ${r.codRefusalLimit} orders refused at the door.`,
+        ],
       },
       {
         title: 'Refunds',
