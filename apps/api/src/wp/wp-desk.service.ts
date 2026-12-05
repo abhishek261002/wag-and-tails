@@ -3,6 +3,7 @@ import { ModuleRef } from '@nestjs/core';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { WpJobsService } from './wp-jobs.service.js';
 import { isOverLimit, limitFor, loadDues, loadSettings } from '../commission/queries.js';
+import { istToDate } from './wp-link.js';
 
 // What the staff desk (inside the WordPress panel) asks the backend for: partners who can take a booking,
 // assigning or changing the partner (decisions 1A, 13A; flows 5.2), and the live map of today's jobs (5.6).
@@ -67,6 +68,48 @@ export class WpDeskService {
       (x.distanceKm ?? 999) - (y.distanceKm ?? 999) || y.rating - x.rating
     );
     return { ref, city, status: b.status, partnerId: b.partnerId, partners: list };
+  }
+
+  /**
+   * Groomers a website customer may pick before booking: approved, in the customer's city, taking this kind of pet, not over
+   * their dues limit and free around that time. Only a short name is shown (first name and last initial), never a phone number.
+   */
+  async choosable(q: { city?: string; petType?: string; date?: string; start?: string; lat?: string; lng?: string }) {
+    const species = q.petType === 'Cat' ? 'cat' : 'dog';
+    const cityRow = q.city ? await this.prisma.wpCity.findUnique({ where: { id: String(q.city) } }) : null;
+    if (!cityRow) return { partners: [] };
+    const at = istToDate(q.date, q.start);
+    const partners = await this.prisma.partnerProfile.findMany({
+      where: { status: 'approved', modes: { has: 'grooming' }, petSpecies: { has: species }, city: { equals: cityRow.name, mode: 'insensitive' } },
+      include: { user: { include: { profile: true } } },
+      take: 60,
+    });
+    const ids = partners.map((p) => p.userId);
+    const [settings, dues] = await Promise.all([loadSettings(this.prisma), loadDues(this.prisma, ids)]);
+    const clashes = ids.length && at
+      ? await this.prisma.booking.findMany({
+          where: { partnerId: { in: ids }, status: { in: [...ACTIVE] }, scheduledAt: { gt: new Date(at.getTime() - 2 * 3600_000), lt: new Date(at.getTime() + 2 * 3600_000) } },
+          select: { partnerId: true },
+        })
+      : [];
+    const busy = new Set(clashes.map((c) => c.partnerId));
+    const lat = Number(q.lat), lng = Number(q.lng);
+    const list = partners
+      .filter((p) => !busy.has(p.userId))
+      .filter((p) => !(p.employmentType !== 'team' && isOverLimit(dues.get(p.userId) ?? 0, limitFor(p.commissionLimitOverride, settings))))
+      .map((p) => {
+        const first = p.user?.profile?.firstName?.trim() ?? '';
+        const last = p.user?.profile?.lastName?.trim() ?? '';
+        return {
+          id: p.userId,
+          name: first ? `${first}${last ? ' ' + last[0]!.toUpperCase() + '.' : ''}` : 'Groomer',
+          rating: Number(p.rating ?? 0),
+          jobs: p.completedJobs,
+          distanceKm: Number.isFinite(lat) && Number.isFinite(lng) && lat !== 0 && p.currentLat != null && p.currentLng != null ? km(p.currentLat, p.currentLng, lat, lng) : null,
+        };
+      });
+    list.sort((x, y) => y.rating - x.rating || y.jobs - x.jobs || (x.distanceKm ?? 999) - (y.distanceKm ?? 999));
+    return { partners: list.slice(0, 12) };
   }
 
   /** Assign (or change) the partner from the desk. The old partner is told; the new one gets "Job assigned to you". */

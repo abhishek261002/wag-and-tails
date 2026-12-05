@@ -11,6 +11,8 @@ import { WpJobsService } from './wp-jobs.service.js';
 import { WpStoreService } from './wp-store.service.js';
 import { splitJob } from '../commission/money.js';
 import { CancelMoneyService } from '../policy/cancel-money.service.js';
+import { isOverLimit, limitFor, loadDues, loadSettings } from '../commission/queries.js';
+import { bookingCities, servesCity } from '../common/city.js';
 import { cancelledByUs } from '../policy/cancellation-policy.js';
 import { appRules, channelForSource, dateToIst, dobFromAge, escalationDeadline, istToDate, toAppPhone, toPluginPhone } from './wp-link.js';
 
@@ -224,6 +226,8 @@ export class WpIngestService {
     const discount = websiteDiscounts(rec);
     const notes = [rec.notes, rec.customNote].filter((s) => typeof s === 'string' && s.trim()).join(' · ') || null;
     const now = new Date();
+    // "Choose a groomer" on the website form: the request goes to that groomer first; if they cannot take it, to everyone.
+    const pick = await this.chosenGroomer(rec['wantPartner'], pet.species, bookingCities(address.city, cityName));
 
     try {
       const booking = await this.prisma.booking.create({
@@ -258,7 +262,8 @@ export class WpIngestService {
           wpStatus: rec.status ?? null,
           trackToken: randomBytes(12).toString('base64url'),
           escalateAt: escalationDeadline(now, scheduledAt),
-          statusHistory: { create: { status: 'needs_partner', changedBy: customerId, note: `From the ${rec.source ?? 'website'} (${rec.id})` } },
+          ...(pick.partnerId ? { assignmentMode: 'specific' as const, requestedPartnerId: pick.partnerId } : {}),
+          statusHistory: { create: { status: 'needs_partner', changedBy: customerId, note: `From the ${rec.source ?? 'website'} (${rec.id})${pick.note ? '. ' + pick.note : ''}` } },
         },
       });
       await this.jobs.announce(booking.id);
@@ -268,6 +273,23 @@ export class WpIngestService {
       if ((e as any)?.code === 'P2002') return { action: 'stale' }; // created by a concurrent event
       throw e;
     }
+  }
+
+  /**
+   * The groomer a website customer picked, if that groomer can still take it (approved, this city, this kind of pet, under
+   * their dues limit). Anything else (no pick, an unknown or unsuitable groomer) means "find instantly".
+   */
+  private async chosenGroomer(want: unknown, species: string, cities: string[]): Promise<{ partnerId: string | null; note: string }> {
+    if (typeof want !== 'string' || !/^[0-9a-f-]{36}$/i.test(want)) return { partnerId: null, note: '' };
+    const p = await this.prisma.partnerProfile.findUnique({ where: { userId: want }, include: { user: { include: { profile: true } } } });
+    const name = p?.user?.profile ? `${p.user.profile.firstName} ${p.user.profile.lastName}`.trim() : 'a groomer';
+    const dues = p ? (await loadDues(this.prisma, [want])).get(want) ?? 0 : 0;
+    const settings = p ? await loadSettings(this.prisma) : null;
+    const ok = !!p && p.status === 'approved' && p.modes.includes('grooming') && (p.petSpecies as string[]).includes(species)
+      && servesCity(p.city, cities) && !(p.employmentType !== 'team' && settings && isOverLimit(dues, limitFor(p.commissionLimitOverride, settings)));
+    return ok
+      ? { partnerId: want, note: `The customer chose ${name}` }
+      : { partnerId: null, note: 'The customer chose a groomer who could not take it, so it went to everyone' };
   }
 
   /** Desk or website changes to a booking that already has a job. */

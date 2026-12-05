@@ -152,6 +152,58 @@ function wt_api_apps_unassign( $in ) {
 	return wt_apps_call( 'POST', 'connector/desk/unassign', array(), array( 'ref' => $b['id'], 'by' => wt_desk_name() ) );
 }
 
+/**
+ * Public: groomers a website customer may pick on the booking form (free at the chosen time, in their city, for their pet).
+ * Only short names and a rating come back. Answers are kept for a minute, and one visitor can ask only so often.
+ */
+function wt_api_partners( $in ) {
+	if ( ! wt_apps_on() ) {
+		return array( 'partners' => array() ); // apps not connected: the form just offers "any groomer"
+	}
+	$city = sanitize_text_field( (string) ( $in['city'] ?? '' ) );
+	$date = sanitize_text_field( (string) ( $in['date'] ?? '' ) );
+	$time = sanitize_text_field( (string) ( $in['start'] ?? '' ) );
+	if ( ! wt_find( wt_config()['cities'], 'id', $city ) || ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) || ! preg_match( '/^\d{2}:\d{2}$/', $time ) ) {
+		return array( 'partners' => array() );
+	}
+	$ip   = 'wt_pcip_' . md5( (string) ( $_SERVER['REMOTE_ADDR'] ?? '' ) );
+	$hits = (int) get_transient( $ip );
+	if ( $hits >= 40 ) {
+		return wt_err( 'Too many requests. Please wait a few minutes.', 'wt_429', 429 );
+	}
+	set_transient( $ip, $hits + 1, 600 );
+	$q = array( 'city' => $city, 'date' => $date, 'petType' => 'Cat' === ( $in['petType'] ?? '' ) ? 'Cat' : 'Dog', 'start' => $time );
+	if ( isset( $in['lat'], $in['lng'] ) && is_numeric( $in['lat'] ) && is_numeric( $in['lng'] ) ) {
+		$q['lat'] = (string) round( (float) $in['lat'], 3 );
+		$q['lng'] = (string) round( (float) $in['lng'], 3 );
+	}
+	$key = 'wt_pc_' . md5( wp_json_encode( $q ) );
+	$hit = get_transient( $key );
+	if ( false !== $hit ) {
+		return $hit;
+	}
+	$res = wt_apps_call( 'GET', 'connector/desk/choosable', $q );
+	if ( is_wp_error( $res ) ) {
+		return array( 'partners' => array() );
+	}
+	$out = array();
+	foreach ( array_slice( (array) ( $res['partners'] ?? array() ), 0, 12 ) as $p ) {
+		if ( ! is_array( $p ) || ! preg_match( '/^[0-9a-f\-]{36}$/i', (string) ( $p['id'] ?? '' ) ) ) {
+			continue;
+		}
+		$out[] = array(
+			'id'         => strtolower( $p['id'] ),
+			'name'       => mb_substr( sanitize_text_field( (string) ( $p['name'] ?? 'Groomer' ) ), 0, 40 ),
+			'rating'     => round( (float) ( $p['rating'] ?? 0 ), 1 ),
+			'jobs'       => (int) ( $p['jobs'] ?? 0 ),
+			'distanceKm' => isset( $p['distanceKm'] ) && is_numeric( $p['distanceKm'] ) ? round( (float) $p['distanceKm'], 1 ) : null,
+		);
+	}
+	$out = array( 'partners' => $out );
+	set_transient( $key, $out, 60 );
+	return $out;
+}
+
 /** Live map: staff see their own city only. */
 function wt_api_apps_live( $in ) {
 	$scope = wt_desk_city();

@@ -413,7 +413,7 @@ const SLOTC = {};
 const STEPS = ['Package', 'Date & time', 'Details & payment'];
 function newDraft() {
   const u = role === 'customer' ? B.user : {}, pr = (role === 'customer' && B.user.profile) || {}, pet = (pr.pets || [])[0] || {};
-  return {step: 1, city: S.city, pkg: '', name: pr.name || u.name || '', email: pr.email || u.email || '', phone: u.phone || '', address: pr.address || '', pincode: pr.pincode || '', petType: pet.type || 'Dog', breed: pet.breed || '', gender: pet.gender || '', age: String(pet.age || '').replace(/\D+$/, '').trim(), ageUnit: 'years', aggression: '', lat: typeof pr.lat === 'number' ? pr.lat : null, lng: typeof pr.lng === 'number' ? pr.lng : null, date: '', start: '', slotLabel: '', addons: [], coupon: '', pay: db.settings.razorpayOn ? 'online' : 'later', usePts: false};
+  return {step: 1, city: S.city, pkg: '', name: pr.name || u.name || '', email: pr.email || u.email || '', phone: u.phone || '', address: pr.address || '', pincode: pr.pincode || '', petType: pet.type || 'Dog', breed: pet.breed || '', gender: pet.gender || '', age: String(pet.age || '').replace(/\D+$/, '').trim(), ageUnit: 'years', aggression: '', lat: typeof pr.lat === 'number' ? pr.lat : null, lng: typeof pr.lng === 'number' ? pr.lng : null, date: '', start: '', slotLabel: '', addons: [], coupon: '', pay: db.settings.razorpayOn ? 'online' : 'later', usePts: false, wantPartner: '', wantName: '', wantKey: '', pickOpen: false};
 }
 const pkgsFor = b => db.packages.filter(p => p.pet === 'Both' || p.pet === b.petType);
 function bookTotals(b) {
@@ -491,8 +491,38 @@ function stepBody() {
         <div id="map" role="application" aria-label="Map: tap to set your location"></div>
         <p class="small muted">Map data © OpenStreetMap contributors.</p>
       </div>
+      ${partnerSection()}
       <div class="stepnav"><button type="button" class="btn ghost" data-act="bk-step" data-v="2">Back</button><span></span></div>
     </div>`;
+}
+/* "Who should come?": any groomer (default, fastest) or one the customer picks from those free at their time. */
+const PC = {key: '', list: null, loading: false};
+const partnerKey = b => [b.city, b.petType, b.date, b.start].join('|');
+function loadPartners() {
+  const b = BK, key = partnerKey(b);
+  if (PC.key === key && (PC.list || PC.loading)) return;
+  PC.key = key; PC.list = null; PC.loading = true;
+  const q = {city: b.city, petType: b.petType, date: b.date, start: b.start};
+  if (b.lat != null && b.lng != null) { q.lat = b.lat; q.lng = b.lng; }
+  api('partners', {q}).then(r => { if (PC.key === key) PC.list = Array.isArray(r.partners) ? r.partners : []; })
+    .catch(() => { if (PC.key === key) PC.list = []; })
+    .finally(() => { if (PC.key === key) PC.loading = false; refreshPartners(); });
+}
+function refreshPartners() { const el = $('#bk-partners'); if (el && BK && BK.step === 3) el.innerHTML = partnerBody(); }
+function partnerSection() { return `<div class="formsec"><h3>Who should come? <small>optional</small></h3><div id="bk-partners" class="stack" style="gap:12px">${partnerBody()}</div></div>`; }
+function partnerBody() {
+  const b = BK, open = !!b.pickOpen;
+  const sw = `<div class="pickrow"><div><b>Any available groomer</b><span class="small muted">Fastest. We ask every groomer near you.</span></div><button type="button" class="tog ${open ? '' : 'on'}" role="switch" aria-checked="${open ? 'false' : 'true'}" aria-label="Any available groomer" data-act="bk-any"></button></div>`;
+  if (!open) return sw + `<button type="button" class="linkbtn small" style="align-self:flex-start" data-act="bk-any">Prefer someone in particular? Choose a groomer ▾</button>`;
+  let list;
+  if (PC.loading || !PC.list) list = '<p class="loading small">Finding groomers who are free at your time…</p>';
+  else if (!PC.list.length) list = '<p class="muted small">No groomer can be picked for this time. Switch back to "Any available groomer" and we will ask everyone near you.</p>';
+  else list = `<div class="pcards">${PC.list.map(p => `<button type="button" class="pcard ${b.wantPartner === p.id ? 'on' : ''}" data-act="bk-partner" data-v="${esc(p.id)}" aria-pressed="${b.wantPartner === p.id}">
+      <span class="pav" aria-hidden="true">${esc(p.name.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'G')}</span><b>${esc(p.name)}</b>
+      <small>${p.jobs > 0 ? `${p.rating > 0 ? p.rating.toFixed(1) + ' ★ · ' : ''}${p.jobs} grooms` : 'New groomer'}${p.distanceKm != null ? ` · ${p.distanceKm} km` : ''}</small>
+      <i>${b.wantPartner === p.id ? 'Selected ✓' : 'Select'}</i></button>`).join('')}</div>
+      <p class="small muted">If your groomer cannot take it, or does not answer in time, we ask every groomer near you and let you know.</p>`;
+  return sw + list;
 }
 const dayFull = (city, d) => ((B.blockedDays || {})[city] || []).includes(d);
 const slotKey = (city, date, pkg) => `${city}|${date}|${pkg}`;
@@ -537,6 +567,7 @@ function bookSummary() {
     <div style="margin-top:12px">
       <div class="sumline"><span>${p ? esc(p.name) : '<span class="muted">Choose a package</span>'}</span><span class="num">${p && mrpOf(p, b.city) > t.base ? `<s class="mrp">${money(mrpOf(p, b.city))}</s> ` : ''}${money(t.base)}</span></div>
       ${b.addons.map(id => { const x = prod(id); return x ? `<div class="sumline small"><span>${esc(x.name)} <button type="button" class="linkbtn small" data-act="addon" data-id="${x.id}">remove</button></span><span class="num">${money(x.price)}</span></div>` : ''; }).join('')}
+      ${b.wantPartner ? `<div class="sumline small"><span>Your groomer</span><span>${esc(b.wantName)}</span></div>` : ''}
       ${t.discount ? `<div class="sumline" style="color:var(--ok)"><span>Coupon ${esc(b.coupon.toUpperCase())}</span><span class="num">−${money(t.discount)}</span></div>` : ''}
       ${t.ptsAmt ? `<div class="sumline" style="color:var(--ok)"><span>Reward points (${t.ptsUsed})</span><span class="num">−${money(t.ptsAmt)}</span></div>` : ''}
       <div class="sumline total"><span>Total</span><span class="num">${money(t.total)}</span></div>
@@ -564,6 +595,9 @@ function mbarHtml() {
 function refreshSummary() { const el = $('#bk-summary'); if (el) el.innerHTML = bookSummary(); const m = $('#bk-mbar'); if (m) m.innerHTML = mbarHtml(); }
 function goStep(n) {
   BK.step = n;
+  // A pick was made for one date and time: if those changed, the groomer may no longer be free, so the choice starts again.
+  if (BK.wantKey && BK.wantKey !== partnerKey(BK)) { BK.wantPartner = ''; BK.wantName = ''; BK.wantKey = ''; }
+  if (BK.pickOpen && n === 3) loadPartners();
   if (MAP) { MAP.remove(); MAP = null; MARK = null; }
   const main = $('#bk-main'); if (!main) { render(); return; }
   main.innerHTML = stepBody(); refreshSummary();
@@ -609,6 +643,7 @@ function validateBooking(b) {
   if (!/^\d{6}$/.test(b.pincode)) return 'Pincode must be 6 digits.';
   if (b.address.trim().length < 8) return 'Enter your full address.';
   if (b.lat == null) return 'Pin your location on the map, or tap "Use my current location".';
+  if (b.pickOpen && !b.wantPartner) return 'Choose a groomer, or switch back to "Any available groomer".';
   if (b.coupon && t.cmsg) return t.cmsg;
   return '';
 }
@@ -668,6 +703,7 @@ function pageBooked() {
     <div class="sumline"><span>Package</span><b>${esc(pkgLabel(b))}</b></div>
     <div class="sumline"><span>Pet</span><b>${esc(b.petType)} · ${esc(b.breed)} · ${esc(b.gender)}</b></div>
     <div class="sumline"><span>When</span><b>${fmtDate(b.date)}, ${esc(b.slot)}</b></div>
+    ${b.wantName ? `<div class="sumline"><span>Groomer you chose</span><b>${esc(b.wantName)}</b></div>` : ''}
     <div class="sumline"><span>Where</span><b style="text-align:right">${esc(b.address)}, ${esc(cityName(b.city))} ${esc(b.pincode)}</b></div>
     <div class="sumline"><span>Payment</span><b>${b.payStatus === 'Paid' ? 'Paid online' : 'Pay after service'}</b></div>
     <div class="sumline total"><span>Total</span><span class="num">${money(b.total)}</span></div>
@@ -1414,6 +1450,15 @@ document.addEventListener('click', async e => {
       }
       refreshSummary(); break; }
     case 'bk-step': { const n = Number(v); if (n < BK.step) goStep(n); break; }
+    case 'bk-any': {
+      if (BK.pickOpen) { BK.pickOpen = false; BK.wantPartner = ''; BK.wantName = ''; BK.wantKey = ''; }
+      else { BK.pickOpen = true; loadPartners(); }
+      refreshPartners(); refreshSummary(); break; }
+    case 'bk-partner': {
+      const p = (PC.list || []).find(x => x.id === v); if (!p) break;
+      if (BK.wantPartner === p.id) { BK.wantPartner = ''; BK.wantName = ''; BK.wantKey = ''; }
+      else { BK.wantPartner = p.id; BK.wantName = p.name; BK.wantKey = partnerKey(BK); }
+      refreshPartners(); refreshSummary(); break; }
     case 'bk-date': { BK.date = v; BK.start = ''; BK.slotLabel = ''; const di = $('#bk-date'); if (di) di.value = v; document.querySelectorAll('.day').forEach(d => d.classList.toggle('on', d.dataset.v === v)); const el = $('#bk-slots'); if (el) el.innerHTML = slotGrid(); refreshSummary(); break; }
     case 'locate': {
       const l = $('#bk-loc'); l.textContent = 'Finding you…';

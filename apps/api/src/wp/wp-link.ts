@@ -136,6 +136,7 @@ export const FLAG_TEXT: Record<string, string> = {
   reconfirm_lapsed: 'Groomer did not confirm the new time',
   call_customer: 'No groomer: call the customer to agree a new time',
   withdrew: 'Groomer withdrew: waiting for the customer to choose',
+  chosen_unavailable: 'The groomer the customer chose did not accept: sent to all groomers',
 };
 
 /** The job status shown on the desk card for our booking status. */

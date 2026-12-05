@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator, Pressable } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { format, isToday, isTomorrow } from 'date-fns';
@@ -9,6 +9,9 @@ import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 
 type Scope = 'upcoming' | 'past';
 type TypeFilter = 'all' | 'grooming' | 'walking';
+/** How far to look: 0 = no limit. Upcoming reads "Next 7 days", Past reads "Last 7 days". */
+type Days = 0 | 7 | 30 | 60 | 90;
+const DAY_CHOICES: Days[] = [7, 30, 60, 90];
 
 const PAGE_SIZE = 15;
 const POLL_MS = 15_000;
@@ -51,6 +54,9 @@ function partnerLine(b: any): string {
 export default function BookingsScreen() {
   const [scope, setScope] = useState<Scope>('upcoming');
   const [type, setType] = useState<TypeFilter>('all');
+  const [days, setDays] = useState<Days>(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [rowBottom, setRowBottom] = useState(0);
   const [items, setItems] = useState<any[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -67,7 +73,7 @@ export default function BookingsScreen() {
   // older bookings that were scrolled to. A response for an older tab/filter is discarded.
   const refresh = useCallback(async (quiet = false) => {
     const mine = ++request.current;
-    const key = `${scope}|${type}`;
+    const key = `${scope}|${type}|${days}`;
     if (shownFor.current !== key) {
       shownFor.current = key;
       pages.current = 1;
@@ -78,7 +84,7 @@ export default function BookingsScreen() {
     try {
       const count = pages.current;
       const results = await Promise.all(Array.from({ length: count }, (_, i) =>
-        wagApi.bookings.list({ scope, type: type === 'all' ? undefined : type, page: i + 1, pageSize: PAGE_SIZE })));
+        wagApi.bookings.list({ scope, type: type === 'all' ? undefined : type, days: days || undefined, page: i + 1, pageSize: PAGE_SIZE })));
       // Superseded, or another page was added while this was on its way: the next refresh covers it.
       if (mine !== request.current || pages.current !== count) return;
       const seen = new Set<string>();
@@ -90,7 +96,7 @@ export default function BookingsScreen() {
     } finally {
       if (mine === request.current) setLoading(false);
     }
-  }, [scope, type]);
+  }, [scope, type, days]);
 
   const loadMore = useCallback(async () => {
     if (loadingMore || loading || items.length >= total) return;
@@ -98,7 +104,7 @@ export default function BookingsScreen() {
     const next = pages.current + 1;
     setLoadingMore(true);
     try {
-      const res = await wagApi.bookings.list({ scope, type: type === 'all' ? undefined : type, page: next, pageSize: PAGE_SIZE });
+      const res = await wagApi.bookings.list({ scope, type: type === 'all' ? undefined : type, days: days || undefined, page: next, pageSize: PAGE_SIZE });
       if (mine !== request.current) return;
       setItems((cur) => {
         const seen = new Set(cur.map((b) => b.id));
@@ -108,7 +114,7 @@ export default function BookingsScreen() {
       setTotal(res.total);
     } catch { /* the next scroll retries */ }
     finally { setLoadingMore(false); }
-  }, [loadingMore, loading, items.length, total, scope, type]);
+  }, [loadingMore, loading, items.length, total, scope, type, days]);
 
   // Reload on focus and every 15 s while visible, so a partner accepting or setting off shows without a refresh.
   useFocusEffect(useCallback(() => {
@@ -137,19 +143,29 @@ export default function BookingsScreen() {
       {/* The two tabs that matter */}
       <View style={styles.tabs}>
         {(['upcoming', 'past'] as Scope[]).map((s) => (
-          <TouchableOpacity key={s} style={[styles.tab, scope === s && styles.tabActive]} onPress={() => setScope(s)} accessibilityRole="tab" accessibilityState={{ selected: scope === s }}>
+          <TouchableOpacity key={s} style={[styles.tab, scope === s && styles.tabActive]} onPress={() => { setScope(s); setMenuOpen(false); }} accessibilityRole="tab" accessibilityState={{ selected: scope === s }}>
             <Text style={[styles.tabText, scope === s && styles.tabTextActive]}>{s === 'upcoming' ? 'Upcoming' : 'Past'}</Text>
           </TouchableOpacity>
         ))}
       </View>
 
       {/* Quiet secondary filter */}
-      <View style={styles.filters}>
+      <View style={styles.filters} onLayout={(e) => setRowBottom(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}>
         {(['all', 'grooming', 'walking'] as TypeFilter[]).map((f) => (
           <TouchableOpacity key={f} onPress={() => setType(f)} style={[styles.filter, type === f && styles.filterActive]} accessibilityRole="button" accessibilityState={{ selected: type === f }}>
             <Text style={[styles.filterText, type === f && styles.filterTextActive]}>{f === 'all' ? 'All' : f === 'grooming' ? 'Grooming' : 'Walking'}</Text>
           </TouchableOpacity>
         ))}
+        {/* How far to look, at the end of the same row: one small dropdown for both Upcoming and Past */}
+        <TouchableOpacity
+          onPress={() => setMenuOpen((o) => !o)}
+          style={[styles.dayPill, days > 0 && styles.dayPillOn]}
+          accessibilityRole="button"
+          accessibilityLabel={days ? `Showing ${scope === 'upcoming' ? 'the next' : 'the last'} ${days} days. Change` : 'Choose how many days to show'}
+          accessibilityState={{ expanded: menuOpen }}
+        >
+          <Text style={[styles.dayPillText, days > 0 && styles.dayPillTextOn]}>{days ? `${days} days` : 'Any time'} ▾</Text>
+        </TouchableOpacity>
       </View>
 
       <FlatList
@@ -164,10 +180,17 @@ export default function BookingsScreen() {
           : failed ? (
             <TouchableOpacity onPress={() => refresh()}><Text style={styles.error}>Could not load your bookings. Tap to try again.</Text></TouchableOpacity>
           ) : (
+            days > 0 ? (
+              <View style={styles.empty}>
+                <Text style={styles.emptyTitle}>{`Nothing in the ${scope === 'upcoming' ? 'next' : 'last'} ${days} days`}</Text>
+                <TouchableOpacity onPress={() => setDays(0)} accessibilityRole="button"><Text style={styles.emptyLink}>{scope === 'upcoming' ? 'Show all upcoming' : 'Show all past'}</Text></TouchableOpacity>
+              </View>
+            ) : (
             <View style={styles.empty}>
               <Text style={styles.emptyTitle}>{scope === 'upcoming' ? 'Nothing coming up' : 'No past bookings yet'}</Text>
               <Text style={styles.emptyBody}>{scope === 'upcoming' ? 'Book a groom or a walk and it will show up here.' : 'Finished and cancelled bookings appear here.'}</Text>
             </View>
+            )
           )
         }
         ListFooterComponent={loadingMore ? <ActivityIndicator style={{ marginVertical: spacing[4] }} color={colors.brandBrown} /> : null}
@@ -214,6 +237,24 @@ export default function BookingsScreen() {
           );
         }}
       />
+
+      {menuOpen && (
+        <>
+          {/* Tapping anywhere else closes the list */}
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setMenuOpen(false)} accessibilityLabel="Close the list" />
+          <View style={[styles.menu, { top: rowBottom + 4 }]}>
+            {[...DAY_CHOICES, 0 as Days].map((d) => {
+              const label = d ? `${scope === 'upcoming' ? 'Next' : 'Last'} ${d} days` : scope === 'upcoming' ? 'All upcoming' : 'All past';
+              return (
+                <TouchableOpacity key={d} style={styles.menuRow} onPress={() => { setDays(d); setMenuOpen(false); }} accessibilityRole="radio" accessibilityState={{ selected: days === d }}>
+                  <Text style={[styles.menuText, days === d && styles.menuTextOn]}>{label}</Text>
+                  <View style={[styles.radio, days === d && styles.radioOn]}>{days === d && <View style={styles.radioDot} />}</View>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        </>
+      )}
     </SafeAreaView>
   );
 }
@@ -235,6 +276,18 @@ const styles = StyleSheet.create({
   filterActive: { backgroundColor: colors.biscuitLight },
   filterText: { fontFamily: 'Inter', fontSize: 12.5, fontWeight: '600', color: colors.textMuted },
   filterTextActive: { color: colors.brandBrown, fontWeight: '800' },
+  dayPill: { marginLeft: 'auto', paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999, borderWidth: 1, borderColor: colors.borderMedium, backgroundColor: colors.white },
+  dayPillOn: { backgroundColor: colors.brandBrown, borderColor: colors.brandBrown },
+  dayPillText: { fontFamily: 'Inter', fontSize: 12.5, fontWeight: '700', color: colors.textSecondary },
+  dayPillTextOn: { color: colors.white },
+  menu: { position: 'absolute', right: spacing[5], width: 196, backgroundColor: colors.white, borderRadius: radii.lg, paddingHorizontal: spacing[3], paddingVertical: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 8 },
+  menuRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
+  menuText: { fontFamily: 'Inter', fontSize: 14.5, color: colors.textPrimary },
+  menuTextOn: { fontWeight: '800' },
+  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: colors.borderMedium, alignItems: 'center', justifyContent: 'center' },
+  radioOn: { borderColor: colors.brandBrown },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.brandBrown },
+  emptyLink: { fontFamily: 'Inter', fontSize: 14, fontWeight: '800', color: colors.brandBrown, marginTop: spacing[3] },
 
   list: { paddingHorizontal: spacing[5], paddingTop: spacing[3], paddingBottom: spacing[10], gap: spacing[3] },
   error: { fontFamily: 'Inter', fontSize: 14, color: colors.error, textAlign: 'center', marginTop: spacing[8] },

@@ -185,7 +185,8 @@ export function cancellationPolicyText(r: AppRules = appRules()): { sections: { 
         title: 'If we cancel, or your partner is late',
         lines: [
           `If we cancel, or your partner is more than ${r.partnerLateMins} minutes late, you get a full refund and your coupon and points back.`,
-          'If your groomer cannot make it, we are sorry. You can choose to find someone else, pick a new time, or cancel with a full refund.',
+          'If the groomer you chose cannot make it, we are sorry. You can choose to find someone else, pick a new time, or cancel with a full refund.',
+          'If you booked with "find instantly" and your groomer cannot make it, we send the booking straight to the other groomers near you and tell you. Your time slot does not change.',
         ],
       },
       {

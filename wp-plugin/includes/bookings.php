@@ -158,7 +158,13 @@ function wt_clean_web_booking( $in ) {
 		'addons'     => array_map( 'intval', (array) ( $in['addons'] ?? array() ) ),
 		'pay'        => 'online' === ( $in['pay'] ?? '' ) ? 'online' : 'later',
 		'usePts'     => ! empty( $in['usePts'] ),
+		// "Choose a groomer" (optional): the apps' backend checks the pick again and falls back to "any groomer" if it cannot be used.
+		'wantPartner' => preg_match( '/^[0-9a-f\-]{36}$/i', (string) ( $in['wantPartner'] ?? '' ) ) ? strtolower( (string) $in['wantPartner'] ) : '',
+		'wantName'    => wt_str( $in, 'wantName', 40 ),
 	);
+	if ( '' === $b['wantPartner'] ) {
+		$b['wantName'] = '';
+	}
 	$breeds = isset( $c['breeds'][ $b['petType'] ] ) ? $c['breeds'][ $b['petType'] ] : array();
 	if ( ! in_array( $b['breed'], $breeds, true ) ) {
 		return wt_err( "Select your pet's breed." );

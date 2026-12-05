@@ -64,6 +64,7 @@ function wt_register_routes() {
 	$routes = array(
 		array( 'POST', 'bookings', $public, 'wt_create_web_booking_locked' ),
 		array( 'POST', 'bookings/verify', $public, 'wt_verify_web_booking' ),
+		array( 'GET', 'partners', $public, 'wt_api_partners' ),
 		array( 'POST', 'walks', $public, 'wt_api_walk' ),
 		array( 'POST', 'insurance', $public, 'wt_api_insurance' ),
 		array( 'POST', 'contact', $public, 'wt_api_contact' ),

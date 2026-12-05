@@ -133,7 +133,7 @@ export class PartnerApi {
 
   // Decline a job a customer reserved for you specifically.
   /** "Release job": the partner cannot do it after all (before arriving). It is offered to everyone again. */
-  releaseJob(bookingId: string, reason: string, note?: string): Promise<{ released: true; penalty?: number; penaltyReason?: string | null }> {
+  releaseJob(bookingId: string, reason: string, note?: string): Promise<{ released: true; customerChooses?: boolean; penalty?: number; penaltyReason?: string | null }> {
     return this.client.post(`/partner/jobs/${bookingId}/release`, { reason, ...(note ? { note } : {}) });
   }
 
@@ -262,6 +262,8 @@ export interface PartnerProblemInfo {
     hoursLeft: number | null;
     withdrawHours: number;
     penalty: number;
+    /** True when the customer picked this partner, so they are asked what to do; otherwise the job goes straight back to everyone. */
+    customerChooses?: boolean;
     options: { code: string; label: string; penalty: number; why: string }[];
   };
   door: { waitMins: number; minutesLeft: number; calledCustomer: boolean; photo: boolean; calledTeam: boolean; timerDone: boolean; readyForPhoto: boolean };

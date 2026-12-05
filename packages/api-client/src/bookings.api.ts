@@ -60,6 +60,8 @@ export interface BookingFilters {
   petId?: string;
   from?: string;
   to?: string;
+  /** Customers: only the next N days (Upcoming) or the last N days (Past). 7, 30, 60 or 90; leave out for no limit. */
+  days?: 7 | 30 | 60 | 90;
   page?: number;
   pageSize?: number;
 }

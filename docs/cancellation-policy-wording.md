@@ -23,7 +23,8 @@ Drafted 3 December 2026 from the client's answers (C11 in `cancellation-policy-p
 ## If we cancel, or your partner is late
 
 - If we cancel, or your partner is more than 30 minutes late, you get a full refund and your coupon and points back.
-- If your groomer cannot make it, we are sorry. You can choose to find someone else, pick a new time, or cancel with a full refund.
+- If the groomer you chose cannot make it, we are sorry. You can choose to find someone else, pick a new time, or cancel with a full refund.
+- If you booked with "find instantly" and your groomer cannot make it, we send the booking straight to the other groomers near you and tell you. Your time slot does not change.
 
 ## If nobody accepts
 

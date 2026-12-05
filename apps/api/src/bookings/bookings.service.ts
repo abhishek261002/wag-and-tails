@@ -307,9 +307,12 @@ export class BookingsService {
   }
 
   async listByCustomer(customerId: string, filters: {
-    type?: string; status?: string; scope?: string; petId?: string; page?: number; pageSize?: number;
+    type?: string; status?: string; scope?: string; petId?: string; page?: number; pageSize?: number; days?: number | string;
   } = {}) {
     const { type, status, scope, petId } = filters;
+    // "days" limits the list to the next N days (Upcoming) or the last N days (Past). Anything else is refused, not ignored.
+    const days = filters.days === undefined || filters.days === '' ? 0 : Number(filters.days);
+    if (![0, 7, 30, 60, 90].includes(days)) throw new BadRequestException('days must be 7, 30, 60 or 90');
     const page = Math.max(1, Number(filters.page) || 1);
     const pageSize = Math.min(50, Math.max(1, Number(filters.pageSize) || 20));
     const skip = (page - 1) * pageSize;
@@ -329,6 +332,9 @@ export class BookingsService {
       ...(type ? { type: type as BookingType } : {}),
       ...(petId ? { petId } : {}),
       ...(status ? { status: status as BookingStatus } : scopeStatuses ? { status: { in: scopeStatuses } } : {}),
+      // Upcoming keeps anything overdue and unfinished, so only the far end is cut; Past cuts the old end.
+      ...(days && scope === 'upcoming' ? { scheduledAt: { lte: new Date(Date.now() + days * 86_400_000) } } : {}),
+      ...(days && scope === 'past' ? { scheduledAt: { gte: new Date(Date.now() - days * 86_400_000) } } : {}),
     };
     // Upcoming reads soonest first; everything else newest first.
     const orderBy: Prisma.BookingOrderByWithRelationInput = scope === 'upcoming' ? { scheduledAt: 'asc' } : scope === 'past' ? { scheduledAt: 'desc' } : { createdAt: 'desc' };

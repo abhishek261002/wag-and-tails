@@ -18,18 +18,22 @@ async function slot(day: string, idx = 0) {
   const r = await api(cust, 'GET', `/grooming/slots?packageId=${pkgId}&date=${day}&addressId=${addrId}`);
   return (r.b as string[])[idx]!;
 }
-async function book(_idx: number, method: 'upi' | 'cash_after_service') {
+async function book(_idx: number, method: 'upi' | 'cash_after_service', chosen = false) {
   // The website takes bookings up to 10 days ahead, so the tests spread over days 2 to 9 and always take the first free slot.
+  // chosen = the customer picked Ritika by name ("Choose a partner"); otherwise it is "find instantly".
   const day = istDate(2 + (dayCounter % 8));
   const idx = 0;
-  const r = await api(cust, 'POST', '/bookings/grooming', { petId, packageId: pkgId, scheduledAt: await slot(day, idx), addressId: addrId, paymentMethod: method });
+  const r = await api(cust, 'POST', '/bookings/grooming', {
+    petId, packageId: pkgId, scheduledAt: await slot(day, idx), addressId: addrId, paymentMethod: method,
+    ...(chosen ? { assignmentMode: 'specific', requestedPartnerId: ritikaId } : {}),
+  });
   if (r.s !== 201) throw new Error(`booking refused: ${r.s} ${JSON.stringify(r.b)}`);
   return r.b as { id: string; total: number | string; wpRef: string };
 }
 /** Each test books on its own day and slot so they never fight over the calendar. */
-async function nextJob(method: 'upi' | 'cash_after_service' = 'upi', idx = 0) {
+async function nextJob(method: 'upi' | 'cash_after_service' = 'upi', idx = 0, chosen = false) {
   dayCounter += 1;
-  const b = await book(idx, method);
+  const b = await book(idx, method, chosen);
   if (method === 'upi') {
     const order = await api(cust, 'POST', '/payments/orders', { bookingId: b.id });
     expect(order.s).toBe(201);
@@ -82,8 +86,26 @@ describe('giving a job back', () => {
     await api(cust, 'PATCH', `/bookings/${b.id}/cancel`, { reason: 'Plans changed' });
   });
 
-  it('early and for a good reason: no penalty, and the customer chooses before anyone else can take the job', async () => {
-    const b = await nextJob('upi', 1);
+  it('find instantly: the groomer gives it back and it goes straight to every partner, no question for the customer', async () => {
+    const b = await nextJob('cash_after_service', 0); // booked with "find instantly"
+    const info = await api(ritika, 'GET', `/partner/jobs/${b.id}/problem-info`);
+    expect(info.b.release.customerChooses).toBe(false);
+    const r = await api(ritika, 'POST', `/partner/jobs/${b.id}/release`, { reason: 'vehicle_breakdown' });
+    expect(r.s).toBe(200);
+    expect(r.b.customerChooses).toBe(false);
+    // no hold: back with everyone at once
+    expect(row(b.id, `status||'|'||coalesce(withdraw_choice,'')||'|'||coalesce(partner_id::text,'')`)).toBe('needs_partner||');
+    expect(await openIds(aman)).toContain(b.id);
+    // the customer cannot be asked: there is nothing to choose
+    expect((await api(cust, 'POST', `/bookings/${b.id}/withdrawal-choice`, { choice: 'cancel' })).s).toBe(409);
+    expect((await api(aman, 'POST', `/partner/jobs/${b.id}/claim`)).s).toBeLessThan(300);
+    await api(cust, 'PATCH', `/bookings/${b.id}/cancel`, { reason: 'Plans changed' });
+  });
+
+  it('chosen partner: the customer is asked first, and the job is held until they answer', async () => {
+    const b = await nextJob('upi', 1, true);
+    const info = await api(ritika, 'GET', `/partner/jobs/${b.id}/problem-info`);
+    expect(info.b.release.customerChooses).toBe(true);
     const r = await api(ritika, 'POST', `/partner/jobs/${b.id}/release`, { reason: 'unsafe_pet_or_premises' });
     expect(r.s).toBe(200);
     expect(r.b.penalty).toBe(0);
@@ -104,7 +126,7 @@ describe('giving a job back', () => {
   });
 
   it('the customer can cancel instead: a full refund waits for the team, and the coupon and points come back', async () => {
-    const b = await nextJob('upi', 2);
+    const b = await nextJob('upi', 2, true);
     expect((await api(ritika, 'POST', `/partner/jobs/${b.id}/release`, { reason: 'emergency' })).s).toBe(200);
     expect((await api(cust, 'POST', `/bookings/${b.id}/withdrawal-choice`, { choice: 'cancel' })).s).toBe(200);
     expect(row(b.id, 'status')).toBe('cancelled');
@@ -113,7 +135,7 @@ describe('giving a job back', () => {
   });
 
   it('a customer who does not answer: after the wait the job goes to everyone', async () => {
-    const b = await nextJob('cash_after_service', 3);
+    const b = await nextJob('cash_after_service', 3, true);
     expect((await api(ritika, 'POST', `/partner/jobs/${b.id}/release`, { reason: 'unwell' })).s).toBe(200);
     sql(`update bookings set withdraw_choice_by=now()-interval '1 minute' where id='${b.id}'`);
     expect(await waitFor(() => row(b.id, 'withdraw_choice') === 'find_someone' || undefined, 130_000, 5000)).toBeTruthy();
@@ -311,5 +333,27 @@ describe('the desk cancels', () => {
     expect(sql(`select count(*) from customer_fees where booking_id='${b.id}'`)).toBe('0');
     expect(refund(b.id)).toBe(`pending|${Number(b.total).toFixed(2)}`);
     await sleep(500);
+  });
+});
+
+describe('the bookings list: days filter', () => {
+  it('only 7, 30, 60 or 90 days are accepted, and Upcoming cuts the far end', async () => {
+    const b = await nextJob('cash_after_service', 0);
+    startIn(b.id, '20 days');
+    const ids = async (qs: string) => ((await api(cust, 'GET', `/bookings?scope=upcoming&pageSize=50${qs}`)).b.data as { id: string }[]).map((x) => x.id);
+    expect(await ids('&days=7')).not.toContain(b.id);
+    expect(await ids('&days=30')).toContain(b.id);
+    expect(await ids('')).toContain(b.id);
+    expect((await api(cust, 'GET', '/bookings?scope=upcoming&days=5')).s).toBe(400);
+    await api(cust, 'PATCH', `/bookings/${b.id}/cancel`, { reason: 'Plans changed' });
+  });
+
+  it('Past cuts the old end: a finished booking from 40 days ago shows for 60 days, not for 30', async () => {
+    const b = await nextJob('cash_after_service', 0);
+    await api(cust, 'PATCH', `/bookings/${b.id}/cancel`, { reason: 'Plans changed' });
+    sql(`update bookings set scheduled_at=now()-interval '40 days' where id='${b.id}'`);
+    const ids = async (qs: string) => ((await api(cust, 'GET', `/bookings?scope=past&pageSize=50${qs}`)).b.data as { id: string }[]).map((x) => x.id);
+    expect(await ids('&days=30')).not.toContain(b.id);
+    expect(await ids('&days=60')).toContain(b.id);
   });
 });

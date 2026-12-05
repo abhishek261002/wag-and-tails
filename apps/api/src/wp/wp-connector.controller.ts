@@ -59,6 +59,13 @@ export class WpConnectorController {
     return this.desk.candidates(String(ref ?? ''));
   }
 
+  /** Groomers a website customer can choose from (the booking form asks for this before the booking exists). */
+  @Get('desk/choosable')
+  choosable(@Req() req: any, @Query() q: { city?: string; petType?: string; date?: string; start?: string; lat?: string; lng?: string }) {
+    checkSigned(req);
+    return this.desk.choosable(q);
+  }
+
   @Post('desk/assign')
   @HttpCode(200)
   assign(@Req() req: any, @Body() body: { ref?: string; partnerId?: string; by?: string }) {

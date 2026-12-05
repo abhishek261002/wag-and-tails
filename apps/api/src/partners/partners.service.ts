@@ -33,7 +33,7 @@ import {
 // A partner may report "customer not available" only after waiting this long at the door.
 export const NO_SHOW_WAIT_MINUTES = () => Number(process.env['NO_SHOW_WAIT_MINUTES'] ?? appRules().noShowMins);
 // Flags that a partner taking the job settles (the desk no longer needs to act).
-const CLEARED_BY_CLAIM = ['no_partner', 'released', 'reconfirm_lapsed'];
+const CLEARED_BY_CLAIM = ['no_partner', 'released', 'reconfirm_lapsed', 'chosen_unavailable'];
 
 const MAX_JOB_PHOTOS = 10;
 // Photos and videos of a groomer's tools, reviewed by staff before approval.
@@ -714,7 +714,7 @@ export class PartnersService {
     const wait = NO_SHOW_WAIT_MINUTES();
     const timerDone = !!arrived && waited >= wait;
     return {
-      release: { how, hoursLeft: b.scheduledAt ? round2((b.scheduledAt.getTime() - now.getTime()) / 3_600_000) : null, withdrawHours: r.partnerWithdrawHours, penalty: r.partnerPenalty, options },
+      release: { how, hoursLeft: b.scheduledAt ? round2((b.scheduledAt.getTime() - now.getTime()) / 3_600_000) : null, withdrawHours: r.partnerWithdrawHours, penalty: r.partnerPenalty, customerChooses: this.customerChosePartner(b, partnerId), options },
       door: {
         waitMins: wait, minutesLeft: arrived ? Math.max(0, Math.ceil(wait - waited)) : wait,
         calledCustomer: !!b.doorCalledAt, photo: !!b.noShowPhoto, calledTeam: !!b.doorTeamCalledAt, timerDone,
@@ -750,15 +750,23 @@ export class PartnersService {
     const me = await this.prisma.partnerProfile.findUnique({ where: { userId: partnerId }, include: { user: { include: { profile: true } } } });
     if (!me) throw new NotFoundException('Partner not found');
     const name = me.user?.profile ? `${me.user.profile.firstName} ${me.user.profile.lastName}`.trim() : 'Partner';
-    // The customer decides first for grooming (5.4): the job is held for the customer for up to 30 minutes, or half the time left.
+    // The customer decides first (5.4) only when they CHOSE this partner: the job is held for up to 30 minutes, or half the time left.
+    // Anyone who used "find instantly" never picked a person, so the job goes straight back to every partner and the customer
+    // gets one short message (the same idea as a ride app). Website customers cannot answer in the app: the desk phones them.
+    const appGrooming = b.type === 'grooming' && b.wpSource === 'App';
+    const chosen = this.customerChosePartner(b, partnerId);
     const holdMins = b.scheduledAt ? Math.max(5, Math.min(30, Math.floor((b.scheduledAt.getTime() - now.getTime()) / 120_000))) : 30;
-    // Only app customers can answer in the app; a website customer is called by the desk, so that job goes straight back out.
-    const hold = b.type === 'grooming' && b.wpSource === 'App' ? new Date(now.getTime() + holdMins * 60_000) : undefined;
-    const ok = await this.wpJobs.unassign(bookingId, partnerId, 'released', `${name}: ${whyText}`, partnerId, hold ? { holdForCustomer: hold } : {});
+    const hold = appGrooming && chosen ? new Date(now.getTime() + holdMins * 60_000) : undefined;
+    const ok = await this.wpJobs.unassign(bookingId, partnerId, 'released', `${name}: ${whyText}`, partnerId, hold ? { holdForCustomer: hold } : { informCustomer: appGrooming });
     if (!ok) throw new ConflictException('This job changed a moment ago. Refresh and try again.');
     await this.prisma.partnerProfile.update({ where: { userId: partnerId }, data: { releaseCount: { increment: 1 } } });
     await this.recordWithdrawal(partnerId, bookingId, code, note, b.scheduledAt, d.penalty, 'in_app', now);
-    return { released: true, penalty: d.penalty, penaltyReason: d.penalty ? d.reason : null };
+    return { released: true, customerChooses: !!hold, penalty: d.penalty, penaltyReason: d.penalty ? d.reason : null };
+  }
+
+  /** True when the customer picked this exact partner at booking (the choice survives the partner accepting). */
+  private customerChosePartner(b: { assignmentMode: string; requestedPartnerId: string | null; type: string; wpSource: string | null }, partnerId: string) {
+    return b.type === 'grooming' && b.wpSource === 'App' && b.assignmentMode === 'specific' && b.requestedPartnerId === partnerId;
   }
 
   /** Writes the withdrawal, and its penalty on the partner's account (it raises what they owe, so the apps' dues show it). */

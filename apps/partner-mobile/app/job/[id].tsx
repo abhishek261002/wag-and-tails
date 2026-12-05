@@ -116,7 +116,7 @@ export default function JobDetailScreen() {
       if (problem === 'release') {
         const res = await wagApi.partner.releaseJob(id, reasonCode, note || undefined);
         const penalty = res.penalty ? ` A penalty of ${inr(res.penalty)} has been added to your account.` : '';
-        Alert.alert('Job given back', `The customer has been told and will choose what happens next.${penalty}`, [
+        Alert.alert('Job given back', `${res.customerChooses ? 'The customer has been told and will choose what happens next.' : 'The job has gone back to the other partners.'}${penalty}`, [
           { text: 'OK', onPress: () => goTab('/(tabs)/jobs') },
         ]);
       } else {
@@ -662,7 +662,9 @@ export default function JobDetailScreen() {
               {problem ? (
                 <View style={{ gap: spacing[2] }}>
                   <Text style={styles.problemHint}>
-                    {problem === 'release' ? 'Why can you not do this job? The customer is told first and chooses what happens next.' : 'Why does the job have to stop?'}
+                    {problem === 'release'
+                      ? `Why can you not do this job? ${info?.release.customerChooses ? 'The customer chose you, so they are told first and choose what happens next.' : 'The job goes straight back to the other partners.'}`
+                      : 'Why does the job have to stop?'}
                   </Text>
                   {(problem === 'release'
                     ? (info?.release.options ?? []).map((o) => ({ code: o.code, label: o.label, extra: o.penalty > 0 ? `${inr(o.penalty)} penalty` : (info?.release.penalty ?? 0) > 0 ? 'No penalty' : '' }))

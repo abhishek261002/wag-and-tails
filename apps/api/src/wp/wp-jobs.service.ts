@@ -205,7 +205,7 @@ export class WpJobsService {
         status: 'needs_partner', partnerId: null, assignmentMode: 'specific',
         OR: [{ requestOutcome: { not: null } }, { requestExpiresAt: { lte: now } }],
       },
-      select: { id: true, customerId: true, petName: true },
+      select: { id: true, customerId: true, petName: true, wpRef: true, wpSource: true },
       take: 100,
     });
     for (const b of stuck) {
@@ -221,7 +221,9 @@ export class WpJobsService {
         data: { type: 'booking:dispatch_changed', bookingId: b.id },
       }).catch(() => {});
       this.realtime.emitToBooking(b.id, 'booking:dispatch_changed', { bookingId: b.id, state: 'open' });
-      await this.jobChanged(b.id);
+      // A website customer has no app to tell: the booking desk is told instead (it clears itself when someone accepts).
+      if (b.wpRef && b.wpSource !== 'App') await this.flag(b.id, 'chosen_unavailable');
+      else await this.jobChanged(b.id);
     }
     return stuck.length;
   }
@@ -283,7 +285,7 @@ export class WpJobsService {
   // ── Shared steps ──────────────────────────────────────────────────────────────
 
   /** Take a job back from its partner and offer it to everyone again (release, lapsed reconfirm, desk change). */
-  async unassign(bookingId: string, partnerId: string, flag: keyof typeof FLAG_TEXT | null, note: string, actorId?: string, opts: { holdForCustomer?: Date } = {}) {
+  async unassign(bookingId: string, partnerId: string, flag: keyof typeof FLAG_TEXT | null, note: string, actorId?: string, opts: { holdForCustomer?: Date; informCustomer?: boolean } = {}) {
     const res = await this.prisma.booking.updateMany({
       where: { id: bookingId, partnerId, status: { in: ['assigned', 'accepted', 'partner_on_the_way'] } },
       data: {
@@ -331,6 +333,15 @@ export class WpJobsService {
       this.realtime.emitToBooking(bookingId, 'booking:dispatch_changed', { bookingId, state: 'withdrawn' });
     } else {
       await this.announce(bookingId);
+      if (opts.informCustomer) {
+        // One short message, no question: the job is already back with every partner near them and the slot is unchanged.
+        await this.notifications.sendPush(b.customerId, {
+          title: 'Finding you another groomer',
+          body: `Your groomer for ${b.petName} had to step back. We are already finding another one, and your time slot has not changed.`,
+          data: { type: 'booking:dispatch_changed', bookingId },
+        }).catch(() => {});
+        this.realtime.emitToBooking(bookingId, 'booking:dispatch_changed', { bookingId, state: 'open' });
+      }
     }
     return true;
   }

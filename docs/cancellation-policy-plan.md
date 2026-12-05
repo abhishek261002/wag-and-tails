@@ -4,7 +4,7 @@ Written 2 December 2026 from the client's questionnaire answers (62 of 63 answer
 
 **Status 3 December 2026: Steps 1 to 9 are built** (all uncommitted, not deployed). The app screens were not checked on a phone or emulator, real refunds were not tested (mock provider only), and WhatsApp is not sent yet (templates are in `whatsapp-templates-cancellation.md`). The wording to approve is in `cancellation-policy-wording.md`. Where the build chose a detail the plan left open:
 
-- After a groomer withdraws an **app** booking, it is held for the customer for up to 30 minutes (or half the time left), then offered to everyone. A **website** booking goes straight back out, because that customer cannot answer in the app.
+- **Changed 5 Dec 2026 (our decision, the client's E4 answer said "ask first" for every withdrawal):** the customer is asked first only when they **chose that groomer** (held up to 30 minutes, or half the time left, then offered to everyone). With "find instantly" the job goes straight back to every partner and the customer gets one short message. A **website** booking also goes straight back out and the desk is flagged (and told to phone the customer when the desk had hand-picked the groomer). Tell the client about this change.
 - The partner's "customer not available" report now ends the visit by itself (50% refund or the visit fee, the partner is paid). The refund still waits for the team to approve it.
 - A stopped job where the customer asked to stop stays open until the desk enters the work done ("Close stopped job" on the desk card).
 - A desk cancel asks "who is cancelling": on the customer's request the app's rules apply (charge unless waived for an emergency); when Wag & Tails cancels it is a full refund.

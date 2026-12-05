@@ -12,7 +12,7 @@ import { goBack } from '../../src/lib/nav';
 const FAQS = [
   { q: 'How do I cancel a booking?', a: 'Open the booking from My Bookings and tap Cancel. Before you confirm, the screen shows exactly what it costs, if anything, and what you get back. Free cancellation applies up to a set time before your slot; our Cancellation policy has the details. Once your partner is on the way, please call us.' },
   { q: 'How do I track my dog\'s walk?', a: 'Once a walker accepts your request, tap the booking to see the live map.' },
-  { q: "What if my partner doesn't show up?", a: 'If your partner is late, you can cancel free from the booking and get a full refund. If they cannot make it, we are sorry, and you can choose to find someone else, pick a new time, or cancel with a full refund. You can also call us any time.' },
+  { q: "What if my partner doesn't show up?", a: 'If your partner is late, you can cancel free from the booking and get a full refund. If the groomer you chose cannot make it, we are sorry, and you can choose to find someone else, pick a new time, or cancel with a full refund. If you booked "find instantly", we send the booking straight to the other groomers near you and tell you. You can also call us any time.' },
   { q: 'How do I change my delivery address?', a: 'Go to Account → Saved Addresses to add or manage your addresses.' },
   { q: 'When will I receive my store order?', a: 'Delivery time depends on your address. Open Account, then My orders, to see where your order is. For a date, call or WhatsApp us.' },
 ];
