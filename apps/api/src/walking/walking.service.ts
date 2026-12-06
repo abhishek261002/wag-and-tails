@@ -10,6 +10,7 @@ import { DispatchService, claimableBy } from '../bookings/dispatch.service.js';
 import { CommissionService } from '../commission/commission.service.js';
 import { addSeconds } from 'date-fns';
 import { bookingCities, websiteCityName } from '../common/city.js';
+import { splitByDuty } from '../partners/working-hours.js';
 
 function generateOtp(): string {
   return String(Math.floor(1000 + Math.random() * 9000));
@@ -57,9 +58,15 @@ export class WalkingService {
       ? await this.mapsService.findPartnersInCity(bookingCities(booking.address.city, await websiteCityName(this.prisma, booking.wpCityId)))
       : await this.mapsService.findNearbyPartners(booking.address.lat, booking.address.lng, 15);
 
-    const eligiblePartners = nearbyPartners.filter((p) =>
+    const walkers = nearbyPartners.filter((p) =>
       p.modes.includes('walking') && p.isOnline
     );
+    // Working hours limit who is rung for a walk booked for a set time. A walk wanted right now has no set time, so it is
+    // never held back: the walker chose to be online. Off-duty walkers still see it in Open jobs.
+    // ("Walk now" stores the booking time as the time it was made; a scheduled walk is booked at least an hour ahead.)
+    const wantedNow = !booking.scheduledAt || booking.scheduledAt.getTime() - booking.createdAt.getTime() < 30 * 60_000;
+    const { onDuty } = await splitByDuty(this.prisma, walkers.map((p) => p.id), wantedNow ? null : booking.scheduledAt);
+    const eligiblePartners = walkers.filter((p) => onDuty.has(p.id));
 
     // Notify each partner of the walk request
     const expiresAt = addSeconds(new Date(), BUSINESS_CONFIG.WALK_REQUEST_EXPIRY_SECONDS);

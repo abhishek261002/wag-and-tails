@@ -3168,6 +3168,18 @@ const when = s => s ? new Date(s).toLocaleString('en-IN', {day: 'numeric', month
 const day = s => s ? new Date(s).toLocaleDateString('en-IN', {day: 'numeric', month: 'short', year: 'numeric'}) : '';
 const typeName = t => t === 'team' ? 'My team' : t === 'freelancer' ? 'Freelancer' : 'Not set';
 const isOwner = () => role === 'admin';
+/* Working hours from the partner app: "09:00" → "9:00 am"; the on-duty pill (approved partner, online and inside today's hours). */
+const hm12 = s => { const [h, m] = String(s || '').split(':').map(Number); return Number.isFinite(h) ? `${h % 12 === 0 ? 12 : h % 12}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}` : ''; };
+const dutyPill = p => {
+  if (p.status !== 'approved' || !p.hours) return '';
+  if (p.online && p.hours.onDutyNow) return '<span class="pill ok">On duty</span>';
+  if (p.hours.onDutyNow) return '<span class="pill warn">In hours · offline</span>';
+  return '<span class="pill neu">Off hours</span>';
+};
+const HOURS_DAYS = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']];
+const hoursCard = h => !h ? '' : `<div class="card stack"><h3>Working hours</h3>
+  <p class="small muted">${h.saved ? 'Set by the partner in the app.' : 'Not set yet, so the default applies: every day, 9:00 am to 7:00 pm.'} Hours decide who gets the job alert; every partner can still see and take open jobs.</p>
+  <div class="tablewrap"><table><tbody>${HOURS_DAYS.map(([k, name]) => { const w = h.week && h.week[k]; return `<tr><td>${name}</td><td class="num">${w ? `${hm12(w.start)} – ${hm12(w.end)}` : '<span class="muted">Off</span>'}</td></tr>`; }).join('')}</tbody></table></div></div>`;
 const appsOff = () => APPS_ON ? '' : '<div class="card"><p class="err">The apps are not connected yet (WT_CONNECTOR_URL and WT_CONNECTOR_SECRET in wp-config.php).</p></div>';
 S.pt = S.pt || {status: 'pending', q: '', city: ''};
 S.tk = S.tk || {status: 'open'};
@@ -3184,11 +3196,13 @@ function partnersView() {
     ${role === 'admin' ? `<select data-chg="pt-city" aria-label="City" style="width:auto"><option value="">All cities</option>${cityOpts(f.city)}</select>` : ''}</div>`;
   return head + view(key, () => api('panel/partners', {q: {status: f.status, q: f.q, city: f.city}}), d => {
     const counts = d.counts || {};
-    const note = counts.pending ? `<p class="note"><b>${counts.pending} waiting for approval.</b></p>` : '';
+    const onDuty = d.list.filter(p => p.status === 'approved' && p.online && p.hours && p.hours.onDutyNow).length;
+    const note = (counts.pending ? `<p class="note"><b>${counts.pending} waiting for approval.</b></p>` : '')
+      + (d.list.some(p => p.status === 'approved') ? `<p class="small muted"><b>${onDuty}</b> on duty now (online and inside their working hours).</p>` : '');
     if (!d.list.length) return note + '<div class="card muted">No partners here.</div>';
-    return note + `<div class="tablewrap"><table><thead><tr><th>Partner</th><th>City</th><th>Status</th><th>Type</th><th>Aadhaar</th><th>Rating</th><th>Jobs</th><th>Releases</th><th>Dues</th><th></th></tr></thead><tbody>
+    return note + `<div class="tablewrap"><table><thead><tr><th>Partner</th><th>City</th><th>Status</th><th>Hours</th><th>Type</th><th>Aadhaar</th><th>Rating</th><th>Jobs</th><th>Releases</th><th>Dues</th><th></th></tr></thead><tbody>
     ${d.list.map(p => `<tr><td><div class="row" style="gap:8px;flex-wrap:nowrap">${p.photo ? `<img src="${esc(p.photo)}" alt="" width="32" height="32" style="border-radius:50%;object-fit:cover">` : ''}<div><b>${esc(p.name || 'No name')}</b>${p.online ? ' <span class="pill ok">Online</span>' : ''}<div class="small muted num">${esc(p.phone)}</div></div></div></td>
-      <td>${esc(p.city || '—')}</td><td>${pst(p.status)}</td><td class="small">${typeName(p.type)}</td><td>${p.aadhaar ? '<span class="pill ok">Added</span>' : '<span class="pill warn">Missing</span>'}</td>
+      <td>${esc(p.city || '—')}</td><td>${pst(p.status)}</td><td class="small">${dutyPill(p)}${p.hours ? `<div class="small muted">${esc(p.hours.summary)}</div>` : ''}</td><td class="small">${typeName(p.type)}</td><td>${p.aadhaar ? '<span class="pill ok">Added</span>' : '<span class="pill warn">Missing</span>'}</td>
       <td class="num">${p.reviews ? Number(p.rating).toFixed(1) : '—'}</td><td class="num">${p.jobs}</td><td class="num">${p.releases}</td><td class="num">${p.due > 0 ? money(p.due) : '—'}</td>
       <td><button class="btn ghost sm" data-act="pt-open" data-id="${esc(p.id)}">Open</button></td></tr>`).join('')}</tbody></table></div>
     ${d.total > d.list.length ? `<p class="small muted">Showing ${d.list.length} of ${d.total}. Search to narrow down.</p>` : ''}`;
@@ -3232,6 +3246,7 @@ function partnerDetail(id) {
       <div class="small muted">Joined ${day(p.joinedAt)} · ${(p.modes || []).join(', ') || 'no services'} · ${p.stats.jobs} jobs · ${p.stats.reviews ? Number(p.stats.rating).toFixed(1) + ' ★ (' + p.stats.reviews + ')' : 'no ratings'} · ${p.stats.releases} releases</div></div></div>
       ${p.rejectReason ? `<p class="small">Rejected: ${esc(p.rejectReason)}</p>` : ''}</div>
     ${actions.join('')}
+    ${p.status === 'approved' ? hoursCard(p.hours) : ''}
     <div class="card stack"><h3>Verification</h3>
       <p>${k.status === 'verified' ? `<span class="pill ok">DigiLocker verified</span> ${day(k.verifiedAt)}` : '<span class="pill warn">Not verified with DigiLocker</span>'}${k.nameMatch === false ? ' <span class="pill bad">Name differs from Aadhaar</span>' : ''}</p>
       <div class="f2 small"><div>Aadhaar name: <b>${esc(k.name || '—')}</b></div><div>Date of birth: ${esc(k.dob ? day(k.dob) : '—')} · ${esc(k.gender || '')}</div><div>Aadhaar address: ${esc(k.address || '—')}</div><div>Address given: ${esc(p.address || '—')} · Age ${esc(p.age || '—')}</div></div>

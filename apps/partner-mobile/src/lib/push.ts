@@ -31,29 +31,34 @@ function ensureHandler() {
  * best-effort: simulators, web, denied permission and a missing EAS project id simply mean no push, never
  * a crash. Remote push needs a development or production build (not Expo Go on Android).
  */
+/** Android 13+ only shows the notification permission prompt once the app has a notification channel. */
+export async function ensureChannels(): Promise<void> {
+  const Notifications = getNotifications();
+  if (Platform.OS !== 'android' || !Notifications) return;
+  await Notifications.setNotificationChannelAsync('default', {
+    name: 'Wag & Tails',
+    importance: Notifications.AndroidImportance.MAX,
+    vibrationPattern: [0, 250, 250, 250],
+  });
+  // New job requests ring with a dog bark. Android fixes a channel's sound when the channel is first created,
+  // so the ringtone gets its own channel (the API sends job pushes with channelId 'job-requests').
+  await Notifications.setNotificationChannelAsync(JOB_CHANNEL_ID, {
+    name: 'New job requests',
+    description: 'Rings with a bark when a new grooming or walking request comes in',
+    importance: Notifications.AndroidImportance.MAX,
+    sound: 'woof.wav',
+    vibrationPattern: [0, 400, 200, 400],
+    lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+    bypassDnd: false,
+  });
+}
+
 export async function registerPush(): Promise<string | null> {
   try {
     const Notifications = getNotifications();
     if (Platform.OS === 'web' || !Notifications) return null;
     ensureHandler();
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync('default', {
-        name: 'Wag & Tails',
-        importance: Notifications.AndroidImportance.MAX,
-        vibrationPattern: [0, 250, 250, 250],
-      });
-      // New job requests ring with a dog bark. Android fixes a channel's sound when the channel is first created,
-      // so the ringtone gets its own channel (the API sends job pushes with channelId 'job-requests').
-      await Notifications.setNotificationChannelAsync(JOB_CHANNEL_ID, {
-        name: 'New job requests',
-        description: 'Rings with a bark when a new grooming or walking request comes in',
-        importance: Notifications.AndroidImportance.MAX,
-        sound: 'woof.wav',
-        vibrationPattern: [0, 400, 200, 400],
-        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
-        bypassDnd: false,
-      });
-    }
+    await ensureChannels();
     let { status } = await Notifications.getPermissionsAsync();
     if (status !== 'granted') status = (await Notifications.requestPermissionsAsync()).status;
     if (status !== 'granted') return null;

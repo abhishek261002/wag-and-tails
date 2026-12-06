@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { router } from 'expo-router';
+import { format } from 'date-fns';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { Icon, RowItem } from '@wag/ui-mobile';
@@ -25,6 +26,12 @@ export default function PartnerAccountScreen() {
   const name = profile?.user?.profile
     ? `${profile.user.profile.firstName} ${profile.user.profile.lastName}`
     : 'Partner';
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w: string) => w.charAt(0).toUpperCase()).join('') || 'P';
+  const reviewCount: number = profile?.reviewCount ?? 0;
+  const modes: string[] = profile?.modes ?? [];
+  const roles = [modes.includes('grooming') && 'Groomer', modes.includes('walking') && 'Walker'].filter(Boolean) as string[];
+  const sinceDate = profile?.approvedAt ?? profile?.createdAt;
+  const since = sinceDate ? format(new Date(sinceDate), 'MMM yyyy') : '–';
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -32,19 +39,36 @@ export default function PartnerAccountScreen() {
         <Text style={styles.title}>My Account</Text>
 
         <View style={styles.hero}>
-          <View style={styles.avatar}><Text style={{ fontSize: 32, color: colors.white }}>{name.charAt(0)}</Text></View>
-          <Text style={styles.name}>{name}</Text>
-          <View style={styles.heroStatRow}>
-            <Icon name="star" size={13} color={colors.marigoldDark} variant="fill" />
-            <Text style={styles.rating}>
-              {(profile?.reviewCount ?? 0) > 0
-                ? `${Number(profile.rating).toFixed(1)} · ${profile.reviewCount} ${profile.reviewCount === 1 ? 'review' : 'reviews'}`
-                : 'New · no reviews yet'}
-            </Text>
+          <View style={styles.brandCard}>
+            <View style={styles.avatar}><Text style={styles.avatarText}>{initials}</Text></View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.name} numberOfLines={1}>{name}</Text>
+              <View style={styles.heroStatRow}>
+                <Icon name="star" size={14} color={colors.marigold} variant="fill" />
+                {reviewCount > 0 ? (
+                  <>
+                    <Text style={styles.ratingNum}>{Number(profile.rating).toFixed(1)}</Text>
+                    <Text style={styles.ratingSub}>· {reviewCount} {reviewCount === 1 ? 'review' : 'reviews'}</Text>
+                  </>
+                ) : (
+                  <Text style={styles.ratingSub}>New · no reviews yet</Text>
+                )}
+              </View>
+              {!!profile?.city && (
+                <View style={styles.heroStatRow}>
+                  <Icon name="pin" size={13} color="rgba(255,255,255,0.65)" />
+                  <Text style={styles.ratingSub} numberOfLines={1}>{profile.city}</Text>
+                </View>
+              )}
+            </View>
+            <View style={styles.roles}>
+              {roles.map((r) => <View key={r} style={styles.rolePill}><Text style={styles.rolePillText}>{r}</Text></View>)}
+            </View>
           </View>
-          <View style={styles.heroStatRow}>
-            <Icon name="check" size={13} color={colors.success} />
-            <Text style={styles.jobs}>{profile?.completedJobs ?? 0} jobs completed</Text>
+          <View style={styles.tiles}>
+            <Tile value={String(profile?.completedJobs ?? 0)} label="Jobs done" />
+            <Tile value={String(reviewCount)} label="Reviews" />
+            <Tile value={since} label="Partner since" />
           </View>
         </View>
 
@@ -80,6 +104,15 @@ export default function PartnerAccountScreen() {
   );
 }
 
+function Tile({ value, label }: { value: string; label: string }) {
+  return (
+    <View style={styles.tile}>
+      <Text style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+      <Text style={styles.tileLabel}>{label}</Text>
+    </View>
+  );
+}
+
 function MenuSection({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <View style={styles.section}>
@@ -93,12 +126,21 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.canvas },
   content: { paddingBottom: spacing[12] },
   title: { fontFamily: 'Inter', fontSize: 26, fontWeight: '800', color: colors.textPrimary, paddingHorizontal: spacing[5], paddingTop: spacing[5] },
-  hero: { alignItems: 'center', paddingVertical: spacing[6] },
-  avatar: { width: 80, height: 80, borderRadius: 40, backgroundColor: colors.brandBrown, alignItems: 'center', justifyContent: 'center', marginBottom: spacing[3] },
-  name: { fontFamily: 'Inter', fontSize: 20, fontWeight: '800', color: colors.textPrimary },
+  hero: { paddingHorizontal: spacing[4], paddingTop: spacing[4], paddingBottom: spacing[4] },
+  brandCard: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], backgroundColor: colors.brandBrown, borderRadius: 20, padding: spacing[4] },
+  avatar: { width: 58, height: 58, borderRadius: 29, backgroundColor: colors.marigold, borderWidth: 3, borderColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontFamily: 'Inter', fontSize: 22, fontWeight: '800', color: colors.white },
+  name: { fontFamily: 'Inter', fontSize: 19, fontWeight: '800', color: colors.white },
   heroStatRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
-  rating: { fontFamily: 'Inter', fontSize: 14, color: colors.textMuted },
-  jobs: { fontFamily: 'Inter', fontSize: 13, color: colors.success, fontWeight: '600' },
+  ratingNum: { fontFamily: 'Inter', fontSize: 14, fontWeight: '700', color: colors.white },
+  ratingSub: { fontFamily: 'Inter', fontSize: 13, color: 'rgba(255,255,255,0.65)', flexShrink: 1 },
+  roles: { gap: 6, alignItems: 'flex-end' },
+  rolePill: { backgroundColor: 'rgba(255,255,255,0.14)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  rolePillText: { fontFamily: 'Inter', fontSize: 12, fontWeight: '700', color: colors.white },
+  tiles: { flexDirection: 'row', gap: spacing[3], marginTop: spacing[3] },
+  tile: { flex: 1, backgroundColor: colors.white, borderRadius: 16, borderWidth: 1, borderColor: colors.borderLight, paddingVertical: 12, paddingHorizontal: 8, alignItems: 'center' },
+  tileValue: { fontFamily: 'Inter', fontSize: 19, fontWeight: '800', color: colors.textPrimary },
+  tileLabel: { fontFamily: 'Inter', fontSize: 11.5, color: colors.textMuted, marginTop: 2 },
   section: { marginBottom: spacing[2] },
   sectionTitle: { fontFamily: 'Inter', fontSize: 11, fontWeight: '700', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 1, paddingHorizontal: spacing[5], paddingVertical: spacing[2] },
   sectionCard: { backgroundColor: colors.white, borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.borderLight },

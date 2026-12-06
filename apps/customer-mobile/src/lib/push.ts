@@ -24,18 +24,23 @@ let registeredToken: string | null = null;
  * best-effort: simulators, web, denied permission and a missing EAS project id simply mean no push, never
  * a crash. Remote push needs a development or production build (not Expo Go on Android).
  */
+/** Android 13+ only shows the notification permission prompt once the app has a notification channel. */
+export async function ensureChannels(): Promise<void> {
+  const Notifications = getNotifications();
+  if (Platform.OS !== 'android' || !Notifications) return;
+  await Notifications.setNotificationChannelAsync('default', {
+    name: 'Wag & Tails',
+    importance: Notifications.AndroidImportance.MAX,
+    vibrationPattern: [0, 250, 250, 250],
+  });
+}
+
 export async function registerPush(): Promise<string | null> {
   try {
     const Notifications = getNotifications();
     if (Platform.OS === 'web' || !Notifications) return null;
     ensureHandler();
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync('default', {
-        name: 'Wag & Tails',
-        importance: Notifications.AndroidImportance.MAX,
-        vibrationPattern: [0, 250, 250, 250],
-      });
-    }
+    await ensureChannels();
     let { status } = await Notifications.getPermissionsAsync();
     if (status !== 'granted') status = (await Notifications.requestPermissionsAsync()).status;
     if (status !== 'granted') return null;

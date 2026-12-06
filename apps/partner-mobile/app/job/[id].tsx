@@ -8,6 +8,7 @@ import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import { CollectPaymentCard } from '../../src/components/CollectPaymentCard';
 import * as ImagePicker from 'expo-image-picker';
 import { useJobLocationBroadcast } from '../../src/hooks/useJobLocationBroadcast';
+import { LIVE_JOB_STATUSES, startJobTracking, syncJobTracking } from '../../src/lib/jobTracking';
 import { goBack, goTab } from '../../src/lib/nav';
 import { SUPPORT_CONTACT } from '@wag/ui-mobile';
 import type { PartnerProblemInfo } from '@wag/api-client';
@@ -40,6 +41,10 @@ export default function JobDetailScreen() {
     try {
       const b = await wagApi.bookings.get(id);
       setBooking(b);
+      // "On my way" onwards: keep sharing location even if the partner leaves the app. Otherwise (finished,
+      // cancelled, not started) check whether any other job still needs it.
+      if (LIVE_JOB_STATUSES.includes(b.status)) startJobTracking();
+      else syncJobTracking();
       // Build checklist from package inclusions + add-ons
       const items: string[] = [];
       if ((b as any).package?.items) {
@@ -275,7 +280,9 @@ export default function JobDetailScreen() {
         Alert.alert('Photo needed', data.message);
         await load();
       } else {
-        Alert.alert('Incorrect code', data?.message ?? err?.message ?? 'Ask the customer for the code again.');
+        // The server's own message is just "Incorrect code", which would repeat the title.
+        const msg = data?.message && !/^incorrect code\.?$/i.test(data.message) ? data.message : 'Ask the customer to read the code out again.';
+        Alert.alert('Incorrect code', msg);
       }
     } finally {
       setTransitioning(false);

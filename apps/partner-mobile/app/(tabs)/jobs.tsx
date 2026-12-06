@@ -9,6 +9,7 @@ import { PetAvatar, Button, Icon, inr, type IconName, ListState } from '@wag/ui-
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { useModeStore } from '../../src/store/mode.store';
+import { syncJobTracking } from '../../src/lib/jobTracking';
 import { DuesBanner } from '../../src/components/DuesBanner';
 import { AadhaarBanner } from '../../src/components/AadhaarBanner';
 import { configurePartnerNotifications, notifyIncomingJob } from '../../src/lib/notifications';
@@ -138,6 +139,7 @@ export default function JobsScreen() {
       ]);
       setOpenJobs((open as PartnerJobCard[]).filter((j) => j.type === (mode === 'grooming' ? 'grooming' : 'walking')));
       setMyJobs((mine as PartnerJobCard[]).filter((j) => j.type === (mode === 'grooming' ? 'grooming' : 'walking')));
+      syncJobTracking(mine as PartnerJobCard[]); // all jobs, both tabs
       setLoaded(true);
     } catch {
       // A failed refresh keeps the jobs already on screen; only a failed first load says so.

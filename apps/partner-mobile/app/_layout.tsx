@@ -10,6 +10,10 @@ import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_7
 import { PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sans';
 import { useAuthStore } from '../src/store/auth.store';
 import { usePushSetup } from '../src/lib/push';
+import { askFirstRunPermissions } from '../src/lib/firstRunPermissions';
+// Registers the background location task at start-up; Android may start the app just to run it.
+import { syncJobTracking } from '../src/lib/jobTracking';
+import { AppState } from 'react-native';
 import { colors } from '@wag/design-tokens';
 import { configureMaps, applyOlaRequestKey, OfflineNotice } from '@wag/ui-mobile';
 
@@ -42,8 +46,21 @@ export default function RootLayout() {
     loadFromStorage();
   }, []);
 
+  // Each time the app comes back to the front, match background location sharing to the partner's live jobs
+  // (a job may have finished or been cancelled while the app was away).
   useEffect(() => {
-    if (fontsLoaded) SplashScreen.hideAsync().catch(() => {});
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active' && useAuthStore.getState().isAuthenticated) syncJobTracking();
+    });
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!fontsLoaded) return;
+    SplashScreen.hideAsync().catch(() => {});
+    // First open after install: ask for notifications, location and camera straight away (once).
+    const t = setTimeout(() => { askFirstRunPermissions(); }, 600);
+    return () => clearTimeout(t);
   }, [fontsLoaded]);
 
   if (!fontsLoaded) return null;

@@ -14,7 +14,9 @@ Phones used: ______________________  Date: ____________
 ## GPS and live tracking
 6. Partner phone: allow location "While using the app". Open Jobs: the "km" on each job card matches the real distance. [ ]
 7. Partner taps "On my way" and walks or drives 200 metres with the app open. Customer's map pin moves along. [ ]
-8. **Important.** Partner taps "Google Maps" on the navigation screen, or locks the phone, and keeps moving for 3 minutes. Does the customer's pin keep moving? (The emulator showed it stops. If it stops on a real phone too, this needs the background-location build described in the QA notes.) [ ]
+8. **Important.** After "On my way", the partner phone shows a "Sharing your location" notification. Partner taps "Google Maps" on the navigation screen, or locks the phone, and keeps moving for 3 minutes. The customer's pin keeps moving. [ ]
+8a. Finish the job: the "Sharing your location" notification disappears within a minute of opening the app again. [ ]
+8b. Battery saver on, phone locked for 5 minutes during a job: does the pin still move? Note the phone make (some Xiaomi/Oppo/Vivo phones stop background apps unless the app is set to "No restrictions" in battery settings). [ ]
 9. Partner returns to the app: the pin catches up within 10 seconds. [ ]
 
 ## Phone calls and photos

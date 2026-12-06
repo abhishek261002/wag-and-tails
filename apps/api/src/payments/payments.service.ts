@@ -14,6 +14,7 @@ import { escalationDeadline } from '../wp/wp-link.js';
 import { expectedPayout } from '../commission/money.js';
 import { BUSINESS_CONFIG } from '../common/config.js';
 import { bookingCities, websiteCityName } from '../common/city.js';
+import { splitByDuty } from '../partners/working-hours.js';
 
 export type { PaymentProvider };
 
@@ -235,7 +236,8 @@ export class PaymentsService {
         },
         select: { userId: true },
       });
-      await this.pushGroomingJob(groomers.map((g) => g.userId), payload);
+      const { onDuty } = await splitByDuty(this.prisma, groomers.map((g) => g.userId), booking.scheduledAt);
+      await this.pushGroomingJob([...onDuty], payload);
       return;
     }
 
@@ -243,7 +245,13 @@ export class PaymentsService {
     // gets the job, not just the nearest few by distance — see
     // WalkingService.searchNearbyPartners for the walking equivalent.
     const cityPartners = await this.mapsService.findPartnersInCity(cities);
-    const eligible = cityPartners.filter((p) => p.modes.includes('grooming'));
+    const inCity = cityPartners.filter((p) => p.modes.includes('grooming'));
+
+    // Working hours limit who is rung (push + popup), not who can see or claim the job: a partner who is off at the job's
+    // time still finds it in Open jobs, and a job nobody is on duty for goes the usual "needs a partner" way to the desk.
+    const { onDuty, skipped } = await splitByDuty(this.prisma, inCity.map((p) => p.id), booking.scheduledAt);
+    if (skipped.length) this.logger.log(`grooming job ${bookingId}: ${skipped.length} partner(s) off duty at that time were not rung`);
+    const eligible = inCity.filter((p) => onDuty.has(p.id));
 
     for (const partner of eligible) {
       this.realtime.emitToUser(partner.id, 'job:available', payload);

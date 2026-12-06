@@ -66,6 +66,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   clearTokens: async () => {
     await import('../lib/push').then((m) => m.unregisterPush()).catch(() => {});
+    await import('../lib/jobTracking').then((m) => m.stopJobTracking()).catch(() => {});
     await Promise.all([
       storage.deleteItem(ACCESS_KEY),
       storage.deleteItem(REFRESH_KEY),
@@ -73,6 +74,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     ]);
     // The next person to sign in must not see this account's cart.
     await import('./cart').then((m) => m.cart.reset()).catch(() => {});
+    // ...nor this account's Grooming/Walking tab or online switch.
+    await import('./mode.store').then((m) => m.useModeStore.getState().reset()).catch(() => {});
     set({ accessToken: null, refreshToken: null, userId: null, isAuthenticated: false });
   },
 

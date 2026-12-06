@@ -22,8 +22,11 @@
         "CAMERA",
         "ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION"
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_LOCATION"
       ],
+      "blockedPermissions": ["android.permission.ACCESS_BACKGROUND_LOCATION"],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#4B1E01"
@@ -39,7 +42,11 @@
       [
         "expo-location",
         {
-          "locationWhenInUsePermission": "Share your live location with the customer and get directions while you are on a job."
+          "locationWhenInUsePermission": "Share your live location with the customer and get directions while you are on a job.",
+          "isAndroidForegroundServiceEnabled": true,
+          "isAndroidBackgroundLocationEnabled": false,
+          "isIosBackgroundLocationEnabled": true,
+          "androidForegroundServiceIcon": "./assets/notification-icon.png"
         }
       ],
       [
@@ -58,7 +65,8 @@
           "backgroundColor": "#4B1E01"
         }
       ],
-      "@maplibre/maplibre-react-native"
+      "@maplibre/maplibre-react-native",
+      "./plugins/withPictureInPicture"
     ],
     "scheme": "wagandtailspartner",
     "extra": {

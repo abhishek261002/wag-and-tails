@@ -10,6 +10,7 @@ import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { loadDues } from '../commission/queries.js';
 import { toAppPhone } from '../wp/wp-link.js';
+import { hoursView } from '../partners/working-hours.js';
 
 // Everything the client and his staff do about the apps, from the website's plugin panel (decided 25 Nov 2026: one
 // panel, admin web and staff web retired). The plugin checks the WordPress login and role, then calls these signed
@@ -119,7 +120,10 @@ export class PanelService {
         orderBy: [{ status: 'asc' }, { createdAt: 'desc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
-        include: { user: { select: { phone: true, profile: { select: { firstName: true, lastName: true, avatarUrl: true } } } } },
+        include: {
+          user: { select: { phone: true, profile: { select: { firstName: true, lastName: true, avatarUrl: true } } } },
+          availability: { select: { day: true, startTime: true, endTime: true } },
+        },
       }),
       this.prisma.partnerProfile.count({ where }),
       this.prisma.partnerProfile.groupBy({ by: ['status'], _count: { _all: true } }),
@@ -149,6 +153,7 @@ export class PanelService {
         releases: p.releaseCount,
         due: dues.get(p.userId) ?? 0,
         joinedAt: p.createdAt,
+        hours: hoursView(p.availability),
       })),
     };
   }
@@ -156,7 +161,10 @@ export class PanelService {
   async partner(id: string) {
     const p = await this.prisma.partnerProfile.findUnique({
       where: { userId: id },
-      include: { user: { select: { phone: true, email: true, createdAt: true, profile: { select: { firstName: true, lastName: true, avatarUrl: true } } } } },
+      include: {
+        user: { select: { phone: true, email: true, createdAt: true, profile: { select: { firstName: true, lastName: true, avatarUrl: true } } } },
+        availability: { select: { day: true, startTime: true, endTime: true } },
+      },
     });
     if (!p) throw new NotFoundException('Partner not found');
     const [tools, money, payouts, jobs, reviews] = await Promise.all([
@@ -181,6 +189,7 @@ export class PanelService {
       type: p.employmentType,
       city: p.city,
       modes: p.modes,
+      hours: hoursView(p.availability),
       petSpecies: p.petSpecies,
       age: p.age,
       address: p.address,

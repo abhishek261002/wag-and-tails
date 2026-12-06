@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Location from 'expo-location';
 import { wagApi } from '../lib/api';
+import { noteLocationSent } from '../lib/jobTracking';
 
 const BROADCAST_INTERVAL_MS = 8000;
 const NAV_BROADCAST_INTERVAL_MS = 4000;
@@ -59,6 +60,7 @@ export function useJobLocationBroadcast(active: boolean, opts: { navigation?: bo
           const now = Date.now();
           if (now - lastSentRef.current >= every - 200) {
             lastSentRef.current = now;
+            noteLocationSent();
             wagApi.partner.updateLocation(c.latitude, c.longitude, c.heading != null && c.heading >= 0 ? c.heading : undefined).catch(() => {});
           }
         }

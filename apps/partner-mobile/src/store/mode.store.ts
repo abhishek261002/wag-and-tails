@@ -8,6 +8,8 @@ interface ModeState {
   isOnline: boolean;
   setMode: (mode: PartnerMode) => Promise<void>;
   setOnline: (online: boolean) => void;
+  /** Back to the starting state, so the next account to sign in on this phone does not inherit this one's tab. */
+  reset: () => void;
 }
 
 const MODE_KEY = 'wag_partner_mode';
@@ -22,4 +24,9 @@ export const useModeStore = create<ModeState>((set, get) => ({
   },
 
   setOnline: (online) => set({ isOnline: online }),
+
+  reset: () => {
+    AsyncStorage.removeItem(MODE_KEY).catch(() => {});
+    set({ mode: 'grooming', isOnline: false });
+  },
 }));

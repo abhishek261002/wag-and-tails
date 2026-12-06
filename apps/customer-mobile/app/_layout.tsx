@@ -11,6 +11,7 @@ import { PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold } from '@expo-goo
 import { useAuthStore } from '../src/store/auth.store';
 import { SearchBanner } from '../src/components/SearchBanner';
 import { usePushSetup } from '../src/lib/push';
+import { askFirstRunPermissions } from '../src/lib/firstRunPermissions';
 import { colors } from '@wag/design-tokens';
 import { configureMaps, applyOlaRequestKey, OfflineNotice } from '@wag/ui-mobile';
 
@@ -41,7 +42,11 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    if (fontsLoaded) SplashScreen.hideAsync().catch(() => {});
+    if (!fontsLoaded) return;
+    SplashScreen.hideAsync().catch(() => {});
+    // First open after install: ask for notifications, location and camera straight away (once).
+    const t = setTimeout(() => { askFirstRunPermissions(); }, 600);
+    return () => clearTimeout(t);
   }, [fontsLoaded]);
 
   if (!fontsLoaded) return null;

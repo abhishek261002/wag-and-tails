@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert, Linking, Platform, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert, Linking, Platform, ActivityIndicator, AppState, useWindowDimensions } from 'react-native';
+import { WagPip } from '../../modules/wag-pip';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Speech from 'expo-speech';
@@ -50,6 +51,17 @@ export default function NavigateScreen() {
     return () => { Speech.stop(); };
   }, [id]);
 
+  // While this screen is open, pressing Home shrinks it into a small floating window (picture-in-picture) that
+  // keeps showing the next turn, like delivery apps. Off again when the screen closes. Opening Google Maps turns
+  // it off for the trip there (no point floating our directions over theirs) and back on when the partner returns.
+  useEffect(() => {
+    WagPip.setEnabled(true);
+    const sub = AppState.addEventListener('change', (s) => { if (s === 'active') WagPip.setEnabled(true); });
+    return () => { sub.remove(); WagPip.setEnabled(false); };
+  }, []);
+  const { width: windowWidth } = useWindowDimensions();
+  const inPip = windowWidth < 330;
+
   const destination = booking?.address ? { lat: booking.address.lat, lng: booking.address.lng, label: 'Customer' } : null;
 
   // (Re)fetch the route from where the partner is right now.
@@ -99,6 +111,7 @@ export default function NavigateScreen() {
 
   const openGoogleMaps = () => {
     if (!destination) return;
+    WagPip.setEnabled(false);
     const { lat, lng } = destination;
     const url = Platform.OS === 'android'
       ? `google.navigation:q=${lat},${lng}&mode=d`
@@ -123,6 +136,43 @@ export default function NavigateScreen() {
 
   const nextMeters = state?.distanceToNextM ?? 0;
   const approximate = route?.approximate;
+
+  // The floating window: no buttons (Android does not pass taps to it), just what the partner needs at a glance.
+  if (inPip) {
+    return (
+      <View style={pip.wrap}>
+        <View style={pip.map}>
+          <LiveMapView
+            partner={position ? { lat: state?.snapped.lat ?? position.lat, lng: state?.snapped.lng ?? position.lng, heading: position.heading ?? state?.routeBearing, label: 'You' } : null}
+            destination={destination}
+            route={ahead}
+            follow={!!position}
+            height={400}
+          />
+        </View>
+        <View style={pip.turn}>
+          {route && !state?.arrived && !rerouting ? (
+            <>
+              <Text style={pip.arrow}>{ARROW[currentStep?.maneuver ?? 'straight']}</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={pip.distance}>{formatDistance(nextMeters)}</Text>
+                <Text style={pip.instruction} numberOfLines={2}>{currentStep?.instruction ?? 'Continue'}</Text>
+              </View>
+            </>
+          ) : (
+            <Text style={pip.instruction} numberOfLines={2}>
+              {state?.arrived ? 'You have arrived' : rerouting ? 'Rerouting…' : route ? 'Continue' : 'Finding the route…'}
+            </Text>
+          )}
+        </View>
+        {route && state && !state.arrived && (
+          <View style={pip.eta}>
+            <Text style={pip.etaText}>{formatDuration(state.remainingS)} · {formatDistance(state.remainingM)}</Text>
+          </View>
+        )}
+      </View>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -218,4 +268,15 @@ const styles = StyleSheet.create({
   sub: { fontFamily: 'Inter', fontSize: 13, color: colors.textMuted, marginTop: 2 },
   voiceBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.biscuitLight, alignItems: 'center', justifyContent: 'center' },
   actions: { flexDirection: 'row', gap: spacing[3] },
+});
+
+const pip = StyleSheet.create({
+  wrap: { flex: 1, backgroundColor: '#0F172A' },
+  map: { ...StyleSheet.absoluteFill as any },
+  turn: { position: 'absolute', top: 6, left: 6, right: 6, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#0F5132', borderRadius: 10, paddingHorizontal: 8, paddingVertical: 6 },
+  arrow: { fontSize: 22 },
+  distance: { fontFamily: 'Inter', fontSize: 16, fontWeight: '800', color: colors.white },
+  instruction: { fontFamily: 'Inter', fontSize: 11, fontWeight: '700', color: colors.white },
+  eta: { position: 'absolute', bottom: 6, left: 6, right: 6, backgroundColor: colors.white, borderRadius: 10, paddingVertical: 4, alignItems: 'center' },
+  etaText: { fontFamily: 'Inter', fontSize: 12, fontWeight: '800', color: colors.success },
 });
