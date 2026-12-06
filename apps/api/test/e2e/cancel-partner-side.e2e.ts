@@ -372,10 +372,10 @@ describe('the bookings list: days filter', () => {
     await api(cust, 'PATCH', `/bookings/${b.id}/cancel`, { reason: 'Plans changed' });
   });
 
-  it('Past cuts the old end: a finished booking from 40 days ago shows for 60 days, not for 30', async () => {
+  it('Past cuts the old end by when a booking ended: one from 40 days ago shows for 60 days, not for 30', async () => {
     const b = await nextJob('cash_after_service', 0);
     await api(cust, 'PATCH', `/bookings/${b.id}/cancel`, { reason: 'Plans changed' });
-    sql(`update bookings set scheduled_at=now()-interval '40 days' where id='${b.id}'`);
+    sql(`update bookings set scheduled_at=now()-interval '40 days', cancelled_at=now()-interval '40 days' where id='${b.id}'`);
     // Newest first, 50 a page, and the test customer has many recent bookings: read every page.
     const ids = async (qs: string) => {
       const all: string[] = [];
@@ -389,5 +389,23 @@ describe('the bookings list: days filter', () => {
     };
     expect(await ids('&days=30')).not.toContain(b.id);
     expect(await ids('&days=60')).toContain(b.id);
+  });
+  it('Past is ordered by when a booking ended: one cancelled now for next week is not above one that ended later', async () => {
+    const a = await nextJob('cash_after_service', 0);
+    await api(cust, 'PATCH', `/bookings/${a.id}/cancel`, { reason: 'Plans changed' });
+    sql(`update bookings set cancelled_at=now()-interval '3 days' where id='${a.id}'`);
+    const b = await nextJob('cash_after_service', 0);
+    await api(cust, 'PATCH', `/bookings/${b.id}/cancel`, { reason: 'Plans changed' });
+    // a is booked for a far-away day, b for an earlier one, but a ended three days ago and b just now: b comes first.
+    sql(`update bookings set scheduled_at=now()+interval '20 days' where id='${a.id}'`);
+    sql(`update bookings set scheduled_at=now()+interval '5 days' where id='${b.id}'`);
+    const order: string[] = [];
+    for (let page = 1; page <= 20; page++) {
+      const rows = (await api(cust, 'GET', `/bookings?scope=past&pageSize=50&page=${page}`)).b.data as { id: string }[];
+      order.push(...rows.map((r) => r.id));
+      if (rows.length < 50) break;
+    }
+    expect(order.indexOf(b.id)).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf(a.id)).toBeGreaterThan(order.indexOf(b.id));
   });
 });

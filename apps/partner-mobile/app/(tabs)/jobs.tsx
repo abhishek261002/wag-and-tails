@@ -3,6 +3,7 @@ import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Alert, AppState,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
+import * as Location from 'expo-location';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { PetAvatar, Button, Icon, inr, type IconName, ListState } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
@@ -108,9 +109,28 @@ export default function JobsScreen() {
     return () => sub.remove();
   }, []);
 
+  // Tell the server where this partner is whenever the Jobs screen opens, so the "km" on each job card is true today and
+  // not the last place a job took them. A slow or missing GPS fix never holds the list up (4 seconds at most).
+  const lastFixAt = useRef(0);
+  const shareLocation = useCallback(async () => {
+    if (Date.now() - lastFixAt.current < 60_000) return;
+    try {
+      let { status } = await Location.getForegroundPermissionsAsync();
+      if (status === 'undetermined') status = (await Location.requestForegroundPermissionsAsync()).status;
+      if (status !== 'granted') return;
+      lastFixAt.current = Date.now();
+      const fix = await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+      ]);
+      if (fix) await wagApi.partner.updateLocation(fix.coords.latitude, fix.coords.longitude);
+    } catch { /* no location: the list still loads, with the last known distances */ }
+  }, []);
+
   const load = useCallback(async () => {
     setFailed(false);
     syncOnce();
+    await shareLocation();
     try {
       const [open, mine] = await Promise.all([
         wagApi.partner.getOpenJobs(),
@@ -123,7 +143,7 @@ export default function JobsScreen() {
       // A failed refresh keeps the jobs already on screen; only a failed first load says so.
       setFailed(true);
     }
-  }, [mode, syncOnce]);
+  }, [mode, syncOnce, shareLocation]);
 
   useEffect(() => { load(); }, [load]);
   // Also reload every time the screen comes back into view (after finishing a job, say), not only on first open.
@@ -454,9 +474,6 @@ function OpenJobCard({ job, claiming, onClaim, onDecline }: { job: PartnerJobCar
       <View style={styles.jobcardFooter}>
         <Text style={styles.jobcardDim}>{job.addressLine}</Text>
         <View style={styles.jobcardActions}>
-          <Button size="xs" variant="outline" onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.bookingId } })}>
-            Details
-          </Button>
           {job.isDirectRequest && (
             <Button size="xs" variant="outline" onPress={onDecline}>
               Decline

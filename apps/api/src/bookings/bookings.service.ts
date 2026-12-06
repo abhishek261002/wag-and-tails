@@ -334,10 +334,31 @@ export class BookingsService {
       ...(status ? { status: status as BookingStatus } : scopeStatuses ? { status: { in: scopeStatuses } } : {}),
       // Upcoming keeps anything overdue and unfinished, so only the far end is cut; Past cuts the old end.
       ...(days && scope === 'upcoming' ? { scheduledAt: { lte: new Date(Date.now() + days * 86_400_000) } } : {}),
-      ...(days && scope === 'past' ? { scheduledAt: { gte: new Date(Date.now() - days * 86_400_000) } } : {}),
     };
+    const include = {
+      pet: true,
+      partner: { include: { user: { include: { profile: true } } } },
+      addOns: { include: { addOn: true } },
+    } satisfies Prisma.BookingInclude;
+    const clean = (rows: any[]) => rows.map((b) => stripInternalForCustomer(customerSafePartner(stripBookingPasswordHashes(b))));
+
+    // Past is the history: newest first by when each booking ENDED (finished or cancelled), not by its appointment time,
+    // so a booking cancelled for next week does not sit above everything done today. The "last N days" cut uses the same time.
+    if (scope === 'past') {
+      const all = await this.prisma.booking.findMany({ where, select: { id: true, status: true, scheduledAt: true, completedAt: true, cancelledAt: true, createdAt: true }, take: 5000 });
+      // Old cancelled rows may have no cancel time stored; their creation time is the nearest honest guess (never a future appointment).
+      const endedAt = (r: { status: string; scheduledAt: Date | null; completedAt: Date | null; cancelledAt: Date | null; createdAt: Date }) =>
+        (r.completedAt ?? r.cancelledAt ?? (r.status === 'cancelled' ? r.createdAt : r.scheduledAt ?? r.createdAt)).getTime();
+      const cutoff = days ? Date.now() - days * 86_400_000 : null;
+      const kept = all.filter((r) => cutoff === null || endedAt(r) >= cutoff).sort((a, b) => endedAt(b) - endedAt(a));
+      const ids = kept.slice(skip, skip + pageSize).map((r) => r.id);
+      const rows = await this.prisma.booking.findMany({ where: { id: { in: ids } }, include });
+      const byId = new Map(rows.map((r) => [r.id, r]));
+      return { data: clean(ids.map((id) => byId.get(id)).filter(Boolean)), total: kept.length, page, pageSize };
+    }
+
     // Upcoming reads soonest first; everything else newest first.
-    const orderBy: Prisma.BookingOrderByWithRelationInput = scope === 'upcoming' ? { scheduledAt: 'asc' } : scope === 'past' ? { scheduledAt: 'desc' } : { createdAt: 'desc' };
+    const orderBy: Prisma.BookingOrderByWithRelationInput = scope === 'upcoming' ? { scheduledAt: 'asc' } : { createdAt: 'desc' };
 
     const [data, total] = await Promise.all([
       this.prisma.booking.findMany({
@@ -345,16 +366,12 @@ export class BookingsService {
         skip,
         take: pageSize,
         orderBy,
-        include: {
-          pet: true,
-          partner: { include: { user: { include: { profile: true } } } },
-          addOns: { include: { addOn: true } },
-        },
+        include,
       }),
       this.prisma.booking.count({ where }),
     ]);
 
-    return { data: data.map((b) => stripInternalForCustomer(customerSafePartner(stripBookingPasswordHashes(b)))), total, page, pageSize };
+    return { data: clean(data), total, page, pageSize };
   }
 
   async listAll(filters: {

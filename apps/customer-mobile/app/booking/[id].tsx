@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Card, Badge, Icon, useElapsedSeconds, PageState, inr, paymentLabel } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
@@ -48,6 +48,8 @@ export default function BookingDetailScreen() {
   const [sheet, setSheet] = useState<'cancel' | 'reschedule' | null>(null);
   const [quote, setQuote] = useState<CancelQuote | null>(null);
   const [money, setMoney] = useState<BookingMoney | null>(null);
+  // The customer's own rating of this visit (the booking itself does not carry it).
+  const [myReview, setMyReview] = useState<{ rating: number } | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [redispatching, setRedispatching] = useState(false);
   const [pick, setPick] = useState<PartnerChoiceValue>({ assignmentMode: 'any', requestedPartnerId: null, requestedPartnerName: null, requestedPartnerDiscountPct: null });
@@ -64,12 +66,16 @@ export default function BookingDetailScreen() {
       // A cancelled booking: where the refund or charge stands.
       if (b.status === 'cancelled') wagApi.bookings.money(id).then(setMoney).catch(() => setMoney(null));
       else setMoney(null);
+      if (b.status === 'completed') wagApi.bookings.getReview(id).then((r) => setMyReview(r ? { rating: r.rating } : null)).catch(() => setMyReview(null));
+      else setMyReview(null);
     } catch {
       setFailed(true);
     }
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
+  // Coming back from the rating screen: pick up the new review so the button turns into the stars.
+  useFocusEffect(useCallback(() => { if (booking?.status === 'completed') load(); }, [booking?.status, load]));
 
   // While a partner is being found, keep the screen current (their answer or the request expiring).
   const searching = booking && ['needs_partner', 'searching_partner'].includes(booking.status) && !booking.partnerId;
@@ -447,7 +453,7 @@ export default function BookingDetailScreen() {
               Reschedule
             </Button>
           )}
-          {isCompleted && !booking.review && (
+          {isCompleted && !myReview && (
             <Button
               onPress={handleRate}
               fullWidth
@@ -456,6 +462,12 @@ export default function BookingDetailScreen() {
             >
               Rate & Review
             </Button>
+          )}
+          {isCompleted && myReview && (
+            <View style={styles.ratedRow} accessibilityLabel={`You rated this visit ${myReview.rating} out of 5`}>
+              <Icon name="star" size={16} color={colors.marigold} variant="fill" />
+              <Text style={styles.ratedText}>You rated this visit {myReview.rating} out of 5. Thank you!</Text>
+            </View>
           )}
           {isCompleted && booking.wpRef && booking.completedAt && Date.now() - new Date(booking.completedAt).getTime() < 24 * 3600_000 && (
             <Button
@@ -542,6 +554,8 @@ const styles = StyleSheet.create({
   timelineNote: { fontFamily: 'Inter', fontSize: 12, color: colors.textSecondary, fontStyle: 'italic' },
   actions: { gap: spacing[3], marginTop: spacing[2] },
   actionBtn: {},
+  ratedRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: spacing[3] },
+  ratedText: { fontFamily: 'Inter', fontSize: 14, color: colors.textSecondary },
   payCard: { backgroundColor: colors.marigoldBg, borderRadius: radii.xl, padding: spacing[4], marginBottom: spacing[4], borderWidth: 1, borderColor: colors.marigold },
   payTitle: { fontFamily: 'Inter', fontSize: 15, fontWeight: '800', color: colors.textPrimary },
   paySub: { fontFamily: 'Inter', fontSize: 13, color: colors.textSecondary, lineHeight: 19, marginTop: 4, marginBottom: spacing[3] },
