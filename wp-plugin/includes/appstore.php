@@ -441,6 +441,53 @@ add_action(
 	2
 );
 
+/**
+ * "Bestseller in app" on a product: the admin's pick for the Bestsellers shelf and badge in the Wag & Tails apps.
+ * Its own field, on purpose: it is not WooCommerce's "Featured" star, so the website shows nothing different.
+ */
+add_action(
+	'woocommerce_product_options_general_product_data',
+	function () {
+		global $post;
+		echo '<div class="options_group">';
+		woocommerce_wp_checkbox(
+			array(
+				'id'          => '_wt_app_bestseller',
+				'label'       => 'Bestseller in app',
+				'description' => 'Show this product under "Bestsellers" and with a Bestseller badge in the Wag & Tails apps. The website is not changed. If no product is ticked, the apps show your top sellers instead.',
+				'value'       => 'yes' === get_post_meta( $post->ID, '_wt_app_bestseller', true ) ? 'yes' : 'no',
+			)
+		);
+		echo '</div>';
+	}
+);
+add_action(
+	'woocommerce_process_product_meta',
+	function ( $post_id ) {
+		// WooCommerce has already checked the permission and the form's nonce.
+		update_post_meta( $post_id, '_wt_app_bestseller', isset( $_POST['_wt_app_bestseller'] ) ? 'yes' : 'no' ); // phpcs:ignore WordPress.Security.NonceVerification
+		wt_flush_products();
+	}
+);
+add_filter(
+	'manage_edit-product_columns',
+	function ( $columns ) {
+		$columns['wt_app_best'] = 'App bestseller';
+		return $columns;
+	},
+	20
+);
+add_action(
+	'manage_product_posts_custom_column',
+	function ( $column, $post_id ) {
+		if ( 'wt_app_best' === $column ) {
+			echo 'yes' === get_post_meta( $post_id, '_wt_app_bestseller', true ) ? '<strong>Yes</strong>' : '–';
+		}
+	},
+	10,
+	2
+);
+
 /** What the order would cost now. Built as a hidden draft and deleted at once. */
 function wt_conn_store_quote( $in ) {
 	add_filter( 'woocommerce_update_coupon_usage_invalid_statuses', 'wt_store_uncounted_drafts' );

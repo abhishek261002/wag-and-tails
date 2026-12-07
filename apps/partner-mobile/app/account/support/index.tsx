@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, Linking, KeyboardAvoidingView } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon, Badge, SUPPORT_CONTACT, ListState, ticketStatusLabel } from '@wag/ui-mobile';
+import { Button, Icon, Badge, SUPPORT_CONTACT, ListState, ticketStatusLabel, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import type { SupportTicket } from '@wag/api-client';
@@ -46,7 +46,7 @@ export default function PartnerSupportScreen() {
   return (
     <SafeAreaView style={styles.safe}><KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back"><Text style={styles.back}>← Back</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back"><BackArrow /></TouchableOpacity>
         <Text style={styles.title}>Partner Support</Text>
         <View style={{ width: 50 }} />
       </View>

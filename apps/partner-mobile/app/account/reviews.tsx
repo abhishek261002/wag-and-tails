@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, radii } from '@wag/design-tokens';
-import { Icon, ListState } from '@wag/ui-mobile';
+import { Icon, ListState, BackArrow } from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
 import { format } from 'date-fns';
 import { goBack } from '../../src/lib/nav';
@@ -24,14 +24,14 @@ export default function ReviewsScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back"><Text style={styles.back}>← Back</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back"><BackArrow /></TouchableOpacity>
         <Text style={styles.title}>Reviews</Text>
         <View style={{ width: 50 }} />
       </View>
       {stats && stats.count > 0 && (
         <View style={styles.statsCard}>
           <Text style={styles.avgRating}>{stats.avg.toFixed(1)}</Text>
-          <Text style={styles.stars}>{'★'.repeat(Math.round(stats.avg))}</Text>
+          <View style={styles.starRow}>{Array.from({ length: Math.round(stats.avg) }, (_, i) => <Icon key={i} name="star" size={22} color={colors.marigold} variant="fill" />)}</View>
           <Text style={styles.reviewCount}>{stats.count} {stats.count === 1 ? 'review' : 'reviews'}</Text>
         </View>
       )}
@@ -43,7 +43,7 @@ export default function ReviewsScreen() {
           <View style={styles.reviewCard}>
             <View style={styles.reviewHeader}>
               <Text style={styles.reviewerName}>{review.reviewerName}</Text>
-              <Text style={styles.reviewRating}>{'★'.repeat(review.rating)}</Text>
+              <View style={styles.starRow}>{Array.from({ length: review.rating }, (_, i) => <Icon key={i} name="star" size={15} color={colors.marigold} variant="fill" />)}</View>
             </View>
             {review.comment && <Text style={styles.reviewComment}>{review.comment}</Text>}
             <Text style={styles.reviewDate}>{format(new Date(review.createdAt), 'd MMM yyyy')}</Text>
@@ -69,7 +69,7 @@ const styles = StyleSheet.create({
   title: { fontFamily: 'Inter', fontSize: 17, fontWeight: '800', color: colors.textPrimary },
   statsCard: { alignItems: 'center', padding: spacing[6], backgroundColor: colors.white, borderBottomWidth: 1, borderBottomColor: colors.borderLight },
   avgRating: { fontFamily: 'Inter', fontSize: 56, fontWeight: '800', color: colors.brandBrown },
-  stars: { fontSize: 24, color: colors.marigold },
+  starRow: { flexDirection: 'row', gap: 2 },
   reviewCount: { fontFamily: 'Inter', fontSize: 14, color: colors.textMuted, marginTop: spacing[1] },
   list: { padding: spacing[5], gap: spacing[3] },
   reviewCard: { backgroundColor: colors.white, borderRadius: radii.xl, padding: spacing[4], borderWidth: 1, borderColor: colors.borderLight },

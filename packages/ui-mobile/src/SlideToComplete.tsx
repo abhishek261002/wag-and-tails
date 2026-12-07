@@ -8,7 +8,8 @@ import {
   Dimensions,
   Vibration,
 } from 'react-native';
-import { colors, radii } from '@wag/design-tokens';
+import { colors, radii } from '@wag/design-tokens';
+import { Icon } from './Icon';
 
 const TRACK_WIDTH = Dimensions.get('window').width - 64;
 const THUMB_SIZE = 52;
@@ -100,7 +101,7 @@ export function SlideToComplete({
 
       {/* Label */}
       <Animated.Text style={[styles.label, { opacity: trackOpacity }]}>
-        {completed ? '✓ Done!' : label}
+        {completed ? 'Done!' : label}
       </Animated.Text>
 
       {/* Thumb */}
@@ -111,7 +112,7 @@ export function SlideToComplete({
           { transform: [{ translateX: completed ? MAX_TRANSLATE : translateX }] },
         ]}
       >
-        <Text style={styles.thumbIcon}>{completed ? '✓' : '›'}</Text>
+        <Icon name={completed ? 'check' : 'chev'} size={22} color="#fff" />
       </Animated.View>
     </View>
   );

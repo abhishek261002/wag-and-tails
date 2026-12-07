@@ -570,3 +570,42 @@ mark.tvar{background:var(--honey,#f5c46b);color:var(--ink);border-radius:5px;pad
 .jobcard h3{margin:0}
 .appgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px 16px}
 .appcard{border-left:4px solid var(--line)}
+
+/* My account: my booking page, rating, "Get the app", pickers on the booking form */
+.mb-stage{background:var(--tint);border-radius:14px;padding:12px 16px;margin:12px 0;font-size:1.05rem}
+.mb-stage.ok{background:var(--ok-bg);color:var(--ok)}.mb-stage.bad{background:var(--bad-bg);color:var(--bad)}
+.mb-stage p{margin:2px 0 0}
+.mb-partner{display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:14px;padding:10px 14px;margin:10px 0;background:var(--surface)}
+.mb-partner img,.mb-ph{width:52px;height:52px;border-radius:50%;object-fit:cover;flex:none}
+.mb-ph{display:flex;align-items:center;justify-content:center;background:var(--brand);color:var(--on-brand);font-weight:800;font-size:1.3rem}
+.mb-code{display:flex;flex-direction:column;align-items:center;gap:2px;border:2px dashed var(--brand-2);border-radius:14px;padding:12px;margin:10px 0;text-align:center}
+.mb-code b{font-size:2rem;letter-spacing:.3em;color:var(--brand)}
+.mb-steps{list-style:none;margin:14px 0;padding:0 0 0 6px;display:flex;flex-direction:column;gap:0}
+.mb-steps li{display:flex;align-items:baseline;gap:12px;position:relative;padding:0 0 14px 22px;color:var(--muted)}
+.mb-steps li i{position:absolute;left:0;top:5px;width:12px;height:12px;border-radius:50%;border:2px solid var(--line);background:var(--surface)}
+.mb-steps li::before{content:'';position:absolute;left:5px;top:19px;bottom:-5px;width:2px;background:var(--line)}
+.mb-steps li:last-child::before{display:none}
+.mb-steps li.on{color:var(--ink);font-weight:700}
+.mb-steps li.on i{background:var(--ok);border-color:var(--ok)}
+.mb-steps li.on::before{background:var(--ok)}
+.mb-steps small{margin-left:auto;font-weight:400;color:var(--muted)}
+.mb-money{background:var(--warn-bg);border-radius:12px;padding:10px 14px;margin:10px 0}
+.mb-money p{margin:4px 0}
+.mb-bill{border:1px solid var(--line);border-radius:12px;padding:6px 14px;margin:10px 0;background:var(--surface)}
+.mb-bill .sumline.back b{color:var(--ok)}.mb-bill .sumline.fee b{color:var(--bad)}
+.mb-rate{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+.mb-rate h4{margin:0}
+.mb-starpick{display:flex;gap:4px}
+.mb-starpick button{background:none;border:0;font-size:2rem;line-height:1;color:#D9CFC4;cursor:pointer;padding:2px}
+.mb-starpick button.on{color:var(--honey)}
+.mb-rated{margin-top:12px}.mb-starsrow{color:var(--honey);font-size:1.3rem;letter-spacing:2px}
+.mb-google{background:var(--ok-bg);border-radius:12px;padding:10px 14px;margin:10px 0}
+.mb-google p{margin:0 0 8px}
+.appnudge{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:14px 0}
+.appnudge p{margin:2px 0 0}
+.pickrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 12px}
+.modal .row .btn.danger{border-color:var(--bad);color:var(--bad)}
+.modal .row .btn.danger[class*="ghost"]{background:transparent}
+.formsec .pickrow,.pickrow{display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:center;gap:8px}
+.pickrow .chip{margin:0;flex:none}
+.mb-again{margin-top:12px}

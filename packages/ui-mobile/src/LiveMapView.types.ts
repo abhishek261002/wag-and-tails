@@ -25,4 +25,8 @@ export interface LiveMapViewProps {
   follow?: boolean;
   /** Called when the user drags the map (so a driving screen can switch follow off and offer "Re-centre"). */
   onUserPan?: () => void;
+  /** A dog walk's path so far: drawn as an orange line from a start dot, and kept in view. */
+  trail?: { lat: number; lng: number }[] | null;
+  /** A photo for the moving marker (the pet on a walk), in an orange ring. Without it the marker is a paw. */
+  partnerPhotoUrl?: string | null;
 }

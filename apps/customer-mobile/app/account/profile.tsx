@@ -5,7 +5,7 @@ import {
 import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import { Button, DateField, Icon, Input } from '@wag/ui-mobile';
+import { Button, DateField, Icon, Input, showToast } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
@@ -67,7 +67,8 @@ export default function ProfileScreen() {
       const { firstName, lastName } = splitName(form.fullName);
       const me = await wagApi.users.updateProfile({ firstName, lastName, email: form.email.trim(), dateOfBirth: form.dob || null });
       apply(me);
-      Alert.alert('Saved', 'Your details have been updated.', [{ text: 'OK', onPress: () => goBack('/(tabs)/account') }]);
+      showToast('Details saved');
+      goBack('/(tabs)/account');
     } catch (err: any) {
       const msg = err?.message ?? 'Please try again.';
       if (/email/i.test(msg)) setErrors((e) => ({ ...e, email: msg }));

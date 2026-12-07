@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking, Image, TextInput, KeyboardAvoidingView } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, SlideToComplete, LiveMapView, Icon, useElapsedSeconds, inr, PageState } from '@wag/ui-mobile';
+import { Button, Card, SlideToComplete, LiveMapView, Icon, useElapsedSeconds, inr, PageState, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import { CollectPaymentCard } from '../../src/components/CollectPaymentCard';
@@ -352,7 +352,7 @@ export default function JobDetailScreen() {
     <SafeAreaView style={styles.safe}><KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()}>
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.pageTitle}>{isGrooming ? 'Grooming Job' : 'Walk Job'}</Text>
         <View style={{ width: 50 }} />
@@ -527,7 +527,7 @@ export default function JobDetailScreen() {
                 accessibilityState={{ checked: checked.has(item) }}
               >
                 <View style={[styles.checkbox, checked.has(item) && styles.checkboxDone]}>
-                  {checked.has(item) && <Text style={{ color: '#fff', fontSize: 12, fontWeight: '800' }}>✓</Text>}
+                  {checked.has(item) && <Icon name="check" size={13} color="#fff" />}
                 </View>
                 <Text style={[styles.checkLabel, checked.has(item) && styles.checkLabelDone]}>
                   {item}

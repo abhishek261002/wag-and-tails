@@ -1,5 +1,5 @@
 import type { ApiClient } from './client.js';
-import type { Partner, PartnerJobCard, PartnerEarnings, PayoutRequest, DuesStatus, DuesPayOrder } from '@wag/shared-types';
+import type { Partner, PartnerJobCard, PartnerEarnings, EarningsWeek, EarningsJobsPage, PayoutRequest, DuesStatus, DuesPayOrder } from '@wag/shared-types';
 import { appendFile } from './multipart.js';
 
 export interface ToolMedia {
@@ -91,6 +91,16 @@ export class PartnerApi {
   // Earnings
   getEarnings(): Promise<PartnerEarnings> {
     return this.client.get('/partner/earnings');
+  }
+
+  /** One Monday-to-Sunday week for the earnings chart; offset 0 is this week, -1 last week. */
+  getEarningsWeek(offset: number, type: 'grooming' | 'walking'): Promise<EarningsWeek> {
+    return this.client.get('/partner/earnings/week', { params: { offset, type } });
+  }
+
+  /** Every finished job, newest first, a page at a time. */
+  getEarningsJobs(params: { type?: 'grooming' | 'walking'; month?: string; page?: number }): Promise<EarningsJobsPage> {
+    return this.client.get('/partner/earnings/jobs', { params });
   }
 
   requestPayout(amount: number): Promise<PayoutRequest> {

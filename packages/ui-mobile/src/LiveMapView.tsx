@@ -1,9 +1,10 @@
 import React, { useRef, useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, Image } from 'react-native';
 import { Map, Camera, Marker, GeoJSONSource, Layer, type CameraRef } from '@maplibre/maplibre-react-native';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { getMapStyle } from './mapsConfig';
 import type { LiveMapViewProps } from './LiveMapView.types';
+import { Icon } from './Icon';
 
 // Native counterpart of LiveMapView.web.tsx. Both draw the same MapLibre style (Ola Maps once a key is
 // configured, OpenStreetMap until then), so Android and iOS need no Google or Apple map account.
@@ -27,7 +28,7 @@ export function etaLabel(seconds: number): string {
 const MOVE_MS = 900;
 const DEFAULT_CENTER: [number, number] = [77.209, 28.6139];
 
-export function LiveMapView({ partner, destination, height = 240, route, etaSeconds, follow = false, onUserPan }: LiveMapViewProps) {
+export function LiveMapView({ partner, destination, height = 240, route, etaSeconds, follow = false, onUserPan, trail, partnerPhotoUrl }: LiveMapViewProps) {
   const cameraRef = useRef<CameraRef>(null);
   const style = useMemo(() => getMapStyle(), []);
 
@@ -56,7 +57,7 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
   // Frame both ends, unless we are following the partner around in navigation mode.
   useEffect(() => {
     if (follow || !cameraRef.current) return;
-    const pts = [partner, destination].filter(Boolean) as { lat: number; lng: number }[];
+    const pts = [partner, destination, ...(trail ?? [])].filter(Boolean) as { lat: number; lng: number }[];
     if (pts.length === 0) return;
     if (pts.length === 1) {
       cameraRef.current.easeTo({ center: [pts[0].lng, pts[0].lat], zoom: 15, duration: 600 });
@@ -68,7 +69,8 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
       [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)],
       { padding: { top: 60, right: 60, bottom: 60, left: 60 }, duration: 600 }
     );
-  }, [follow, partner?.lat, partner?.lng, destination?.lat, destination?.lng]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [follow, partner?.lat, partner?.lng, destination?.lat, destination?.lng, trail?.length]);
 
   // Navigation mode: centre on the partner and turn with their heading, like a driving app.
   useEffect(() => {
@@ -87,6 +89,12 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
     : partner && destination
       ? [[partner.lng, partner.lat], [destination.lng, destination.lat]]
       : null;
+  const hasTrail = !!trail && trail.length >= 2;
+  const walked = useMemo(
+    () => (hasTrail ? ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: trail!.map((p) => [p.lng, p.lat]) } } as const) : null),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hasTrail, trail?.length, trail?.[trail.length - 1]?.lat, trail?.[trail.length - 1]?.lng]
+  );
   const line = useMemo(
     () => (lineCoords ? ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: lineCoords } } as const) : null),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -117,14 +125,29 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
             {!hasRoute && <Layer key="estimate" type="line" id="wag-route-estimate" paint={{ 'line-color': '#8B5E34', 'line-width': 3, 'line-dasharray': [2, 1.5] }} />}
           </GeoJSONSource>
         )}
+        {walked && (
+          <GeoJSONSource id="wag-trail" data={walked as any}>
+            <Layer key="trail-casing" type="line" id="wag-trail-casing" paint={{ 'line-color': '#FFFFFF', 'line-width': 9 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
+            <Layer key="trail-line" type="line" id="wag-trail-line" paint={{ 'line-color': colors.marigold, 'line-width': 5 }} layout={{ 'line-cap': 'round', 'line-join': 'round' }} />
+          </GeoJSONSource>
+        )}
+        {trail && trail.length > 0 && (
+          <Marker id="wag-trail-start" lngLat={[trail[0]!.lng, trail[0]!.lat]} anchor="center">
+            <View style={styles.startDot} />
+          </Marker>
+        )}
         {destination && (
           <Marker id="wag-destination" lngLat={[destination.lng, destination.lat]} anchor="bottom">
-            <View><Text style={styles.pin}>📍</Text></View>
+            <View><Icon name="pin" size={34} color={colors.error} /></View>
           </Marker>
         )}
         {partner && shown && (
           <Marker id="wag-partner" lngLat={[shown.lng, shown.lat]} anchor="center">
-            <View><Text style={styles.partnerDot}>{follow ? '🔵' : '🐾'}</Text></View>
+            {partnerPhotoUrl && !follow ? (
+              <View style={styles.photoRing}><Image source={{ uri: partnerPhotoUrl }} style={styles.photo} /></View>
+            ) : (
+              <View style={follow ? styles.followDot : styles.partnerBadge}>{!follow && <Icon name="paw" size={18} color={colors.brandBrown} />}</View>
+            )}
           </Marker>
         )}
       </Map>
@@ -141,8 +164,11 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
 
 const styles = StyleSheet.create({
   wrap: { width: '100%', borderRadius: radii.xl, overflow: 'hidden', position: 'relative', backgroundColor: colors.borderLight },
-  pin: { fontSize: 26 },
-  partnerDot: { fontSize: 28 },
+  startDot: { width: 14, height: 14, borderRadius: 7, backgroundColor: colors.brandBrown, borderWidth: 3, borderColor: colors.white },
+  photoRing: { width: 50, height: 50, borderRadius: 25, backgroundColor: colors.white, borderWidth: 3, borderColor: colors.marigold, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 4 },
+  photo: { width: 40, height: 40, borderRadius: 20 },
+  followDot: { width: 22, height: 22, borderRadius: 11, backgroundColor: '#2563EB', borderWidth: 3, borderColor: colors.white },
+  partnerBadge: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.white, borderWidth: 2, borderColor: colors.brandBrown, alignItems: 'center', justifyContent: 'center' },
   distancePill: { position: 'absolute', bottom: spacing[3], left: spacing[3], backgroundColor: colors.white, borderRadius: radii.full, paddingHorizontal: spacing[3], paddingVertical: spacing[1], shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
   distanceText: { fontFamily: 'Inter', fontSize: 12, fontWeight: '700', color: colors.textPrimary },
 });

@@ -18,6 +18,11 @@ interface Props {
   controls?: React.Ref<CartButtonControls>;
   /** Called just before any quantity changes, from the button or the drawer. */
   onBeforeChange?: () => void;
+  /**
+   * The store's product cards: a small square + beside the price instead of the full-width "+ Cart" bar. Once the
+   * product is in the cart the − quantity + stepper shows as usual (the card gives it the full width).
+   */
+  compact?: boolean;
 }
 
 /**
@@ -25,7 +30,7 @@ interface Props {
  * sizes (or colours, flavours): "Choose size", then − total +. There, + always opens the drawer so the size is chosen
  * on purpose; − takes one off when only one size is in the cart, and opens the drawer when there are several.
  */
-export function CartButton({ product, onFly, controls, onBeforeChange }: Props) {
+export function CartButton({ product, onFly, controls, onBeforeChange, compact = false }: Props) {
   const ref = useRef<View>(null);
   const [added, setAdded] = useState(false);
   const [choosing, setChoosing] = useState(false);
@@ -107,6 +112,18 @@ export function CartButton({ product, onFly, controls, onBeforeChange }: Props) 
         onChange={changeSized}
       />
     );
+  } else if (several && compact) {
+    content = (
+      <TouchableOpacity
+        style={[styles.square, soldOut && styles.off]}
+        onPress={openDrawer}
+        disabled={soldOut}
+        accessibilityRole="button"
+        accessibilityLabel={soldOut ? `${product.name} is out of stock` : `Choose ${noun} for ${product.name}`}
+      >
+        <Icon name="plus" size={18} color={colors.white} />
+      </TouchableOpacity>
+    );
   } else if (several) {
     content = (
       <TouchableOpacity
@@ -118,6 +135,12 @@ export function CartButton({ product, onFly, controls, onBeforeChange }: Props) 
       >
         <Text style={styles.chooseText}>{soldOut ? 'Out of stock' : `Choose ${noun}`}</Text>
       </TouchableOpacity>
+    );
+  } else if (added && total > 0 && compact) {
+    content = (
+      <View style={[styles.square, styles.done]} accessibilityLiveRegion="polite" accessibilityLabel="Added">
+        <Icon name="check" size={18} color={colors.white} />
+      </View>
     );
   } else if (added && total > 0) {
     content = (
@@ -139,6 +162,18 @@ export function CartButton({ product, onFly, controls, onBeforeChange }: Props) 
         onChange={(next) => change(line.variantId, line.quantity, next)}
       />
     );
+  } else if (compact) {
+    content = (
+      <TouchableOpacity
+        style={[styles.square, soldOut && styles.off]}
+        onPress={addOnly}
+        disabled={soldOut}
+        accessibilityRole="button"
+        accessibilityLabel={soldOut ? `${product.name} is out of stock` : `Add ${product.name} to cart`}
+      >
+        <Icon name="plus" size={18} color={colors.white} />
+      </TouchableOpacity>
+    );
   } else {
     content = (
       <TouchableOpacity
@@ -154,7 +189,7 @@ export function CartButton({ product, onFly, controls, onBeforeChange }: Props) 
   }
 
   return (
-    <View ref={ref} collapsable={false} style={styles.slot}>
+    <View ref={ref} collapsable={false} style={compact && total === 0 ? undefined : compact ? styles.slotCompact : styles.slot}>
       {content}
       {choosing && (
         // The button sits inside the product card, which is itself pressable. This claims touches on blank parts of
@@ -183,6 +218,8 @@ const styles = StyleSheet.create({
   choose: { height: 36, borderRadius: radii.md, borderWidth: 1.5, borderColor: colors.brandBrown, alignItems: 'center', justifyContent: 'center' },
   chooseText: { fontFamily: 'Inter', fontSize: typography.fontSize.sm, fontWeight: '800', color: colors.brandBrown },
   done: { backgroundColor: colors.success },
+  square: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.brandBrown, alignItems: 'center', justifyContent: 'center' },
+  slotCompact: { marginTop: spacing[2] },
   off: { opacity: 0.45 },
   text: { fontFamily: 'Inter', fontSize: typography.fontSize.sm, fontWeight: '700', color: colors.white },
 });

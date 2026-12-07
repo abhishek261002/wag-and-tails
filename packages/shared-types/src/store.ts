@@ -37,6 +37,9 @@ export interface Product {
   reviewCount: number;
   tags: string[];
   allergyWarnings: string[];
+  /** The "Bestseller in app" tick on the product in the plugin: the admin's pick. */
+  isBestseller?: boolean;
+  salesCount?: number;
   isActive: boolean;
   createdAt: string;
 }

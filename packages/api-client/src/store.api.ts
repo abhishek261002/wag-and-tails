@@ -8,6 +8,10 @@ export interface ProductFilters {
   search?: string;
   page?: number;
   pageSize?: number;
+  /** "dog" or "cat": products for that pet. */
+  tag?: 'dog' | 'cat';
+  /** Comma-separated product ids. */
+  ids?: string;
 }
 
 /** A coupon listed at checkout: website coupons ticked "Show in app". */
@@ -58,6 +62,11 @@ export class StoreApi {
 
   listProducts(filters?: ProductFilters): Promise<PaginatedResponse<Product>> {
     return this.client.get('/store/products', { params: filters });
+  }
+
+  /** The Bestsellers shelf: the products ticked "Bestseller in app", or the top sellers when none is ticked. */
+  getBestsellers(limit = 8): Promise<{ data: Product[]; source: 'chosen' | 'sales' }> {
+    return this.client.get('/store/bestsellers', { params: { limit } });
   }
 
   getProduct(productId: string): Promise<Product & { variants: ProductVariant[] }> {

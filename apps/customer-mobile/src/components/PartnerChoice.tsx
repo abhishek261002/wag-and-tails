@@ -90,7 +90,7 @@ export function PartnerChoice({ type, petId, addressId, cityId, value, onChange,
             icon="user"
             title={specific ? value.requestedPartnerName ?? 'Your choice' : rows.pickTitle}
             detail={specific
-              ? [chosen ? `${chosen.rating.toFixed(1)} ★ · ${chosen.completedJobs} jobs` : 'Selected', value.requestedPartnerDiscountPct != null ? `${value.requestedPartnerDiscountPct}% off` : '', 'Tap to change'].filter(Boolean).join(' · ')
+              ? [chosen ? `${chosen.rating.toFixed(1)} rating · ${chosen.completedJobs} jobs` : 'Selected', value.requestedPartnerDiscountPct != null ? `${value.requestedPartnerDiscountPct}% off` : '', 'Tap to change'].filter(Boolean).join(' · ')
               : rows.pickDetail}
             selected={specific}
             onPress={() => { setTab('all'); setOpen(true); }}
@@ -126,7 +126,7 @@ export function PartnerChoice({ type, petId, addressId, cityId, value, onChange,
           <View style={{ flex: 1 }}>
             <Text style={styles.name}>{value.requestedPartnerName ?? 'Your partner'}</Text>
             <Text style={styles.meta}>
-              {chosen ? `${chosen.rating.toFixed(1)} ★ · ${chosen.completedJobs} jobs` : 'Selected'}
+              {chosen ? `${chosen.rating.toFixed(1)} rating · ${chosen.completedJobs} jobs` : 'Selected'}
               {value.requestedPartnerDiscountPct != null ? ` · ${value.requestedPartnerDiscountPct}% off` : ''}
             </Text>
           </View>

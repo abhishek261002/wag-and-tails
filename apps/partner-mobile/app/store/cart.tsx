@@ -4,8 +4,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   Button, Icon, CartRow, SavingsBanner, SuggestionStrip, useCart, useCartSuggestions, useHoldScroll,
-  cartSavings, cartErrorMessage, inr, type CartLine,
-} from '@wag/ui-mobile';
+  cartSavings, cartErrorMessage, inr, type CartLine, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { cart } from '../../src/store/cart';
@@ -41,7 +40,7 @@ export default function PartnerCartScreen() {
     <SafeAreaView style={styles.safe} edges={lines.length > 0 ? ['top', 'left', 'right'] : undefined}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title}>My Cart</Text>
         <View style={{ width: 50 }} />

@@ -3,6 +3,7 @@ import { View, Image, Text, StyleSheet, Animated, Easing, ViewStyle } from 'reac
 import Svg, { Circle } from 'react-native-svg';
 import { colors } from '@wag/design-tokens';
 import { CatFace, DogFace, pickDogArt } from './dogArt';
+import { Icon } from './Icon';
 
 /**
  * The pet avatar ring — the signature element carried through every
@@ -161,7 +162,7 @@ export function PetAvatar({
 
       {ringState === 'done' && (
         <View style={[styles.badge, { width: Math.max(16, size * 0.34), height: Math.max(16, size * 0.34), borderRadius: 999 }]}>
-          <Text style={[styles.checkmark, { fontSize: Math.max(9, size * 0.16) }]}>✓</Text>
+          <Icon name="check" size={Math.max(9, Math.round(size * 0.2))} color="#fff" />
         </View>
       )}
     </View>

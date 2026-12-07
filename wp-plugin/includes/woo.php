@@ -177,6 +177,9 @@ function wt_catalog() {
 			'type'  => $p->get_type(),
 			'guide' => (string) $p->get_meta( '_wt_guide' ),
 			'brand' => '',
+			/* The apps' "Bestseller" pick: the "Bestseller in app" tick on the product (not the website's Featured star), and its sales count. */
+			'best'  => 'yes' === $p->get_meta( '_wt_app_bestseller' ) ? 1 : 0,
+			'sales' => (int) $p->get_total_sales(),
 		);
 		if ( $p->is_type( 'variable' ) ) {
 			$opts = array();

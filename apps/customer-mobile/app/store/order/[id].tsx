@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Badge, Button, Icon, PageState, inr, orderStatusLabel } from '@wag/ui-mobile';
+import { Badge, Button, Icon, PageState, inr, orderStatusLabel, BackArrow } from '@wag/ui-mobile';
 import type { CancelQuote } from '@wag/api-client';
 import { CancelSheet } from '../../../src/components/CancelSheet';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
@@ -80,7 +80,7 @@ export default function OrderDetailScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title}>Order Details</Text>
         <View style={{ width: 50 }} />

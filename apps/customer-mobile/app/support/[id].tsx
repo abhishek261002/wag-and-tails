@@ -7,7 +7,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, radii } from '@wag/design-tokens';
-import { Icon, Badge, ticketStatusLabel } from '@wag/ui-mobile';
+import { Icon, Badge, ticketStatusLabel, BackArrow } from '@wag/ui-mobile';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import { useAuthStore } from '../../src/store/auth.store';
 import { goBack } from '../../src/lib/nav';
@@ -102,7 +102,7 @@ export default function SupportTicketScreen() {
         name: asset.fileName ?? 'photo.jpg',
         type: asset.mimeType ?? 'image/jpeg',
       });
-      await wagApi.support.sendMessage(ticketId, { content: '📷 Photo', attachmentUrl: url, attachmentType: 'image' });
+      await wagApi.support.sendMessage(ticketId, { content: 'Photo', attachmentUrl: url, attachmentType: 'image' });
       await refreshMessages();
       setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
     } catch {
@@ -116,7 +116,7 @@ export default function SupportTicketScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title} numberOfLines={1}>{ticket?.subject ?? 'Support'}</Text>
         {ticket && <Badge variant={STATUS_VARIANT[ticket.status] ?? 'default'} label={ticketStatusLabel(ticket.status)} />}

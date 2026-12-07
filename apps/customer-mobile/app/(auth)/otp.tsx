@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button } from '@wag/ui-mobile';
+import { Button, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { useAuthStore } from '../../src/store/auth.store';
@@ -112,7 +112,7 @@ export default function OtpScreen() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <View style={styles.container}>
           <TouchableOpacity onPress={() => goBack('/(auth)/login')} style={styles.backBtn}>
-            <Text style={styles.backText}>← Back</Text>
+            <BackArrow />
           </TouchableOpacity>
 
           <Text style={styles.title}>Verify your number</Text>

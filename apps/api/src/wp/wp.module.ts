@@ -14,14 +14,16 @@ import { WpController } from './wp.controller.js';
 import { WpConnectorController } from './wp-connector.controller.js';
 import { WpCustomerController } from './wp-customer.controller.js';
 import { TrackController } from './track.controller.js';
+import { WpAccountController } from './wp-account.controller.js';
+import { WpAccountService } from './wp-account.service.js';
 
 // Link to the client's WordPress plugin (bookings desk, cities, prices). Global so bookings, grooming, partners and
 // payments can use it without import cycles; services that need those modules reach them lazily through ModuleRef.
 @Global()
 @Module({
   imports: [RealtimeModule, NotificationsModule, RoutingModule],
-  providers: [WpClientService, WpConfigSyncService, WpOutboxService, WpJobsService, WpIngestService, WpBookingsService, WpDeskService, WpStoreService],
-  controllers: [WpController, WpConnectorController, WpCustomerController, TrackController],
+  providers: [WpClientService, WpConfigSyncService, WpOutboxService, WpJobsService, WpIngestService, WpBookingsService, WpDeskService, WpStoreService, WpAccountService],
+  controllers: [WpController, WpConnectorController, WpCustomerController, TrackController, WpAccountController],
   exports: [WpClientService, WpConfigSyncService, WpOutboxService, WpJobsService, WpIngestService, WpBookingsService, WpStoreService],
 })
 export class WpModule {}

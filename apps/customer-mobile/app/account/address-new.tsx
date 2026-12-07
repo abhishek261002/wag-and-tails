@@ -7,7 +7,7 @@ import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Location from 'expo-location';
 import { Map, Camera, type CameraRef } from '@maplibre/maplibre-react-native';
-import { Button, Input, getMapStyle } from '@wag/ui-mobile';
+import { Button, Icon, Input, getMapStyle, BackArrow } from '@wag/ui-mobile';
 import type { PlaceDetails, PlaceSuggestion } from '@wag/api-client';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
@@ -159,7 +159,7 @@ export default function AddAddressScreen() {
 
   const serviceBanner = place && (
     place.serviceable
-      ? <Text style={[styles.banner, styles.bannerOk]}>✓ We serve {place.serviceCity}</Text>
+      ? <View style={[styles.banner, styles.bannerOk, { flexDirection: 'row', alignItems: 'center', gap: 6 }]}><Icon name="check" size={14} color={colors.success} /><Text style={{ fontFamily: 'Inter', fontSize: 12, fontWeight: '700', color: colors.success }}>We serve {place.serviceCity}</Text></View>
       : <Text style={[styles.banner, styles.bannerWarn]}>Grooming and dog walking are not available in {place.city || 'this area'} yet. You can still save this address.</Text>
   );
 
@@ -169,13 +169,13 @@ export default function AddAddressScreen() {
       <SafeAreaView style={styles.safe}>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
           <View style={styles.topBar}>
-            <TouchableOpacity onPress={() => setStep('pin')} accessibilityLabel="Back to map"><Text style={styles.back}>← Map</Text></TouchableOpacity>
+            <TouchableOpacity onPress={() => setStep('pin')} accessibilityLabel="Back to map"><BackArrow /></TouchableOpacity>
             <Text style={styles.title}>Address details</Text>
             <View style={{ width: 50 }} />
           </View>
           <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
             <View style={styles.pinSummary}>
-              <Text style={styles.pinEmoji}>📍</Text>
+              <Icon name="pin" size={24} color={colors.brandBrown} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.pinTitle} numberOfLines={2}>{place?.areaLine || place?.formattedAddress || 'Pinned location'}</Text>
                 <Text style={styles.pinSub}>{[place?.city, place?.state].filter(Boolean).join(', ') || `${center.lat.toFixed(5)}, ${center.lng.toFixed(5)}`}</Text>
@@ -211,7 +211,7 @@ export default function AddAddressScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => goBack('/account/addresses')} accessibilityLabel="Go back"><Text style={styles.back}>← Back</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => goBack('/account/addresses')} accessibilityLabel="Go back"><BackArrow /></TouchableOpacity>
         <Text style={styles.title}>Set your location</Text>
         <View style={{ width: 50 }} />
       </View>
@@ -232,7 +232,7 @@ export default function AddAddressScreen() {
         </Map>
 
         {/* Fixed pin: the map moves under it, and its tip marks the saved point. */}
-        <View pointerEvents="none" style={styles.centerPin}><Text style={styles.centerPinEmoji}>📍</Text></View>
+        <View pointerEvents="none" style={styles.centerPin}><Icon name="pin" size={36} color={colors.error} /></View>
 
         <View style={styles.searchWrap}>
           <Input value={query} onChangeText={setQuery} placeholder="Search area, street or landmark" returnKeyType="search" autoCorrect={false} />
@@ -280,7 +280,6 @@ const styles = StyleSheet.create({
   title: { fontFamily: 'Inter', fontSize: 17, fontWeight: '800', color: colors.textPrimary },
   mapArea: { flex: 1, backgroundColor: colors.borderLight },
   centerPin: { position: 'absolute', top: '50%', left: '50%', marginLeft: -18, marginTop: -42 },
-  centerPinEmoji: { fontSize: 36 },
   searchWrap: { position: 'absolute', top: spacing[3], left: spacing[3], right: spacing[3] },
   suggestions: { backgroundColor: colors.white, borderRadius: radii.lg, marginTop: 4, borderWidth: 1, borderColor: colors.borderLight, overflow: 'hidden', elevation: 6 },
   suggestion: { paddingHorizontal: spacing[4], paddingVertical: spacing[3], borderBottomWidth: 1, borderBottomColor: colors.borderLight },
@@ -299,7 +298,6 @@ const styles = StyleSheet.create({
   bannerWarn: { backgroundColor: colors.warningLight, color: colors.textPrimary },
   form: { padding: spacing[5], paddingBottom: spacing[10] },
   pinSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], backgroundColor: colors.white, borderRadius: radii.xl, padding: spacing[4], borderWidth: 1, borderColor: colors.borderLight, marginBottom: spacing[2] },
-  pinEmoji: { fontSize: 24 },
   pinTitle: { fontFamily: 'Inter', fontSize: 14, fontWeight: '700', color: colors.textPrimary },
   pinSub: { fontFamily: 'Inter', fontSize: 12, color: colors.textMuted, marginTop: 2 },
   change: { fontFamily: 'Inter', fontSize: 13, fontWeight: '800', color: colors.marigoldDark },

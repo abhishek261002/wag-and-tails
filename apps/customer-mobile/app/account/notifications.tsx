@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Switch, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, radii } from '@wag/design-tokens';
-import { Icon, type IconName, ListState } from '@wag/ui-mobile';
+import { Icon, type IconName, ListState, BackArrow } from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
 import { openNotification } from '../../src/lib/push';
 import { formatDistanceToNow } from 'date-fns';
@@ -94,7 +94,7 @@ export default function NotificationsScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title}>Notifications</Text>
         <TouchableOpacity onPress={markAll} disabled={unread === 0} accessibilityLabel="Mark all as read">

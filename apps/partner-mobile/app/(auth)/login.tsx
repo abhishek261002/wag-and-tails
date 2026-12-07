@@ -64,7 +64,7 @@ export default function PartnerLoginScreen() {
               label="Email"
               value={email}
               onChangeText={setEmail}
-              placeholder="ritika@wagpartner.in"
+              placeholder="name@example.com"
               keyboardType="email-address"
               autoCapitalize="none"
               returnKeyType="next"

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator, Switch, KeyboardAvoidingView } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Input, Icon, type IconName, inr } from '@wag/ui-mobile';
+import { Button, Input, Icon, type IconName, inr, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
@@ -232,7 +232,7 @@ export default function ReviewGroomingBookingScreen() {
     <SafeAreaView style={styles.safe}><KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()}>
-          <Text style={styles.backText}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title}>Review Booking</Text>
         <View style={{ width: 50 }} />

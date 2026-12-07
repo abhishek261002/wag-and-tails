@@ -12,6 +12,7 @@ import { PaymentsService } from '../payments/payments.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { AuditLogService } from '../audit-log/audit-log.service.js';
 import { discountsOn, priceBooking, splitJob, type PriceBreakdown } from './money.js';
+import { buildJobsPage, buildWeek, type FinishedJob } from './earnings-view.js';
 import { isOverLimit, limitFor, loadActiveOffers, loadDues, loadSettings } from './queries.js';
 import { CancelMoneyService } from '../policy/cancel-money.service.js';
 
@@ -532,6 +533,47 @@ export class CommissionService {
   }
 
   /** Partner earnings screen: totals split by the ratio each job was actually done at, plus dues. */
+  /** Every finished job of a partner, with what they earned from it, for the week chart and the all-jobs list. */
+  private async finishedJobs(partnerId: string): Promise<FinishedJob[]> {
+    const rows = await this.prisma.booking.findMany({
+      where: { partnerId, status: 'completed', completedAt: { not: null } },
+      select: {
+        id: true, type: true, petName: true, packageName: true, durationMinutes: true, completedAt: true, total: true,
+        paymentMethod: true, commissionPct: true, commissionAmount: true, partnerShareAmount: true,
+        discount: true, partnerDiscountAmount: true, partnerFundedAmount: true, discountSource: true,
+      },
+    });
+    return rows.map((j) => {
+      const partnerFunded = Number(j.partnerFundedAmount ?? 0);
+      return {
+        id: j.id,
+        type: j.type === 'walking' ? 'walking' : 'grooming',
+        petName: j.petName,
+        packageName: j.packageName,
+        durationMinutes: j.durationMinutes,
+        completedAt: j.completedAt!,
+        total: Number(j.total),
+        partnerShareAmount: j.partnerShareAmount == null ? null : Number(j.partnerShareAmount),
+        commissionAmount: j.commissionAmount == null ? null : Number(j.commissionAmount),
+        commissionPct: j.commissionPct == null ? null : Number(j.commissionPct),
+        paymentMethod: j.paymentMethod,
+        // What the company paid for, and what came out of the partner's own pocket.
+        companyDiscount: Math.max(0, discountsOn(j) - partnerFunded),
+        partnerDiscount: partnerFunded,
+      } satisfies FinishedJob;
+    });
+  }
+
+  /** One Monday-to-Sunday week of earnings (offset 0 is this week, -1 last week). */
+  async getEarningsWeek(partnerId: string, offset: number, type: string | undefined) {
+    return buildWeek(await this.finishedJobs(partnerId), new Date(), Number.isFinite(offset) ? offset : 0, type === 'walking' ? 'walking' : 'grooming');
+  }
+
+  /** Every finished job since the partner joined, a page at a time. */
+  async getEarningsJobs(partnerId: string, q: { type?: string; month?: string; page?: number; pageSize?: number }) {
+    return buildJobsPage(await this.finishedJobs(partnerId), q);
+  }
+
   async getEarnings(partnerId: string) {
     const [jobs, payouts, dues, cancelPay, penalties] = await Promise.all([
       this.prisma.booking.findMany({

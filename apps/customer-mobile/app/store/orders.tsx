@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Card, Badge, Icon, ListState, inr, orderStatusLabel } from '@wag/ui-mobile';
+import { Card, Badge, Icon, ListState, inr, orderStatusLabel, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { format } from 'date-fns';
@@ -32,7 +32,7 @@ export default function OrdersScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title}>My Orders</Text>
         <View style={{ width: 50 }} />
@@ -65,7 +65,7 @@ export default function OrdersScreen() {
               </Text>
               <View style={styles.orderFooter}>
                 <Text style={styles.orderTotal}>{inr(Number(order.total))}</Text>
-                <Text style={styles.viewDetails}>View details →</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3 }}><Text style={styles.viewDetails}>View details</Text><Icon name="chev" size={12} color={colors.marigoldDark} /></View>
               </View>
             </Card>
           </TouchableOpacity>

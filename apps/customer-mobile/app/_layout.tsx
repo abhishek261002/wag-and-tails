@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { connectivity } from '@wag/api-client';
 import { AppErrorBoundary } from '../src/components/AppErrorBoundary';
 import { Stack } from 'expo-router';
@@ -13,7 +13,7 @@ import { SearchBanner } from '../src/components/SearchBanner';
 import { usePushSetup } from '../src/lib/push';
 import { askFirstRunPermissions } from '../src/lib/firstRunPermissions';
 import { colors } from '@wag/design-tokens';
-import { configureMaps, applyOlaRequestKey, OfflineNotice } from '@wag/ui-mobile';
+import { configureMaps, applyOlaRequestKey, OfflineNotice, ToastHost, BrandLoading } from '@wag/ui-mobile';
 
 // Ola Maps key for map tiles (a public, restricted key); without it maps fall back to OpenStreetMap tiles.
 configureMaps({ apiKey: process.env.EXPO_PUBLIC_OLA_MAPS_API_KEY || null });
@@ -41,26 +41,32 @@ export default function RootLayout() {
     loadFromStorage();
   }, []);
 
+  // The opening screen (logo, name, orange bar) runs once after the native splash; the app loads underneath.
+  const [introDone, setIntroDone] = useState(false);
   useEffect(() => {
-    if (!fontsLoaded) return;
-    SplashScreen.hideAsync().catch(() => {});
-    // First open after install: ask for notifications, location and camera straight away (once).
-    const t = setTimeout(() => { askFirstRunPermissions(); }, 600);
-    return () => clearTimeout(t);
+    if (fontsLoaded) SplashScreen.hideAsync().catch(() => {});
   }, [fontsLoaded]);
+  useEffect(() => {
+    if (!introDone) return;
+    // First open after install: ask for notifications, location and camera straight away (once), after the opening screen.
+    const t = setTimeout(() => { askFirstRunPermissions(); }, 300);
+    return () => clearTimeout(t);
+  }, [introDone]);
 
   if (!fontsLoaded) return null;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <StatusBar style="dark" />
+        <StatusBar style={introDone ? 'dark' : 'light'} />
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
           <Stack.Screen name="(auth)" options={{ headerShown: false }} />
           <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         </Stack>
         <SearchBanner />
         <OfflineNotice visible={offline} />
+        <ToastHost />
+        <BrandLoading logo={require('../assets/splash.png')} onDone={() => setIntroDone(true)} />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

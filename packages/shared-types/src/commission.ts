@@ -32,6 +32,61 @@ export interface EarningsJob {
   partnerFundedAmount?: number;
 }
 
+/** One finished job in the earnings screens. `yourShare` is what the partner earned from it. */
+export interface EarningsItem {
+  bookingId: string;
+  type: 'grooming' | 'walking';
+  /** "Full Grooming Package · Bruno" or "30 min walk · Bruno". */
+  title: string;
+  petName: string;
+  completedAt: string | null;
+  total: number;
+  yourShare: number;
+  commissionPct: number | null;
+  /** The company's part of this job. */
+  companyShare: number;
+  paymentMethod: string | null;
+  /** Discount the company paid for, and discount the partner paid for. */
+  companyDiscount: number;
+  partnerDiscount: number;
+}
+
+/** One week (Monday to Sunday, India time) of earnings, for the chart and the week's job list. */
+export interface EarningsWeek {
+  /** `offset` 0 is this week, -1 last week, and so on. */
+  offset: number;
+  /** First and last day, as YYYY-MM-DD in India time. */
+  weekStart: string;
+  weekEnd: string;
+  type: 'grooming' | 'walking';
+  /** Earned in this week for each kind of job, so the Grooming / Walking tabs can show their amounts. */
+  typeTotals: { grooming: number; walking: number };
+  total: number;
+  jobCount: number;
+  avgPerJob: number;
+  /** Seven days, Monday first. */
+  days: Array<{ date: string; amount: number; jobs: number }>;
+  jobs: EarningsItem[];
+  /** False for weeks before the partner's first finished job, so the app can stop the back arrow. */
+  hasEarlier: boolean;
+}
+
+/** All finished jobs, newest first, a page at a time. */
+export interface EarningsJobsPage {
+  type: 'all' | 'grooming' | 'walking';
+  month: string | null;
+  page: number;
+  pageSize: number;
+  hasMore: boolean;
+  /** For the chosen type (all months): total earned, number of jobs, and the first job's date. */
+  totalEarned: number;
+  totalJobs: number;
+  since: string | null;
+  /** For the chosen type: one line per month (newest first), used for the headers and the month filter. */
+  months: Array<{ month: string; jobs: number; earned: number }>;
+  items: EarningsItem[];
+}
+
 export interface DuesPayOrder {
   commissionPaymentId: string;
   providerOrderId: string;

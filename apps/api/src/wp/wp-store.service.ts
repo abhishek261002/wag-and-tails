@@ -24,6 +24,8 @@ interface WcVar { id: number; name?: string; sku?: string; price: number; mrp: n
 interface WcProduct {
   id: number; name: string; cat: string; price: number; mrp: number; qty: number; sku?: string; img?: string; imgs?: string[];
   desc?: string; lead?: string; type?: string; vars?: WcVar[]; pets?: string[];
+  /** Plugin 1.21.0+: the "Bestseller in app" tick on the product, and its sales count. An older plugin sends neither. */
+  best?: number; sales?: number;
 }
 export interface WcOrderOut {
   id: number; number: string; status: string; paid: boolean; subtotal: number; discount: number; shipping: number; shippingMethod?: string;
@@ -136,6 +138,9 @@ export class WpStoreService implements OnModuleInit, OnModuleDestroy {
           tradePrice: trade(p.price),
           tags: (p.pets ?? []).map((x) => x.toLowerCase()),
           isActive: true,
+          // Only when the plugin says so: an older plugin sends neither, and must not wipe what is stored.
+          ...(p.best !== undefined ? { isBestseller: !!p.best } : {}),
+          ...(p.sales !== undefined ? { salesCount: Math.max(0, Math.round(p.sales)) } : {}),
         };
         // Products imported from the sheet earlier carry the website id in their SKU ("WT-<id>"): adopt them.
         const existing = (await this.prisma.product.findUnique({ where: { wcId: p.id } })) ?? (await this.prisma.product.findFirst({ where: { sku: `WT-${p.id}`, wcId: null } }));

@@ -73,7 +73,10 @@ function PolicyLink() {
   return (
     <View>
       <TouchableOpacity onPress={() => setOpen((o) => !o)} accessibilityRole="button" accessibilityLabel="Cancellation policy">
-        <Text style={styles.policyLink}>Cancellation policy  {open ? '⌃' : '›'}</Text>
+        <View style={styles.policyRow}>
+          <Text style={styles.policyLink}>Cancellation policy</Text>
+          <View style={{ transform: [{ rotate: open ? '-90deg' : '0deg' }] }}><Icon name="chev" size={13} color={colors.brandBrown} /></View>
+        </View>
       </TouchableOpacity>
       {open && <PolicyBody policy={policy} failed={failed} />}
     </View>
@@ -223,7 +226,8 @@ const styles = StyleSheet.create({
   noteText: { fontFamily: 'Inter', fontSize: 13, color: colors.textSecondary, flex: 1 },
   refundNote: { flexDirection: 'row', gap: spacing[2], backgroundColor: colors.marigoldBg, borderRadius: radii.lg, padding: spacing[3], marginTop: spacing[3] },
   refundText: { fontFamily: 'Inter', fontSize: 12.5, color: colors.textSecondary, flex: 1, lineHeight: 18 },
-  policyLink: { fontFamily: 'Inter', fontSize: 13, fontWeight: '700', color: colors.brandBrown, marginTop: spacing[4], textDecorationLine: 'underline' },
+  policyRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: spacing[4] },
+  policyLink: { fontFamily: 'Inter', fontSize: 13, fontWeight: '700', color: colors.brandBrown, textDecorationLine: 'underline' },
   policyHead: { fontFamily: 'Inter', fontSize: 15, fontWeight: '800', color: colors.textPrimary, marginBottom: spacing[2] },
   policyLine: { flexDirection: 'row', gap: spacing[2], marginBottom: spacing[1] },
   policyDot: { fontFamily: 'Inter', fontSize: 14, color: colors.brandBrown },

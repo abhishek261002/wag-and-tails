@@ -3,7 +3,8 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { goBack } from '../../src/lib/nav';
-import { PolicyBody, usePolicy } from '../../src/components/CancelSheet';
+import { PolicyBody, usePolicy } from '../../src/components/CancelSheet';
+import { BackArrow } from '@wag/ui-mobile';
 
 export default function TermsScreen() {
   // The cancellation and refund rules are read from the live policy, so the terms always say what the app does.
@@ -12,7 +13,7 @@ export default function TermsScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title}>Terms of Service</Text>
         <View style={{ width: 50 }} />

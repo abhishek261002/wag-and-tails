@@ -42,6 +42,35 @@ function wt_clean_pets( $pets ) {
 	return $out;
 }
 
+/** Extra saved addresses (Home is the main address above them): a short label, the address, pincode and optional pin. */
+function wt_clean_addresses( $list ) {
+	$out = array();
+	foreach ( (array) $list as $a ) {
+		if ( count( $out ) >= 4 ) {
+			break; // four saved addresses; empty rows do not count towards them
+		}
+		if ( ! is_array( $a ) ) {
+			continue;
+		}
+		$pin = preg_replace( '/\D/', '', (string) ( $a['pincode'] ?? '' ) );
+		$row = array(
+			'label'   => mb_substr( sanitize_text_field( (string) ( $a['label'] ?? '' ) ), 0, 24 ),
+			'address' => mb_substr( sanitize_textarea_field( (string) ( $a['address'] ?? '' ) ), 0, 400 ),
+			'pincode' => 6 === strlen( $pin ) ? $pin : '',
+			'city'    => wt_city( (string) ( $a['city'] ?? '' ) ) ? sanitize_key( $a['city'] ) : '',
+		);
+		if ( isset( $a['lat'], $a['lng'] ) && is_numeric( $a['lat'] ) && is_numeric( $a['lng'] ) ) {
+			$row['lat'] = round( (float) $a['lat'], 6 );
+			$row['lng'] = round( (float) $a['lng'], 6 );
+		}
+		if ( $row['address'] ) {
+			$row['label'] = $row['label'] ? $row['label'] : 'Other';
+			$out[]        = $row;
+		}
+	}
+	return $out;
+}
+
 /** Everything we know about each customer, keyed by mobile number. Cached for the request. */
 function wt_customer_index() {
 	static $idx = null;
@@ -128,6 +157,9 @@ function wt_customer_index() {
 		if ( ! empty( $pr['pets'] ) ) {
 			$idx[ $p ]['pets'] = $pr['pets'];
 		}
+		if ( ! empty( $pr['addresses'] ) ) {
+			$idx[ $p ]['addresses'] = $pr['addresses'];
+		}
 		if ( isset( $pr['lat'], $pr['lng'] ) && is_numeric( $pr['lat'] ) ) {
 			$idx[ $p ]['lat'] = (float) $pr['lat'];
 			$idx[ $p ]['lng'] = (float) $pr['lng'];
@@ -200,6 +232,8 @@ function wt_profile_save( $phone, $in, $who ) {
 			'pincode'  => $pin,
 			'city'     => wt_city( (string) ( $in['city'] ?? '' ) ) ? $in['city'] : '',
 			'pets'     => wt_clean_pets( $in['pets'] ?? array() ),
+			// Saved addresses stay as they are when the form that saves the profile does not send them (the desk's form).
+			'addresses' => array_key_exists( 'addresses', $in ) ? wt_clean_addresses( $in['addresses'] ) : ( $rec['addresses'] ?? array() ),
 			'editedBy' => 'self' === $who ? 'Customer' : wt_desk_name(),
 			'editedAt' => wt_now_label(),
 		)
@@ -393,7 +427,7 @@ function wt_profile_public( $phone ) {
 	if ( ! $c ) {
 		return null;
 	}
-	return array_intersect_key( $c, array_flip( array( 'phone', 'name', 'email', 'address', 'pincode', 'city', 'pets', 'lat', 'lng', 'mapLink' ) ) );
+	return array_intersect_key( $c, array_flip( array( 'phone', 'name', 'email', 'address', 'pincode', 'city', 'pets', 'addresses', 'lat', 'lng', 'mapLink' ) ) );
 }
 
 /* ---------- login with WhatsApp code ---------- */

@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, Switch } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Card, Badge, Icon, jobStatusLabel } from '@wag/ui-mobile';
@@ -11,6 +11,8 @@ export default function ScheduleScreen() {
   // null until the server answers, so a failed or slow request is never shown as "no jobs".
   const [jobs, setJobs] = useState<any[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // Cancelled jobs are noise for a partner planning the day, so they are hidden unless asked for.
+  const [showCancelled, setShowCancelled] = useState(false);
 
   const load = useCallback(() => {
     setFailed(false);
@@ -20,7 +22,10 @@ export default function ScheduleScreen() {
   // Reload each time the tab is opened: a job may have been accepted, moved or finished since.
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  const groupedJobs = (jobs ?? []).reduce((acc: Record<string, any[]>, job) => {
+  const cancelledCount = (jobs ?? []).filter((j) => j.status === 'cancelled').length;
+  const visibleJobs = (jobs ?? []).filter((j) => showCancelled || j.status !== 'cancelled');
+
+  const groupedJobs = visibleJobs.reduce((acc: Record<string, any[]>, job) => {
     const date = job.scheduledAt ? new Date(job.scheduledAt).toDateString() : 'Unscheduled';
     if (!acc[date]) acc[date] = [];
     acc[date]!.push(job);
@@ -36,6 +41,9 @@ export default function ScheduleScreen() {
     ...all.filter(([d]) => !(dayMs(d) < today0)).sort(([a], [b]) => dayMs(a) - dayMs(b)),
     ...all.filter(([d]) => dayMs(d) < today0).sort(([a], [b]) => dayMs(b) - dayMs(a)),
   ];
+  // Say so when today has nothing, so an empty top of the list does not look like a fault.
+  const todayKey = new Date().toDateString();
+  const hasToday = sections.some(([d]) => d === todayKey);
 
   const dateLabel = (dateStr: string) => {
     const d = new Date(dateStr);
@@ -50,6 +58,18 @@ export default function ScheduleScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
         <Text style={styles.title}>Schedule</Text>
+        {cancelledCount > 0 && (
+          <View style={styles.filter}>
+            <Text style={styles.filterText}>Show cancelled · {cancelledCount}</Text>
+            <Switch
+              value={showCancelled}
+              onValueChange={setShowCancelled}
+              trackColor={{ false: colors.borderLight, true: colors.success }}
+              thumbColor={colors.white}
+              accessibilityLabel={`Show cancelled jobs, ${cancelledCount}`}
+            />
+          </View>
+        )}
       </View>
 
       {jobs === null ? (
@@ -59,13 +79,19 @@ export default function ScheduleScreen() {
       ) : sections.length === 0 ? (
         <View style={styles.empty}>
           <Icon name="cal" size={36} color={colors.textDisabled} />
-          <Text style={styles.emptyText}>No scheduled jobs yet</Text>
+          <Text style={styles.emptyText}>{cancelledCount > 0 && !showCancelled ? 'No active jobs. Only cancelled ones.' : 'No scheduled jobs yet'}</Text>
         </View>
       ) : (
         <FlatList
           data={sections}
           keyExtractor={([date]) => date}
           contentContainerStyle={styles.list}
+          ListHeaderComponent={hasToday ? null : (
+            <View style={styles.daySection}>
+              <Text style={styles.dayLabel}>Today</Text>
+              <View style={styles.quietDay}><Text style={styles.quietText}>Nothing booked today</Text></View>
+            </View>
+          )}
           renderItem={({ item: [dateStr, dayJobs] }) => (
             <View style={styles.daySection}>
               <Text style={styles.dayLabel}>{dateLabel(dateStr)}</Text>
@@ -107,9 +133,13 @@ export default function ScheduleScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.canvas },
-  header: { paddingHorizontal: spacing[5], paddingTop: spacing[5], paddingBottom: spacing[3] },
+  header: { paddingHorizontal: spacing[5], paddingTop: spacing[5], paddingBottom: spacing[3], flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  filter: { flexDirection: 'row', alignItems: 'center', gap: spacing[2], borderWidth: 1.5, borderColor: colors.borderLight, backgroundColor: colors.white, borderRadius: radii.full, paddingLeft: spacing[3], paddingVertical: 2, paddingRight: spacing[1] },
+  filterText: { fontFamily: 'Inter', fontSize: 13, fontWeight: '700', color: colors.textSecondary },
+  quietDay: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.borderLight, borderRadius: radii.md, paddingVertical: spacing[3], paddingHorizontal: spacing[4] },
+  quietText: { fontFamily: 'Inter', fontSize: 13, color: colors.textMuted },
   title: { fontFamily: 'Inter', fontSize: 26, fontWeight: '800', color: colors.textPrimary },
-  list: { paddingHorizontal: spacing[4], paddingBottom: spacing[10] },
+  list: { paddingHorizontal: spacing[5], paddingBottom: spacing[10] },
   daySection: { marginBottom: spacing[4] },
   dayLabel: { fontFamily: 'Inter', fontSize: 13, fontWeight: '700', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 1, marginBottom: spacing[2] },
   jobCard: { marginBottom: spacing[2], padding: spacing[4] },

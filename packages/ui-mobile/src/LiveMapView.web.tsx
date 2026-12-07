@@ -4,6 +4,22 @@ import maplibregl from 'maplibre-gl';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { getMapStyle } from './mapsConfig';
 import type { LiveMapViewProps } from './LiveMapView.types';
+import { ICON_PATHS } from './iconPaths';
+
+// The same line icons as the app, as DOM for the map's markers.
+function iconSvg(name: keyof typeof ICON_PATHS, size: number, color: string) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name].replace(/currentColor/g, color)}</svg>`;
+}
+function partnerMarkerEl(follow: boolean) {
+  const el = document.createElement('div');
+  if (follow) {
+    el.style.cssText = 'width:22px;height:22px;border-radius:11px;background:#2563EB;border:3px solid #fff;box-sizing:border-box';
+  } else {
+    el.style.cssText = 'width:34px;height:34px;border-radius:17px;background:#fff;border:2px solid #4A1E0B;box-sizing:border-box;display:flex;align-items:center;justify-content:center';
+    el.innerHTML = iconSvg('paw', 18, '#4A1E0B');
+  }
+  return el;
+}
 
 const ROUTE_SOURCE_ID = 'wag-route';
 const ROAD_SOURCE_ID = 'wag-road';
@@ -37,7 +53,8 @@ export function etaLabel(seconds: number): string {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
 }
 
-export function LiveMapView({ partner, destination, height = 240, route, etaSeconds, follow = false, onUserPan }: LiveMapViewProps) {
+export function LiveMapView({ partner, destination, height = 240, route, etaSeconds, follow = false, onUserPan, trail, partnerPhotoUrl }: LiveMapViewProps) {
+  const startMarkerRef = useRef<maplibregl.Marker | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const partnerMarkerRef = useRef<maplibregl.Marker | null>(null);
@@ -76,6 +93,10 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
       map.addSource(ROAD_SOURCE_ID, { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } } });
       map.addLayer({ id: `${ROAD_SOURCE_ID}-casing`, type: 'line', source: ROAD_SOURCE_ID, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#FFFFFF', 'line-width': 9 } });
       map.addLayer({ id: ROAD_SOURCE_ID, type: 'line', source: ROAD_SOURCE_ID, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#2563EB', 'line-width': 5 } });
+      // A dog walk's path so far: white casing under an orange line.
+      map.addSource('wag-trail', { type: 'geojson', data: { type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: [] } } });
+      map.addLayer({ id: 'wag-trail-casing', type: 'line', source: 'wag-trail', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#FFFFFF', 'line-width': 9 } });
+      map.addLayer({ id: 'wag-trail', type: 'line', source: 'wag-trail', layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#F07B2C', 'line-width': 5 } });
       setReady(true);
     });
     mapRef.current = map;
@@ -95,12 +116,27 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
 
     if (partner) {
       if (!partnerMarkerRef.current) {
-        const el = document.createElement('div');
-        el.style.fontSize = '28px';
-        el.textContent = follow ? '🔵' : '🐾';
+        const el = partnerMarkerEl(follow);
+        if (partnerPhotoUrl && !follow) {
+          el.style.cssText = 'width:50px;height:50px;border-radius:25px;background:#fff;border:3px solid #F07B2C;box-sizing:border-box;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.2)';
+          const img = document.createElement('img');
+          img.src = partnerPhotoUrl;
+          img.style.cssText = 'width:40px;height:40px;border-radius:20px;object-fit:cover';
+          el.innerHTML = '';
+          el.appendChild(img);
+        }
+        el.dataset['follow'] = follow ? '1' : '0';
         partnerMarkerRef.current = new maplibregl.Marker({ element: el }).setLngLat([partner.lng, partner.lat]).addTo(map);
         shownRef.current = { lat: partner.lat, lng: partner.lng };
       } else {
+        const wantDot = follow;
+        const old = partnerMarkerRef.current.getElement();
+        if (!partnerPhotoUrl && (old.dataset['follow'] === '1') !== wantDot) {
+          const fresh = partnerMarkerEl(wantDot);
+          old.style.cssText = fresh.style.cssText;
+          old.innerHTML = fresh.innerHTML;
+          old.dataset['follow'] = wantDot ? '1' : '0';
+        }
         // Glide from where the marker is to the new fix over ~0.9 s instead of jumping.
         const from = shownRef.current ?? { lat: partner.lat, lng: partner.lng };
         const start = performance.now();
@@ -119,12 +155,23 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
     if (destination) {
       if (!destMarkerRef.current) {
         const el = document.createElement('div');
-        el.style.fontSize = '26px';
-        el.textContent = '📍';
+        el.style.lineHeight = '0';
+        el.innerHTML = iconSvg('pin', 34, '#B3261E');
         destMarkerRef.current = new maplibregl.Marker({ element: el }).setLngLat([destination.lng, destination.lat]).addTo(map);
       } else {
         destMarkerRef.current.setLngLat([destination.lng, destination.lat]);
       }
+    }
+
+    const walkedPath = trail && trail.length >= 2 ? trail.map((p) => [p.lng, p.lat]) : [];
+    (map.getSource('wag-trail') as maplibregl.GeoJSONSource | undefined)?.setData({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: walkedPath } });
+    if (trail && trail.length > 0) {
+      const s = trail[0]!;
+      if (!startMarkerRef.current) {
+        const el = document.createElement('div');
+        el.style.cssText = 'width:14px;height:14px;border-radius:7px;background:#4A1E0B;border:3px solid #fff;box-sizing:border-box';
+        startMarkerRef.current = new maplibregl.Marker({ element: el }).setLngLat([s.lng, s.lat]).addTo(map);
+      } else startMarkerRef.current.setLngLat([s.lng, s.lat]);
     }
 
     const hasRoute = !!route && route.length >= 2;
@@ -140,14 +187,15 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
     if (follow && partner) {
       // Navigation mode: stay on the partner, turn with their heading, tilt like a driving app.
       map.easeTo({ center: [partner.lng, partner.lat], bearing: partner.heading ?? 0, pitch: 45, zoom: 17, duration: 800 });
-    } else if (partner && destination) {
+    } else if (partner && (destination || (trail && trail.length > 0))) {
       const bounds = new maplibregl.LngLatBounds([partner.lng, partner.lat], [partner.lng, partner.lat]);
-      bounds.extend([destination.lng, destination.lat]);
+      if (destination) bounds.extend([destination.lng, destination.lat]);
+      for (const p of trail ?? []) bounds.extend([p.lng, p.lat]);
       map.fitBounds(bounds, { padding: 60, maxZoom: 15, duration: 600, pitch: 0, bearing: 0 });
     } else if (partner) {
       map.easeTo({ center: [partner.lng, partner.lat], duration: 600 });
     }
-  }, [ready, follow, route, partner?.lat, partner?.lng, partner?.heading, destination?.lat, destination?.lng]);
+  }, [ready, follow, route, partner?.lat, partner?.lng, partner?.heading, destination?.lat, destination?.lng, trail?.length, partnerPhotoUrl]);
 
   const distanceKm = partner && destination
     ? haversineKm(partner.lat, partner.lng, destination.lat, destination.lng)

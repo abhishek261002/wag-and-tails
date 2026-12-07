@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon } from '@wag/ui-mobile';
+import { Button, Icon, showToast, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { errorMessage } from '../../src/lib/website';
@@ -39,7 +39,8 @@ export default function RateBookingScreen() {
     try {
       const r = await wagApi.bookings.addReview(id, { rating, comment: comment.trim() || undefined });
       setExisting(r);
-      Alert.alert('Thank you!', 'Your review has been sent to your partner.', [{ text: 'OK', onPress: () => goBack() }]);
+      showToast('Thank you. Your review was sent');
+      goBack();
     } catch (err: any) {
       Alert.alert('Could not send your review', errorMessage(err, 'Please try again.'));
     } finally {
@@ -53,7 +54,7 @@ export default function RateBookingScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title}>Rate your visit</Text>
         <View style={{ width: 50 }} />

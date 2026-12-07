@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon } from '@wag/ui-mobile';
+import { Button, Icon, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
@@ -63,7 +63,7 @@ export default function AddPetNoteScreen() {
       <SafeAreaView style={styles.safe}>
         <View style={styles.topBar}>
           <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-            <Text style={styles.back}>← Back</Text>
+            <BackArrow />
           </TouchableOpacity>
           <Text style={styles.title}>{editing ? 'Edit Care Note' : 'Add Care Note'}</Text>
           <View style={{ width: 50 }} />

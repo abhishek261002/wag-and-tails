@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { PetAvatar, Icon, ListState } from '@wag/ui-mobile';
+import { PetAvatar, Icon, ListState, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
@@ -35,7 +35,7 @@ export default function WalkSelectDogScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title}>Who's going for a walk?</Text>
         <View style={{ width: 50 }} />
@@ -61,7 +61,7 @@ export default function WalkSelectDogScreen() {
                 <Text style={styles.temperament} numberOfLines={1}>{pet.temperament}</Text>
               )}
             </View>
-            <Text style={styles.chevron}>›</Text>
+            <Icon name="chev" size={18} color={colors.textMuted} />
           </TouchableOpacity>
         )}
         ListFooterComponent={

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, ListState } from '@wag/ui-mobile';
+import { Button, ListState, showToast, BackArrow, Icon } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
@@ -28,7 +28,8 @@ export default function ServiceCityScreen() {
     try {
       await wagApi.partner.updateProfile({ city: selected });
       setCurrent(selected);
-      Alert.alert('Saved!', `Service city updated to ${selected}`);
+      showToast(`Service city set to ${selected}`);
+      goBack('/(tabs)/account');
     } catch (err: any) {
       Alert.alert('Error', err?.message ?? 'Could not save');
     } finally { setSaving(false); }
@@ -37,7 +38,7 @@ export default function ServiceCityScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back"><Text style={styles.back}>← Back</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back"><BackArrow /></TouchableOpacity>
         <Text style={styles.title}>Service City</Text>
         <View style={{ width: 50 }} />
       </View>
@@ -54,7 +55,7 @@ export default function ServiceCityScreen() {
               accessibilityState={{ selected: selected === c }}
             >
               <Text style={[styles.optionLabel, selected === c && styles.optionLabelActive]}>{c}</Text>
-              {selected === c && <Text style={styles.checkmark}>✓</Text>}
+              {selected === c && <Icon name="check" size={18} color={colors.marigoldDark} />}
             </TouchableOpacity>
           ))}
         </View>

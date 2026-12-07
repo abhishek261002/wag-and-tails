@@ -42,6 +42,7 @@ require_once WT_DIR . 'includes/careers.php';
 require_once WT_DIR . 'includes/skin.php';
 require_once WT_DIR . 'includes/connector.php';
 require_once WT_DIR . 'includes/apps.php';
+require_once WT_DIR . 'includes/account.php';
 require_once WT_DIR . 'includes/panel.php';
 require_once WT_DIR . 'includes/appstore.php';
 

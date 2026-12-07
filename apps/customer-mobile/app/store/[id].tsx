@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Image, Animated } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Badge, Icon, QuantityStepper, useCart, useFlyToCart, cartErrorMessage, MAX_PER_LINE, PageState, inr } from '@wag/ui-mobile';
+import { Button, Badge, Icon, QuantityStepper, useCart, useFlyToCart, cartErrorMessage, MAX_PER_LINE, PageState, inr, BackArrow } from '@wag/ui-mobile';
 import { cart } from '../../src/store/cart';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
@@ -37,7 +37,7 @@ export default function ProductDetailScreen() {
             petAllergies.some((a) => a && w.toLowerCase().includes(a))
           );
           if (matches.length > 0) {
-            setAllergyWarning(`⚠️ Contains: ${matches.join(', ')} — may not be suitable for one of your pets`);
+            setAllergyWarning(`Contains: ${matches.join(', ')} — may not be suitable for one of your pets`);
           }
         }
       } catch {
@@ -74,7 +74,7 @@ export default function ProductDetailScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <View ref={flyer.targetRef} collapsable={false}>
           <Animated.View style={{ transform: [{ scale: flyer.bounce }] }}>
@@ -97,6 +97,7 @@ export default function ProductDetailScreen() {
         {/* Allergy warning */}
         {allergyWarning && (
           <View style={styles.allergyBanner}>
+            <Icon name="alert" size={18} color={colors.error} />
             <Text style={styles.allergyText}>{allergyWarning}</Text>
           </View>
         )}
@@ -114,7 +115,8 @@ export default function ProductDetailScreen() {
         </View>
         {Number(product.reviewCount) > 0 && (
           <View style={styles.ratingRow}>
-            <Text style={styles.rating}>⭐ {product.rating} ({product.reviewCount} {Number(product.reviewCount) === 1 ? 'review' : 'reviews'})</Text>
+            <Icon name="star" size={15} color={colors.marigold} variant="fill" />
+            <Text style={styles.rating}>{product.rating} ({product.reviewCount} {Number(product.reviewCount) === 1 ? 'review' : 'reviews'})</Text>
           </View>
         )}
 
@@ -193,15 +195,15 @@ const styles = StyleSheet.create({
   back: { fontFamily: 'Inter', fontSize: 15, color: colors.brandBrown, fontWeight: '600' },
   content: { paddingHorizontal: spacing[5], paddingBottom: spacing[12] },
   imageContainer: { height: 260, backgroundColor: colors.white, borderRadius: radii['2xl'], alignItems: 'center', justifyContent: 'center', marginBottom: spacing[4], borderWidth: 1, borderColor: colors.borderLight },
-  allergyBanner: { backgroundColor: colors.errorLight, borderRadius: radii.xl, padding: spacing[4], marginBottom: spacing[4] },
-  allergyText: { fontFamily: 'Inter', fontSize: 14, color: colors.error, fontWeight: '600' },
+  allergyBanner: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], backgroundColor: colors.errorLight, borderRadius: radii.xl, padding: spacing[4], marginBottom: spacing[4] },
+  allergyText: { flex: 1, fontFamily: 'Inter', fontSize: 14, color: colors.error, fontWeight: '600' },
   productName: { fontFamily: 'Inter', fontSize: 22, fontWeight: '800', color: colors.textPrimary, marginBottom: spacing[3] },
   priceRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], marginBottom: spacing[2] },
   price: { fontFamily: 'Inter', fontSize: 28, fontWeight: '800', color: colors.brandBrown },
   mrp: { fontFamily: 'Inter', fontSize: 16, color: colors.textMuted, textDecorationLine: 'line-through' },
   discountBadge: { backgroundColor: colors.successLight, borderRadius: radii.full, paddingHorizontal: spacing[2], paddingVertical: 3 },
   discountText: { fontFamily: 'Inter', fontSize: 12, fontWeight: '700', color: colors.success },
-  ratingRow: { marginBottom: spacing[4] },
+  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: spacing[4] },
   rating: { fontFamily: 'Inter', fontSize: 14, color: colors.textMuted },
   section: { marginBottom: spacing[4] },
   sectionTitle: { fontFamily: 'Inter', fontSize: 15, fontWeight: '800', color: colors.textPrimary, marginBottom: spacing[3] },

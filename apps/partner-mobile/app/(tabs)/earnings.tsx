@@ -1,67 +1,110 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
-import { useFocusEffect } from 'expo-router';
-import type { PartnerEarnings } from '@wag/shared-types';
+import { router, useFocusEffect } from 'expo-router';
+import { format } from 'date-fns';
+import type { EarningsItem, EarningsWeek, PartnerEarnings } from '@wag/shared-types';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Icon, type IconName, inr, payoutStatusLabel } from '@wag/ui-mobile';
-import { colors, spacing, typography, radii } from '@wag/design-tokens';
+import { Button, Card, Icon, inr, payoutStatusLabel, showToast } from '@wag/ui-mobile';
+import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { DuesBanner } from '../../src/components/DuesBanner';
+import { EarningsJobRow, JobBreakdownSheet, WeekBars, ymd } from '../../src/components/EarningsParts';
+import { useModeStore } from '../../src/store/mode.store';
+
+type Kind = 'grooming' | 'walking';
 
 export default function EarningsScreen() {
+  const storedMode = useModeStore((s) => s.mode);
   const [earnings, setEarnings] = useState<PartnerEarnings | null>(null);
+  const [week, setWeek] = useState<EarningsWeek | null>(null);
+  const [modes, setModes] = useState<string[]>([]);
+  const [rating, setRating] = useState<number | null>(null);
+  const [kind, setKind] = useState<Kind | null>(null);
+  const [offset, setOffset] = useState(0);
   const [requesting, setRequesting] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [weekLoading, setWeekLoading] = useState(false);
+  const [open, setOpen] = useState<EarningsItem | null>(null);
+
+  // Partners who do both grooming and walking get a tab for each; the others see only their own kind.
+  const both = modes.includes('grooming') && modes.includes('walking');
+  const shown: Kind = kind ?? (both ? storedMode : modes.includes('walking') && !modes.includes('grooming') ? 'walking' : 'grooming');
+
+  const loadWeek = useCallback((k: Kind, off: number) => {
+    setWeekLoading(true);
+    wagApi.partner.getEarningsWeek(off, k).then(setWeek).catch(() => {}).finally(() => setWeekLoading(false));
+  }, []);
 
   const load = useCallback(() => {
     setFailed(false);
     wagApi.partner.getEarnings().then(setEarnings).catch(() => setFailed(true));
+    wagApi.partner.getProfile().then((p: any) => {
+      setModes(p?.modes ?? []);
+      setRating(p?.reviewCount > 0 ? Number(p.rating) : null);
+    }).catch(() => {});
   }, []);
 
   // Tab screens stay mounted, so reload each time this one is opened: a job may have been finished since.
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => { load(); loadWeek(shown, offset); }, [load, loadWeek, shown, offset]));
+
+  const pickKind = (k: Kind) => { setKind(k); setOffset(0); };
 
   const handleRequestPayout = async () => {
     if (!earnings?.pending || earnings.pending <= 0) {
       Alert.alert('Nothing to withdraw', 'You have no pending earnings to request.');
       return;
     }
-    Alert.alert(
-      'Request Payout',
-      `Request ${inr(earnings.pending)} payout to your registered bank account?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Request',
-          onPress: async () => {
-            setRequesting(true);
-            try {
-              await wagApi.partner.requestPayout(earnings.pending);
-              Alert.alert('Payout requested!', 'You\'ll receive payment within 2-3 business days.');
-              load();
-            } catch (err: any) {
-              Alert.alert('Failed', err?.message ?? 'Please try again.');
-            } finally {
-              setRequesting(false);
-            }
-          },
+    Alert.alert('Request Payout', `Request ${inr(earnings.pending)} payout to your registered bank account?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Request',
+        onPress: async () => {
+          setRequesting(true);
+          try {
+            await wagApi.partner.requestPayout(earnings.pending);
+            showToast('Payout requested. It takes 2-3 business days');
+            load();
+          } catch (err: any) {
+            Alert.alert('Failed', err?.message ?? 'Please try again.');
+          } finally {
+            setRequesting(false);
+          }
         },
-      ]
-    );
+      },
+    ]);
   };
+
+  const weekTitle = !week ? '' : week.offset === 0 ? 'This week' : week.offset === -1 ? 'Last week' : `Week of ${format(ymd(week.weekStart), 'd MMM')}`;
+  const range = !week ? '' : `${format(ymd(week.weekStart), 'd MMM')} – ${format(ymd(week.weekEnd), 'd MMM yyyy')}`;
+  const unit = shown === 'walking' ? 'walk' : 'job';
+  const label = (n: number) => `${n} ${unit}${n === 1 ? '' : 's'}`;
 
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Earnings</Text>
 
-        {/* Commission owed to the company for jobs paid directly to you */}
-        <DuesBanner variant="card" onChanged={load} />
+        {both && (
+          <View style={styles.tabs}>
+            {(['grooming', 'walking'] as Kind[]).map((k) => (
+              <TouchableOpacity
+                key={k}
+                style={[styles.tab, shown === k && styles.tabOn]}
+                onPress={() => pickKind(k)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: shown === k }}
+              >
+                <Text style={[styles.tabName, shown === k && styles.tabOnText]}>{k === 'grooming' ? 'Grooming' : 'Walking'}</Text>
+                {week && <Text style={[styles.tabAmount, shown === k && styles.tabOnText]}>{inr(week.typeTotals[k])}</Text>}
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
 
         {/* Never show ₹0 for money that has not loaded: a partner would read it as lost earnings. */}
-        {!earnings ? (
+        {!earnings || !week ? (
           failed ? (
-            <TouchableOpacity style={styles.empty} onPress={load} accessibilityRole="button">
+            <TouchableOpacity style={styles.empty} onPress={() => { load(); loadWeek(shown, offset); }} accessibilityRole="button">
               <Text style={styles.emptyText}>Could not load your earnings. Tap to try again.</Text>
             </TouchableOpacity>
           ) : (
@@ -69,139 +112,133 @@ export default function EarningsScreen() {
           )
         ) : (
           <>
-
-        {/* Split of everything completed, at each job's own ratio */}
-        <Card style={styles.splitCard}>
-          <Text style={styles.payoutTitle}>Collected from customers</Text>
-          <Text style={styles.splitTotal}>{inr(earnings?.totalCollected ?? 0)}</Text>
-          <View style={styles.splitRow}>
-            <View style={styles.splitCol}>
-              <Text style={styles.splitValue}>{inr(earnings?.yourShare ?? 0)}</Text>
-              <Text style={styles.kpiLabel}>Your share</Text>
-            </View>
-            <View style={styles.splitDivider} />
-            <View style={styles.splitCol}>
-              <Text style={[styles.splitValue, { color: colors.textMuted }]}>{inr(earnings?.companyShare ?? 0)}</Text>
-              <Text style={styles.kpiLabel}>Company share</Text>
-            </View>
-          </View>
-          <Text style={styles.splitNote}>
-            {earnings?.completedJobs ?? 0} jobs · {inr(earnings?.collectedInCash ?? 0)} paid to you directly, {inr(earnings?.collectedOnline ?? 0)} paid online
-          </Text>
-          {!!earnings?.discountsCovered && (
-            <Text style={styles.splitNote}>
-              Wag & Tails paid for {inr(earnings.discountsCovered)} of customer discounts. They come out of the company share, never yours.
-            </Text>
-          )}
-        </Card>
-
-        {/* Summary cards */}
-        <View style={styles.kpiRow}>
-          <KpiCard label="Paid out" value={`${inr(earnings?.total ?? 0)}`} icon="wallet" />
-          <KpiCard label="Payout pending" value={`${inr(earnings?.pending ?? 0)}`} icon="clock" accent={colors.warning} />
-        </View>
-
-        <Card style={styles.payoutCard}>
-          <Text style={styles.payoutTitle}>Company owes you (online payments)</Text>
-          <Text style={styles.payoutAmount}>{inr(earnings?.pending ?? 0)}</Text>
-          <Button
-            onPress={handleRequestPayout}
-            loading={requesting}
-            fullWidth
-            style={{ marginTop: spacing[4] }}
-          >
-            Request Payout
-          </Button>
-        </Card>
-
-        {(earnings?.recent ?? []).length > 0 && (
-          <>
-            <Text style={styles.sectionTitle}>Recent jobs</Text>
-            {earnings!.recent.slice(0, 10).map((j) => (
-              <Card key={j.bookingId} style={styles.payoutRow}>
-                <View style={styles.payoutLeft}>
-                  <Text style={styles.payoutNet}>{j.petName} · {inr(j.total)}</Text>
-                  <Text style={styles.payoutDate}>
-                    {j.paymentMethod === 'cash_after_service' ? 'Paid to you' : 'Paid online'}
-                    {j.discountAmount - (j.partnerFundedAmount ?? 0) > 0 ? ` · ${inr(j.discountAmount - (j.partnerFundedAmount ?? 0))} discount, paid by Wag & Tails` : ''}
-                    {(j.partnerFundedAmount ?? 0) > 0 ? ` · ${inr(j.partnerFundedAmount ?? 0)} discount, paid by you` : ''}
-                  </Text>
+            <View style={[styles.hero, weekLoading && { opacity: 0.7 }]}>
+              <View style={styles.heroTop}>
+                <Text style={styles.heroLabel}>{weekTitle.toUpperCase()}</Text>
+                <View style={styles.arrows}>
+                  <TouchableOpacity
+                    style={[styles.arrow, !week.hasEarlier && styles.arrowOff]}
+                    disabled={!week.hasEarlier}
+                    onPress={() => setOffset((o) => o - 1)}
+                    accessibilityLabel="Earlier week"
+                  >
+                    <View style={{ transform: [{ scaleX: -1 }] }}><Icon name="chev" size={14} color={colors.white} /></View>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.arrow, offset >= 0 && styles.arrowOff]}
+                    disabled={offset >= 0}
+                    onPress={() => setOffset((o) => Math.min(0, o + 1))}
+                    accessibilityLabel="Later week"
+                  >
+                    <Icon name="chev" size={14} color={colors.white} />
+                  </TouchableOpacity>
                 </View>
-                <View style={{ alignItems: 'flex-end' }}>
-                  <Text style={styles.payoutNet}>{j.yourShare == null ? '—' : inr(j.yourShare)}</Text>
-                  <Text style={styles.payoutDate}>{j.commissionPct != null ? `${100 - j.commissionPct}% yours` : ''}</Text>
-                </View>
-              </Card>
-            ))}
-          </>
-        )}
-
-        {(earnings?.cancellationPay ?? []).length > 0 && (
-          <>
-            <Text style={styles.sectionTitle}>Cancellation pay</Text>
-            {earnings!.cancellationPay!.slice(0, 10).map((c) => (
-              <Card key={c.id} style={styles.payoutRow}>
-                <View style={styles.payoutLeft}>
-                  <Text style={styles.payoutNet}>{({ unavailable: 'Customer was not at home', stopped: 'Work completed on a stopped job', walker_arrived: 'Walk cancelled at the door', walk_now: 'Walk cancelled late' } as Record<string, string>)[c.kind] ?? 'Customer cancelled late'}</Text>
-                  <Text style={styles.payoutDate}>{new Date(c.paidAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</Text>
-                </View>
-                <Text style={styles.payoutNet}>+{inr(c.amount)}</Text>
-              </Card>
-            ))}
-          </>
-        )}
-
-        {(earnings?.penalties ?? []).length > 0 && (
-          <>
-            <Text style={styles.sectionTitle}>Penalties</Text>
-            {earnings!.penalties!.slice(0, 10).map((p) => (
-              <Card key={p.id} style={styles.payoutRow}>
-                <View style={styles.payoutLeft}>
-                  <Text style={styles.payoutNet}>Gave a job back</Text>
-                  <Text style={styles.payoutDate}>{new Date(p.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}. Added to what you owe.</Text>
-                </View>
-                <Text style={[styles.payoutNet, { color: colors.error }]}>-{inr(p.amount)}</Text>
-              </Card>
-            ))}
-          </>
-        )}
-
-        {/* Recent payouts */}
-        <Text style={styles.sectionTitle}>Recent Payouts</Text>
-        {(earnings?.payouts ?? []).length === 0 ? (
-          <View style={styles.empty}>
-            <Icon name="wallet" size={32} color={colors.textDisabled} />
-            <Text style={styles.emptyText}>No payouts yet</Text>
-          </View>
-        ) : (
-          earnings.payouts.map((p) => (
-            <Card key={p.id} style={styles.payoutRow}>
-              <View style={styles.payoutLeft}>
-                <Text style={styles.payoutNet}>{inr(p.netAmount)}</Text>
-                <Text style={styles.payoutDate}>
-                  {new Date(p.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                </Text>
               </View>
-              <View style={[styles.statusBadge, { backgroundColor: statusColor(p.status) }]}>
-                <Text style={styles.statusText}>{payoutStatusLabel(p.status)}</Text>
+              <Text style={styles.heroAmount}>{inr(week.total)}</Text>
+              <Text style={styles.heroSub}>{range} · {label(week.jobCount)}</Text>
+              <WeekBars days={week.days} />
+            </View>
+
+            <View style={styles.waiting}>
+              <View style={styles.waitIcon}><Icon name="wallet" size={20} color={colors.success} /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.waitTitle}>Waiting to be paid</Text>
+                <Text style={styles.waitSub}>Online payments, after the visit</Text>
               </View>
-            </Card>
-          ))
-        )}
+              <Text style={styles.waitAmount}>{inr(earnings.pending)}</Text>
+            </View>
+            {earnings.pending > 0 && (
+              <Button onPress={handleRequestPayout} loading={requesting} fullWidth style={{ marginTop: spacing[2] }}>
+                {`Request ${inr(earnings.pending)} payout`}
+              </Button>
+            )}
+
+            <View style={styles.stats}>
+              {[
+                [String(week.jobCount), shown === 'walking' ? 'WALKS' : 'JOBS'],
+                [inr(Math.round(week.avgPerJob)), `AVG PER ${unit.toUpperCase()}`],
+                [rating == null ? '–' : rating.toFixed(1), 'RATING'],
+              ].map(([v, l], i) => (
+                <View key={l} style={[styles.stat, i > 0 && styles.statLine]}>
+                  <Text style={styles.statValue}>{v}</Text>
+                  <Text style={styles.statLabel}>{l}</Text>
+                </View>
+              ))}
+            </View>
+
+            {/* Commission owed to the company for jobs paid directly to you */}
+            <View style={{ marginTop: spacing[4] }}><DuesBanner variant="card" onChanged={load} /></View>
+
+            <View style={styles.sectionHead}>
+              <Text style={styles.sectionTitle}>{shown === 'walking' ? 'Walks' : 'Jobs'} {offset === 0 ? 'this week' : 'that week'}</Text>
+              <Text style={styles.sectionNote}>{label(week.jobCount)}</Text>
+            </View>
+            {week.jobs.length === 0 ? (
+              <View style={styles.emptyRow}><Text style={styles.emptyText}>Nothing finished this week yet.</Text></View>
+            ) : (
+              <View style={styles.listCard}>
+                {week.jobs.map((j, i) => <EarningsJobRow key={j.bookingId} item={j} first={i === 0} onPress={setOpen} />)}
+              </View>
+            )}
+            <TouchableOpacity style={styles.seeAll} onPress={() => router.push({ pathname: '/earnings/all', params: { kind: both ? shown : '' } } as any)} accessibilityRole="button">
+              <Text style={styles.seeAllText}>See all {shown === 'walking' ? 'walks' : 'jobs'}</Text>
+              <Icon name="chev" size={16} color={colors.brandBrown} />
+            </TouchableOpacity>
+
+            {(earnings.cancellationPay ?? []).length > 0 && (
+              <>
+                <Text style={[styles.sectionTitle, styles.gap]}>Cancellation pay</Text>
+                {earnings.cancellationPay!.slice(0, 10).map((c) => (
+                  <Card key={c.id} style={styles.payoutRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rowTitle}>{({ unavailable: 'Customer was not at home', stopped: 'Work completed on a stopped job', walker_arrived: 'Walk cancelled at the door', walk_now: 'Walk cancelled late' } as Record<string, string>)[c.kind] ?? 'Customer cancelled late'}</Text>
+                      <Text style={styles.rowSub}>{new Date(c.paidAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</Text>
+                    </View>
+                    <Text style={styles.rowTitle}>+{inr(c.amount)}</Text>
+                  </Card>
+                ))}
+              </>
+            )}
+
+            {(earnings.penalties ?? []).length > 0 && (
+              <>
+                <Text style={[styles.sectionTitle, styles.gap]}>Penalties</Text>
+                {earnings.penalties!.slice(0, 10).map((p) => (
+                  <Card key={p.id} style={styles.payoutRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rowTitle}>Gave a job back</Text>
+                      <Text style={styles.rowSub}>{new Date(p.at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}. Added to what you owe.</Text>
+                    </View>
+                    <Text style={[styles.rowTitle, { color: colors.error }]}>-{inr(p.amount)}</Text>
+                  </Card>
+                ))}
+              </>
+            )}
+
+            <Text style={[styles.sectionTitle, styles.gap]}>Payouts</Text>
+            {(earnings.payouts ?? []).length === 0 ? (
+              <View style={styles.emptyRow}><Text style={styles.emptyText}>No payouts yet</Text></View>
+            ) : (
+              <View style={styles.listCard}>
+                {earnings.payouts.map((p, i) => (
+                  <View key={p.id} style={[styles.payRow, i > 0 && styles.payLine]}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.rowTitle}>{inr(p.netAmount)}</Text>
+                      <Text style={styles.rowSub}>{new Date(p.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</Text>
+                    </View>
+                    <View style={[styles.statusBadge, { backgroundColor: statusColor(p.status) }]}>
+                      <Text style={styles.statusText}>{payoutStatusLabel(p.status)}</Text>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
+            <Text style={styles.footnote}>Tap any job to see what the customer paid and how it was split.</Text>
           </>
         )}
       </ScrollView>
+      <JobBreakdownSheet item={open} onDismiss={() => setOpen(null)} />
     </SafeAreaView>
-  );
-}
-
-function KpiCard({ label, value, icon, accent }: { label: string; value: string; icon: IconName; accent?: string }) {
-  return (
-    <View style={[styles.kpiCard, accent ? { borderColor: accent } : {}]}>
-      <View style={{ marginBottom: spacing[2] }}><Icon name={icon} size={26} color={accent ?? colors.brandBrown} /></View>
-      <Text style={[styles.kpiValue, accent ? { color: accent } : {}]}>{value}</Text>
-      <Text style={styles.kpiLabel}>{label}</Text>
-    </View>
   );
 }
 
@@ -219,28 +256,51 @@ function statusColor(status: string) {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.canvas },
   content: { padding: spacing[5], paddingBottom: spacing[12] },
-  title: { fontFamily: 'Inter', fontSize: 26, fontWeight: '800', color: colors.textPrimary, marginBottom: spacing[5] },
-  kpiRow: { flexDirection: 'row', gap: spacing[3], marginBottom: spacing[4] },
-  kpiCard: { flex: 1, backgroundColor: colors.white, borderRadius: radii.xl, padding: spacing[4], borderWidth: 1, borderColor: colors.borderLight, alignItems: 'center' },
-  kpiValue: { fontFamily: 'Inter', fontSize: 22, fontWeight: '800', color: colors.brandBrown },
-  kpiLabel: { fontFamily: 'Inter', fontSize: 12, color: colors.textMuted, marginTop: 2 },
-  splitCard: { marginBottom: spacing[4], alignItems: 'center', padding: spacing[5] },
-  splitTotal: { fontFamily: 'Inter', fontSize: 34, fontWeight: '800', color: colors.textPrimary },
-  splitRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing[4], alignSelf: 'stretch' },
-  splitCol: { flex: 1, alignItems: 'center' },
-  splitDivider: { width: 1, height: 36, backgroundColor: colors.borderLight },
-  splitValue: { fontFamily: 'Inter', fontSize: 22, fontWeight: '800', color: colors.brandBrown },
-  splitNote: { fontFamily: 'Inter', fontSize: 12, color: colors.textMuted, marginTop: spacing[3], textAlign: 'center' },
-  payoutCard: { marginBottom: spacing[5], alignItems: 'center', padding: spacing[6] },
-  payoutTitle: { fontFamily: 'Inter', fontSize: 14, color: colors.textMuted, marginBottom: spacing[2] },
-  payoutAmount: { fontFamily: 'Inter', fontSize: 40, fontWeight: '800', color: colors.brandBrown },
-  sectionTitle: { fontFamily: 'Inter', fontSize: 16, fontWeight: '800', color: colors.textPrimary, marginBottom: spacing[3] },
-  payoutRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing[2], padding: spacing[4] },
-  payoutLeft: {},
-  payoutNet: { fontFamily: 'Inter', fontSize: 16, fontWeight: '700', color: colors.textPrimary },
-  payoutDate: { fontFamily: 'Inter', fontSize: 12, color: colors.textMuted, marginTop: 2 },
+  title: { fontFamily: 'Inter', fontSize: 26, fontWeight: '800', color: colors.textPrimary, marginBottom: spacing[4] },
+  tabs: { flexDirection: 'row', gap: 4, backgroundColor: colors.biscuitLight, borderRadius: 16, padding: 5, marginBottom: spacing[3] },
+  tab: { flex: 1, height: 50, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  tabOn: { backgroundColor: colors.brandBrown },
+  tabName: { fontFamily: 'Inter', fontSize: 14, fontWeight: '700', color: colors.textMuted },
+  tabAmount: { fontFamily: 'Inter', fontSize: 12, color: colors.textMuted },
+  tabOnText: { color: colors.white },
+
+  hero: { backgroundColor: colors.brandBrown, borderRadius: 24, padding: spacing[4], paddingBottom: spacing[4] },
+  heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroLabel: { fontFamily: 'Inter', fontSize: 11, fontWeight: '700', letterSpacing: 1.2, color: '#E7C9AE' },
+  arrows: { flexDirection: 'row', gap: 6 },
+  arrow: { width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
+  arrowOff: { opacity: 0.35 },
+  heroAmount: { fontFamily: 'Inter', fontSize: 42, fontWeight: '800', color: colors.white, marginTop: 2 },
+  heroSub: { fontFamily: 'Inter', fontSize: 13, color: 'rgba(255,255,255,0.8)' },
+
+  waiting: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], backgroundColor: colors.white, borderWidth: 1, borderColor: colors.borderLight, borderRadius: radii.xl, padding: 12, marginTop: spacing[3] },
+  waitIcon: { width: 42, height: 42, borderRadius: 12, backgroundColor: colors.successLight, alignItems: 'center', justifyContent: 'center' },
+  waitTitle: { fontFamily: 'Inter', fontSize: 15, fontWeight: '700', color: colors.textPrimary },
+  waitSub: { fontFamily: 'Inter', fontSize: 12, color: colors.textMuted, marginTop: 1 },
+  waitAmount: { fontFamily: 'Inter', fontSize: 17, fontWeight: '800', color: colors.textPrimary },
+
+  stats: { flexDirection: 'row', backgroundColor: colors.white, borderWidth: 1, borderColor: colors.borderLight, borderRadius: radii.xl, marginTop: spacing[3] },
+  stat: { flex: 1, alignItems: 'center', paddingVertical: 12 },
+  statLine: { borderLeftWidth: 1, borderLeftColor: colors.borderLight },
+  statValue: { fontFamily: 'Inter', fontSize: 19, fontWeight: '800', color: colors.textPrimary },
+  statLabel: { fontFamily: 'Inter', fontSize: 10, fontWeight: '700', letterSpacing: 1, color: colors.textMuted, marginTop: 2 },
+
+  sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', marginTop: spacing[2], marginBottom: spacing[3] },
+  sectionTitle: { fontFamily: 'Inter', fontSize: 17, fontWeight: '800', color: colors.textPrimary },
+  sectionNote: { fontFamily: 'Inter', fontSize: 13, fontWeight: '600', color: colors.textMuted },
+  gap: { marginTop: spacing[5], marginBottom: spacing[3] },
+  listCard: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.borderLight, borderRadius: radii.xl, overflow: 'hidden' },
+  seeAll: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 48, borderWidth: 1.5, borderColor: colors.brandBrown, borderRadius: 16, marginTop: spacing[3], backgroundColor: colors.white },
+  seeAllText: { fontFamily: 'Inter', fontSize: 15, fontWeight: '700', color: colors.brandBrown },
+  payoutRow: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing[2], padding: spacing[4] },
+  payRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, paddingHorizontal: spacing[4] },
+  payLine: { borderTopWidth: 1, borderTopColor: colors.borderLight },
+  rowTitle: { fontFamily: 'Inter', fontSize: 15, fontWeight: '700', color: colors.textPrimary },
+  rowSub: { fontFamily: 'Inter', fontSize: 12.5, color: colors.textMuted, marginTop: 1 },
   statusBadge: { borderRadius: radii.full, paddingHorizontal: spacing[3], paddingVertical: 4 },
   statusText: { fontFamily: 'Inter', fontSize: 12, fontWeight: '700', color: colors.textSecondary },
   empty: { alignItems: 'center', paddingTop: spacing[8] },
-  emptyText: { fontFamily: 'Inter', fontSize: 14, color: colors.textMuted, marginTop: spacing[2] },
+  emptyRow: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.borderLight, borderRadius: radii.xl, padding: spacing[5], alignItems: 'center' },
+  emptyText: { fontFamily: 'Inter', fontSize: 14, color: colors.textMuted },
+  footnote: { fontFamily: 'Inter', fontSize: 12, color: colors.textMuted, textAlign: 'center', marginTop: spacing[4] },
 });

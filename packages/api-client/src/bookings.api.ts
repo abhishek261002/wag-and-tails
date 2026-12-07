@@ -12,6 +12,20 @@ import type {
   RouteResponse,
 } from '@wag/shared-types';
 
+/** A dog walk's path for the map: where it went, how far, and where the walker is now. */
+export interface WalkTrack {
+  bookingId: string;
+  status: string;
+  durationMinutes: number | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  distanceMeters: number;
+  durationSeconds: number | null;
+  home: { lat: number; lng: number } | null;
+  current: { lat: number; lng: number; at: string } | null;
+  points: { lat: number; lng: number; at: string }[];
+}
+
 export interface PaginatedResponse<T> {
   data: T[];
   total: number;
@@ -115,6 +129,11 @@ export class BookingsApi {
 
   getWalkPricing(): Promise<WalkPricing[]> {
     return this.client.get('/walking/pricing');
+  }
+
+  /** The walk's path, distance and the walker's position (customer, walker or staff). */
+  getWalkTrack(bookingId: string): Promise<WalkTrack> {
+    return this.client.get(`/walking/${bookingId}/track`);
   }
 
   /** Free start times (ISO). With the website connected they come from its calendar; `bookingId` = moving that booking. */

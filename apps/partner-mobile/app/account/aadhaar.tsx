@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Image, Tex
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
-import { Button, Icon } from '@wag/ui-mobile';
+import { Button, Icon, showToast, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
@@ -62,8 +62,8 @@ export default function AadhaarScreen() {
     setBusy('save');
     try {
       await wagApi.partner.saveAadhaarNumber(number, true);
-      Alert.alert('Saved', 'Thank you. Your Aadhaar details are saved.', [{ text: 'OK', onPress: () => (onboarding === '1' ? router.back() : goBack()) }]);
-      await load();
+      showToast('Aadhaar details saved');
+      if (onboarding === '1') router.back(); else goBack();
     } catch (err: any) {
       setError(err?.message ?? 'Could not save. Please try again.');
     } finally { setBusy(null); }
@@ -82,7 +82,7 @@ export default function AadhaarScreen() {
   return (
     <SafeAreaView style={styles.safe}><KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back"><Text style={styles.back}>← Back</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back"><BackArrow /></TouchableOpacity>
         <Text style={styles.title}>Aadhaar details</Text>
         <View style={{ width: 50 }} />
       </View>

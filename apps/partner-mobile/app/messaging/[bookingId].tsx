@@ -8,7 +8,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { mergeMessages } from '@wag/shared-types';
-import { Icon } from '@wag/ui-mobile';
+import { Icon, BackArrow } from '@wag/ui-mobile';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import { useAuthStore } from '../../src/store/auth.store';
 import { goBack } from '../../src/lib/nav';
@@ -105,7 +105,7 @@ export default function PartnerMessagingScreen() {
       });
       await wagApi.messaging.sendMessage({
         conversationId,
-        content: '📷 Photo',
+        content: 'Photo',
         attachmentUrl: url,
         attachmentType: 'image',
       });
@@ -122,7 +122,7 @@ export default function PartnerMessagingScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title}>Customer Chat</Text>
         <View style={{ width: 50 }} />

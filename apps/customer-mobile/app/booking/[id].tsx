@@ -4,7 +4,7 @@ import {
 } from 'react-native';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Badge, Icon, useElapsedSeconds, PageState, inr, paymentLabel } from '@wag/ui-mobile';
+import { Button, Card, Badge, Icon, useElapsedSeconds, PageState, inr, paymentLabel, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { format } from 'date-fns';
@@ -12,6 +12,7 @@ import { PartnerChoice, type PartnerChoiceValue } from '../../src/components/Par
 import { goBack } from '../../src/lib/nav';
 import { LiveTrackingTile } from '../../src/components/LiveTrackingTile';
 import { CodeTile } from '../../src/components/CodeTile';
+import { WalkRouteCard } from '../../src/components/WalkRouteCard';
 import { CancelSheet, TeamSheet } from '../../src/components/CancelSheet';
 import type { BookingMoney, CancelQuote } from '@wag/api-client';
 import { canPayNow, heldUntil, payForBooking } from '../../src/lib/payAgain';
@@ -209,7 +210,7 @@ export default function BookingDetailScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.pageTitle}>{isGrooming ? 'Grooming Booking' : 'Dog Walk'}</Text>
         <View style={{ width: 50 }} />
@@ -232,6 +233,9 @@ export default function BookingDetailScreen() {
             />
           </View>
         </Card>
+
+        {/* A finished walk: the route the walker took, how far and how long. */}
+        {!isGrooming && isCompleted && <WalkRouteCard bookingId={booking.id} />}
 
         {/* The groomer cannot make it: say sorry and let the customer choose (policy 5.4, 5.5). */}
         {(booking as any).withdrawChoice === 'pending' || (booking as any).withdrawChoice === 'new_time' ? (
@@ -387,7 +391,7 @@ export default function BookingDetailScreen() {
         {partnerName && (
           <Section title="Your Partner">
             <Row label="Name" value={partnerName} />
-            {booking.partner?.rating != null && <Row label="Rating" value={(booking.partner.reviewCount ?? 0) > 0 ? `${Number(booking.partner.rating).toFixed(1)} ★ (${booking.partner.reviewCount})` : 'New'} />}
+            {booking.partner?.rating != null && <Row label="Rating" value={(booking.partner.reviewCount ?? 0) > 0 ? `${Number(booking.partner.rating).toFixed(1)} (${booking.partner.reviewCount})` : 'New'} />}
             <Row label="Jobs done" value={`${booking.partner.completedJobs ?? 0} jobs`} />
             {canContact && (
               <View style={styles.contactRow}>

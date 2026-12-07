@@ -165,6 +165,24 @@ export class PartnersController {
     return this.partnersService.getEarnings(user.sub);
   }
 
+  @Get('earnings/week')
+  @Roles('partner')
+  getEarningsWeek(@CurrentUser() user: { sub: string }, @Query('offset') offset?: string, @Query('type') type?: string) {
+    return this.partnersService.getEarningsWeek(user.sub, Number(offset ?? 0), type);
+  }
+
+  @Get('earnings/jobs')
+  @Roles('partner')
+  getEarningsJobs(
+    @CurrentUser() user: { sub: string },
+    @Query('type') type?: string,
+    @Query('month') month?: string,
+    @Query('page') page?: string,
+    @Query('pageSize') pageSize?: string,
+  ) {
+    return this.partnersService.getEarningsJobs(user.sub, { type, month, page: page ? Number(page) : undefined, pageSize: pageSize ? Number(pageSize) : undefined });
+  }
+
   @Get('availability')
   @Roles('partner')
   getAvailability(@CurrentUser() user: { sub: string }) {

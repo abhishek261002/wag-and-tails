@@ -24,6 +24,7 @@ import { WpJobsService, RELEASED_NOTE } from '../wp/wp-jobs.service.js';
 import { WpBookingsService } from '../wp/wp-bookings.service.js';
 import { appRules } from '../wp/wp-link.js';
 import { ModuleRef } from '@nestjs/core';
+import { nextStep } from '../walking/walk-track.js';
 import { BookingsService } from '../bookings/bookings.service.js';
 import { CancelMoneyService } from '../policy/cancel-money.service.js';
 import {
@@ -179,9 +180,13 @@ export class PartnersService {
     // an ETA and the distance left, so the customer sees "arriving in 8 min" without asking.
     const activeBooking = await this.prisma.booking.findFirst({
       where: { partnerId, status: { in: ['assigned', 'accepted', 'partner_on_the_way', 'arrived', 'in_progress'] } },
-      select: { id: true, status: true, address: { select: { lat: true, lng: true } } },
+      select: { id: true, status: true, type: true, address: { select: { lat: true, lng: true } } },
     });
     if (activeBooking) {
+      // A dog walk under way: the position becomes part of the walk's path, and the customer sees how far it has gone.
+      const walked = activeBooking.status === 'in_progress' && activeBooking.type === 'walking'
+        ? await this.recordWalkPoint(activeBooking.id, partnerId, la, ln).catch((e) => { this.logger.warn(`walk point not saved: ${(e as Error).message}`); return null; })
+        : null;
       const heading = ['assigned', 'accepted', 'partner_on_the_way'].includes(activeBooking.status);
       const eta = heading && activeBooking.address
         ? this.tracking.etaFor(activeBooking.id, { lat: la, lng: ln }, { lat: activeBooking.address.lat, lng: activeBooking.address.lng })
@@ -194,8 +199,28 @@ export class PartnersService {
         heading: hd,
         timestamp: new Date().toISOString(),
         ...(eta ? { etaSeconds: Math.round(eta.seconds), distanceMeters: Math.round(eta.meters), etaApproximate: eta.approximate } : {}),
+        ...(walked != null ? { walkedMeters: Math.round(walked) } : {}),
       });
     }
+  }
+
+  /**
+   * Adds the walker's position to the walk's path (GPS wobble and impossible jumps are skipped, see walk-track.ts) and
+   * returns how far the walk has gone, in metres. Null when the walk has no session (it started before tracking existed).
+   */
+  private async recordWalkPoint(bookingId: string, partnerId: string, lat: number, lng: number): Promise<number | null> {
+    const session = await this.prisma.walkSession.findFirst({ where: { bookingId, partnerId, endedAt: null }, select: { id: true, distanceMeters: true } });
+    if (!session) return null;
+    const last = await this.prisma.walkLocationPoint.findFirst({ where: { sessionId: session.id }, orderBy: { recordedAt: 'desc' }, select: { lat: true, lng: true, recordedAt: true } });
+    const now = new Date();
+    const step = nextStep(last ? { lat: last.lat, lng: last.lng, at: last.recordedAt.getTime() } : null, { lat, lng, at: now.getTime() });
+    const sofar = session.distanceMeters ?? 0;
+    if (!step.keep) return sofar;
+    await this.prisma.walkLocationPoint.create({ data: { sessionId: session.id, lat, lng, recordedAt: now } });
+    if (step.meters <= 0) return sofar;
+    // A new session's distance is empty (NULL), and NULL + anything stays NULL in the database: set it the first time.
+    const updated = await this.prisma.walkSession.update({ where: { id: session.id }, data: { distanceMeters: session.distanceMeters == null ? step.meters : { increment: step.meters } }, select: { distanceMeters: true } });
+    return updated.distanceMeters ?? sofar + step.meters;
   }
 
   async getOpenJobs(partnerId: string) {
@@ -907,6 +932,14 @@ export class PartnersService {
 
   async getEarnings(partnerId: string) {
     return this.commission.getEarnings(partnerId);
+  }
+
+  async getEarningsWeek(partnerId: string, offset: number, type?: string) {
+    return this.commission.getEarningsWeek(partnerId, offset, type);
+  }
+
+  async getEarningsJobs(partnerId: string, q: { type?: string; month?: string; page?: number; pageSize?: number }) {
+    return this.commission.getEarningsJobs(partnerId, q);
   }
 
   async getAvailability(partnerId: string) {

@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon } from '@wag/ui-mobile';
+import { Button, Icon, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { useBookingStore } from '../../../src/store/booking.store';
 import { goBack } from '../../../src/lib/nav';
@@ -15,7 +15,7 @@ export default function GroomerNoteScreen() {
       <SafeAreaView style={styles.safe}>
         <View style={styles.topBar}>
           <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-            <Text style={styles.back}>← Back</Text>
+            <BackArrow />
           </TouchableOpacity>
           <Text style={styles.title}>Note for Groomer</Text>
           <View style={{ width: 50 }} />
@@ -56,7 +56,7 @@ export default function GroomerNoteScreen() {
 
         <View style={styles.footer}>
           <Button onPress={() => router.push('/booking/grooming/review')} fullWidth>
-            Review Booking →
+            Review booking
           </Button>
         </View>
       </SafeAreaView>

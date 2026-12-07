@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Input, BottomSheet, DateField, Icon, PageState } from '@wag/ui-mobile';
+import { Button, Input, BottomSheet, DateField, Icon, PageState, showToast, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { BREEDS_BY_SPECIES, CORE_VACCINES_BY_SPECIES, DEFAULT_VACCINE_BY_SPECIES, SPECIES_LABEL } from '@wag/shared-types';
 import { wagApi } from '../../src/lib/api';
@@ -57,9 +57,8 @@ export default function EditPetScreen() {
             : { lastVaccinationDate: vaccDate, lastVaccineName: vaccName || DEFAULT_VACCINE_BY_SPECIES[pet.species as 'dog' | 'cat'] }
           : {}),
       });
-      Alert.alert('Saved!', 'Pet profile updated.', [
-        { text: 'OK', onPress: () => goBack() },
-      ]);
+      showToast('Pet profile saved');
+      goBack();
     } catch (err: any) {
       Alert.alert('Error', err?.response?.data?.message ?? err?.message ?? 'Could not save');
     } finally {
@@ -76,7 +75,7 @@ export default function EditPetScreen() {
       <SafeAreaView style={styles.safe}>
         <View style={styles.topBar}>
           <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-            <Text style={styles.back}>← Back</Text>
+            <BackArrow />
           </TouchableOpacity>
           <Text style={styles.title}>Edit {pet.name}</Text>
           <View style={{ width: 50 }} />

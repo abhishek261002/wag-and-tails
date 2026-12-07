@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, inr } from '@wag/ui-mobile';
+import { Button, inr, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
@@ -35,7 +35,7 @@ export default function SelectDurationScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title}>Walk Duration</Text>
         <View style={{ width: 50 }} />
@@ -82,7 +82,7 @@ export default function SelectDurationScreen() {
           onPress={() => router.push('/booking/walking/schedule')}
           fullWidth
         >
-          Continue →
+          Continue
         </Button>
       </View>
     </SafeAreaView>

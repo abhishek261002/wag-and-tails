@@ -66,7 +66,7 @@ export default function LoginScreen() {
 
             <View style={styles.phoneRow}>
               <View style={styles.countryCode}>
-                <Text style={styles.countryCodeText}>🇮🇳 +91</Text>
+                <Text style={styles.countryCodeText}>+91</Text>
               </View>
               <View style={{ flex: 1 }}>
                 <Input

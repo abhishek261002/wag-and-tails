@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Switch, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, BottomSheet, Icon } from '@wag/ui-mobile';
+import { Button, BottomSheet, Icon, showToast } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
@@ -67,7 +67,8 @@ export default function WorkingHoursScreen() {
         day: d, startTime: schedule[d]!.start, endTime: schedule[d]!.end,
       }));
       await wagApi.partner.upsertAvailability(availability);
-      Alert.alert('Saved', 'Your working hours are updated.');
+      showToast('Working hours saved');
+      goBack('/(tabs)/account');
     } catch (err: any) {
       Alert.alert('Could not save', err?.response?.data?.message ?? err?.message ?? 'Please try again.');
     } finally { setSaving(false); }
@@ -169,6 +170,8 @@ function TimeSheet({ dayName, initialStart, initialEnd, otherDays, onCancel, onD
   const [start, setStart] = useState(toMinutes(initialStart));
   const [end, setEnd] = useState(toMinutes(initialEnd));
   const [everyDay, setEveryDay] = useState(false);
+  // One pair of wheels at a time: it sets whichever of Start / Finish is selected at the top.
+  const [active, setActive] = useState<'start' | 'end'>('start');
 
   const length = end - start;
   const valid = length > 0;
@@ -177,13 +180,21 @@ function TimeSheet({ dayName, initialStart, initialEnd, otherDays, onCancel, onD
     <BottomSheet visible onDismiss={onCancel} snapPoints="auto">
       <View style={styles.sheet}>
         <Text style={styles.sheetTitle}>{dayName} hours</Text>
-        <Text style={styles.sheetSub}>Scroll to set when you start and finish.</Text>
+        <Text style={styles.sheetSub}>Scroll the wheels to set the time.</Text>
 
-        <View style={styles.wheels}>
-          <TimeWheels label="Start" value={start} onChange={setStart} />
-          <View style={styles.wheelGap} />
-          <TimeWheels label="Finish" value={end} onChange={setEnd} />
+        <View style={styles.tabs}>
+          <TimeTab label="Start" value={start} active={active === 'start'} onPress={() => setActive('start')} />
+          <TimeTab label="Finish" value={end} active={active === 'end'} onPress={() => setActive('end')} />
         </View>
+
+        <View style={styles.glass}>
+          <TimeWheels
+            label={active === 'start' ? 'Start' : 'Finish'}
+            value={active === 'start' ? start : end}
+            onChange={active === 'start' ? setStart : setEnd}
+          />
+        </View>
+        <Text style={styles.tabHint}>{active === 'start' ? 'Now tap Finish to set the end time.' : 'Tap Start to change when you begin.'}</Text>
 
         {otherDays > 0 && (
           <TouchableOpacity style={styles.everyRow} onPress={() => setEveryDay((v) => !v)} accessibilityRole="checkbox" accessibilityState={{ checked: everyDay }}>
@@ -206,7 +217,17 @@ function TimeSheet({ dayName, initialStart, initialEnd, otherDays, onCancel, onD
   );
 }
 
-// An hour wheel and a minute wheel side by side, like an alarm clock.
+// The Start / Finish choice at the top of the sheet: the selected one is outlined, the other is quiet.
+function TimeTab({ label, value, active, onPress }: { label: string; value: number; active: boolean; onPress: () => void }) {
+  return (
+    <TouchableOpacity style={[styles.tab, active && styles.tabOn]} onPress={onPress} accessibilityRole="tab" accessibilityState={{ selected: active }}>
+      <Text style={[styles.tabLabel, active && styles.tabLabelOn]}>{label}</Text>
+      <Text style={[styles.tabValue, !active && styles.tabValueOff]}>{fmt(fromMinutes(value))}</Text>
+    </TouchableOpacity>
+  );
+}
+
+// An hour drum and a minute drum side by side, like an alarm clock.
 function TimeWheels({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   const hour = Math.floor(value / 60);
   const minute = value % 60;
@@ -215,25 +236,22 @@ function TimeWheels({ label, value, onChange }: { label: string; value: number; 
   const minuteIndex = Math.min(minutes.length - 1, Math.round(minute / STEP));
 
   return (
-    <View style={styles.wheelBlock}>
-      <Text style={styles.wheelLabel}>{label}</Text>
-      <View style={styles.wheelPair}>
-        <WheelPicker
-          label={`${label} hour`}
-          items={HOUR_ITEMS}
-          selectedIndex={hour - FIRST_HOUR}
-          width={88}
-          onChange={(i) => { const h = FIRST_HOUR + i; onChange(h * 60 + (h >= LAST_HOUR ? 0 : minute)); }}
-        />
-        <Text style={styles.colon}>:</Text>
-        <WheelPicker
-          label={`${label} minutes`}
-          items={minutes}
-          selectedIndex={minuteIndex}
-          width={56}
-          onChange={(i) => onChange(hour * 60 + i * STEP)}
-        />
-      </View>
+    <View style={styles.wheelPair}>
+      <WheelPicker
+        label={`${label} hour`}
+        items={HOUR_ITEMS}
+        selectedIndex={hour - FIRST_HOUR}
+        width={130}
+        onChange={(i) => { const h = FIRST_HOUR + i; onChange(h * 60 + (h >= LAST_HOUR ? 0 : minute)); }}
+      />
+      <Text style={styles.colon}>:</Text>
+      <WheelPicker
+        label={`${label} minutes`}
+        items={minutes}
+        selectedIndex={minuteIndex}
+        width={92}
+        onChange={(i) => onChange(hour * 60 + i * STEP)}
+      />
     </View>
   );
 }
@@ -260,12 +278,19 @@ const styles = StyleSheet.create({
   sheet: { paddingHorizontal: spacing[5], paddingBottom: spacing[2] },
   sheetTitle: { fontFamily: 'Inter', fontSize: 18, fontWeight: '800', color: colors.textPrimary },
   sheetSub: { fontFamily: 'Inter', fontSize: 13, color: colors.textMuted, marginTop: 4 },
-  wheels: { flexDirection: 'row', justifyContent: 'center', marginTop: spacing[4] },
-  wheelGap: { width: spacing[3] },
-  wheelBlock: { alignItems: 'center' },
-  wheelLabel: { fontFamily: 'Inter', fontSize: 11, fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase', color: colors.textMuted, marginBottom: 6 },
+  // Start / Finish at the top, clearly apart: the chosen one is outlined and tinted, the other stays quiet.
+  tabs: { flexDirection: 'row', gap: 14, marginTop: spacing[4] },
+  tab: { flex: 1, borderRadius: 16, borderWidth: 2, borderColor: colors.borderLight, paddingVertical: 10, paddingHorizontal: 14, backgroundColor: colors.white },
+  tabOn: { borderColor: colors.brandBrown, backgroundColor: colors.biscuitLight },
+  tabLabel: { fontFamily: 'Inter', fontSize: 11, fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase', color: colors.textMuted },
+  tabLabelOn: { color: colors.brandBrown },
+  tabValue: { fontFamily: 'Inter', fontSize: 22, fontWeight: '800', color: colors.textPrimary, marginTop: 2 },
+  tabValueOff: { color: colors.textSecondary },
+  tabHint: { fontFamily: 'Inter', fontSize: 13, color: colors.textMuted, textAlign: 'center', marginTop: spacing[2] },
+  // The wheels sit on one plain, soft panel (no shapes behind them), so the numbers are the only thing to look at.
+  glass: { marginTop: spacing[3], borderRadius: 28, backgroundColor: '#F6EEE5', overflow: 'hidden', paddingVertical: 6, alignItems: 'center', borderWidth: 1, borderColor: colors.borderLight },
   wheelPair: { flexDirection: 'row', alignItems: 'center' },
-  colon: { fontFamily: 'Inter', fontSize: 22, fontWeight: '800', color: colors.textPrimary, marginHorizontal: 2 },
+  colon: { fontFamily: 'Inter', fontSize: 28, fontWeight: '800', color: colors.textPrimary, marginHorizontal: 4, marginTop: -4 },
   everyRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: spacing[4] },
   box: { width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: colors.biscuit, alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: colors.brandBrown, borderColor: colors.brandBrown },

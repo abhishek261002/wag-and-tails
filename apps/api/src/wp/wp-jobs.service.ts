@@ -114,14 +114,14 @@ export class WpJobsService {
     }, b.id);
   }
 
-  async rescheduled(bookingId: string, reason: string) {
+  async rescheduled(bookingId: string, reason: string, actor = 'Customer (app)') {
     if (!this.wp.enabled) return;
     const b = await this.load(bookingId);
     if (!b?.wpRef || !b.scheduledAt) return;
     const { date, start } = dateToIst(b.scheduledAt);
     await this.outbox.enqueue('action', `action:${b.id}:reschedule:${date}T${start}`, {
       path: `bookings/${b.wpRef}/action`,
-      body: { action: 'reschedule', date, start, reason: reason.slice(0, 200), actor: 'Customer (app)' },
+      body: { action: 'reschedule', date, start, reason: reason.slice(0, 200), actor },
     }, b.id);
   }
 

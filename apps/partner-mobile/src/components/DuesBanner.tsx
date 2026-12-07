@@ -74,7 +74,7 @@ export function DuesBanner({ variant, onChanged }: { variant: 'banner' | 'card';
       )}
       {variant === 'card' && !dues.blocked && !dues.warning && (
         <Text style={styles.body}>
-          Customers who pay you directly keep {dues.partnerPct}% with you; {dues.commissionPct}% is the company's share, collected here.
+          When a customer pays you in cash, the company's part is collected here. Pay before you reach the limit to keep receiving jobs.
         </Text>
       )}
       <View style={styles.track}>

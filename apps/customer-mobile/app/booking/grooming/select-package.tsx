@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Icon, inr } from '@wag/ui-mobile';
+import { Icon, inr, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
@@ -107,7 +107,7 @@ export default function SelectPackageScreen() {
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-          <Text style={styles.backText}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title}>Book grooming</Text>
         <View style={{ width: 50 }} />
@@ -178,7 +178,7 @@ export default function SelectPackageScreen() {
                 <View style={styles.inclusions}>
                   {services.map((item, i) => (
                     <View key={i} style={styles.inclusionRow}>
-                      <Text style={styles.check}>✓</Text>
+                      <Icon name="check" size={14} color={colors.success} />
                       <Text style={styles.inclusionText}>{item}</Text>
                     </View>
                   ))}

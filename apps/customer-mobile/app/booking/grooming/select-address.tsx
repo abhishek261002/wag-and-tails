@@ -2,7 +2,7 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon, ListState } from '@wag/ui-mobile';
+import { Button, Icon, ListState, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
@@ -40,7 +40,7 @@ export default function SelectAddressScreen() {
   const selectAddress = (addr: any) => {
     if (!cfg?.connected) return pickAddress(addr, null);
     if (!/^\d{6}$/.test(String(addr.pincode ?? ''))) {
-      Alert.alert('Pincode needed', 'Please add the 6-digit pincode to this address (Account → Addresses), or add a new address.');
+      Alert.alert('Pincode needed', 'Please add the 6-digit pincode to this address (Account, then Addresses), or add a new address.');
       return;
     }
     const exact = websiteCity(cfg, addr.city);
@@ -55,7 +55,7 @@ export default function SelectAddressScreen() {
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title}>Service Address</Text>
         <View style={{ width: 50 }} />
@@ -86,7 +86,7 @@ export default function SelectAddressScreen() {
                 {addr.line2 && <Text style={styles.addrLine}>{addr.line2}</Text>}
                 <Text style={styles.addrCity}>{addr.city}, {addr.state} {addr.pincode}</Text>
               </View>
-              {isSelected && <Text style={{ fontSize: 22, color: colors.success }}>✓</Text>}
+              {isSelected && <Icon name="check" size={22} color={colors.success} />}
             </TouchableOpacity>
           );
         }}

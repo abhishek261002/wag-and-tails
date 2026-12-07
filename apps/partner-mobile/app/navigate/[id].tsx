@@ -14,13 +14,9 @@ import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { useJobLocationBroadcast } from '../../src/hooks/useJobLocationBroadcast';
 import { goBack } from '../../src/lib/nav';
+import { TurnIcon, SpeakerIcon } from '../../src/components/TurnIcon';
 
 const REROUTE_COOLDOWN_MS = 15_000;
-
-const ARROW: Record<Maneuver, string> = {
-  depart: '⬆️', straight: '⬆️', 'slight-left': '↖️', 'turn-left': '⬅️', 'sharp-left': '↙️', 'slight-right': '↗️', 'turn-right': '➡️',
-  'sharp-right': '↘️', uturn: '↩️', roundabout: '🔄', merge: '⤴️', arrive: '📍', other: '⬆️',
-};
 
 // Full-screen turn-by-turn directions to the customer, in the style of a driving app: the map follows the
 // partner with the road ahead highlighted, a banner shows the next manoeuvre, and prompts are spoken.
@@ -153,7 +149,7 @@ export default function NavigateScreen() {
         <View style={pip.turn}>
           {route && !state?.arrived && !rerouting ? (
             <>
-              <Text style={pip.arrow}>{ARROW[currentStep?.maneuver ?? 'straight']}</Text>
+              <TurnIcon maneuver={currentStep?.maneuver ?? 'straight'} size={26} />
               <View style={{ flex: 1 }}>
                 <Text style={pip.distance}>{formatDistance(nextMeters)}</Text>
                 <Text style={pip.instruction} numberOfLines={2}>{currentStep?.instruction ?? 'Continue'}</Text>
@@ -206,7 +202,7 @@ export default function NavigateScreen() {
             </>
           )}
         </View>
-        {route && !state?.arrived && !rerouting && <Text style={styles.arrow}>{ARROW[currentStep?.maneuver ?? 'straight']}</Text>}
+        {route && !state?.arrived && !rerouting && <TurnIcon maneuver={currentStep?.maneuver ?? 'straight'} size={38} />}
       </View>
 
       {approximate && (
@@ -231,7 +227,7 @@ export default function NavigateScreen() {
               <Text style={styles.sub}>{formatDistance(state.remainingM)} · arrive {new Date(Date.now() + state.remainingS * 1000).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</Text>
             </View>
             <TouchableOpacity onPress={() => { setVoice((v) => !v); Speech.stop(); }} style={styles.voiceBtn} accessibilityLabel={voice ? 'Mute voice' : 'Unmute voice'}>
-              <Text style={{ fontSize: 20 }}>{voice ? '🔊' : '🔇'}</Text>
+              <SpeakerIcon on={voice} />
             </TouchableOpacity>
           </View>
         ) : (

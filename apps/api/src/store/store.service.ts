@@ -58,13 +58,31 @@ export class StoreService {
 
   async listProducts(filters: {
     categoryId?: string; search?: string; page?: number; pageSize?: number;
+    /** "dog" or "cat": products for that pet (the store's "For <pet>" shelf). */
+    tag?: string;
+    /** Comma-separated product ids (the partner's "Order again" shelf). */
+    ids?: string;
   } = {}) {
-    const { categoryId, search, page = 1, pageSize = 20 } = filters;
-    const skip = (page - 1) * pageSize;
+    const { categoryId, search, page = 1, tag, ids } = filters;
+    const pageSize = Math.max(1, Math.min(50, Number(filters.pageSize) || 20));
+    const skip = (Math.max(1, page) - 1) * pageSize;
 
     const where: Record<string, unknown> = { isActive: true };
     if (categoryId) where['categoryId'] = categoryId;
     if (search) where['name'] = { contains: search, mode: 'insensitive' };
+    if (tag === 'dog' || tag === 'cat') {
+      // Products marked Dog/Cat on the website (Pet attribute or dog/cat tag), else ones whose name says so
+      // ("… for Dogs & Cats", "Cat Harness"): most website products are not marked at all.
+      const words = tag === 'dog' ? [' dog', 'puppy', 'puppies'] : [' cat', 'kitten'];
+      where['OR'] = [
+        { tags: { has: tag } },
+        { AND: [{ tags: { isEmpty: true } }, { OR: [{ name: { startsWith: tag, mode: 'insensitive' } }, ...words.map((w) => ({ name: { contains: w, mode: 'insensitive' } }))] }] },
+      ];
+    }
+    if (ids) {
+      const list = String(ids).split(',').map((s) => s.trim()).filter((s) => /^[0-9a-f-]{36}$/i.test(s)).slice(0, 50);
+      where['id'] = { in: list };
+    }
 
     const [data, total] = await Promise.all([
       this.prisma.product.findMany({
@@ -72,13 +90,28 @@ export class StoreService {
         skip,
         take: pageSize,
         include: { category: true, variants: { where: { stockQty: { gt: 0 } }, orderBy: SIZE_ORDER } },
-        // Most products share a rating, so name and id break the tie: without them pages can repeat or skip products.
-        orderBy: [{ rating: 'desc' }, { name: 'asc' }, { id: 'asc' }],
+        // Bestsellers first, then the better sellers. Most products share a rating, so name and id break the tie:
+        // without them pages can repeat or skip products.
+        orderBy: [{ isBestseller: 'desc' }, { salesCount: 'desc' }, { rating: 'desc' }, { name: 'asc' }, { id: 'asc' }],
       }),
       this.prisma.product.count({ where }),
     ]);
 
     return { data, total, page, pageSize };
+  }
+
+  /**
+   * The store's "Bestsellers" shelf. The products the admin ticked "Bestseller in app" (plugin) come first; when none
+   * is ticked, the ones that have sold the most stand in. A product that never sold is not a bestseller.
+   */
+  async bestsellers(limit = 8) {
+    const take = Math.max(1, Math.min(24, Number.isFinite(limit) ? limit : 8));
+    const include = { category: true, variants: { where: { stockQty: { gt: 0 } }, orderBy: SIZE_ORDER } };
+    const orderBy = [{ salesCount: 'desc' as const }, { name: 'asc' as const }, { id: 'asc' as const }];
+    const starred = await this.prisma.product.findMany({ where: { isActive: true, isBestseller: true }, include, orderBy, take });
+    if (starred.length) return { data: starred, source: 'chosen' as const };
+    const top = await this.prisma.product.findMany({ where: { isActive: true, salesCount: { gt: 0 } }, include, orderBy, take });
+    return { data: top, source: 'sales' as const };
   }
 
   async getProduct(productId: string) {

@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing } from '@wag/design-tokens';
 import { Button } from './Button';
 import { Icon } from './Icon';
+import { BackArrow } from '@wag/ui-mobile';
 
 /**
  * What a list shows before it has anything to list. "Nothing here" is only true once the server has answered: until
@@ -43,7 +44,7 @@ export function PageState({ failed, onRetry, onBack, what }: { failed: boolean; 
     <SafeAreaView style={styles.page}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={onBack} hitSlop={{ top: 10, bottom: 10, left: 10, right: 20 }} accessibilityRole="button" accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
       </View>
       <ListState loading failed={failed} onRetry={onRetry} what={what} />

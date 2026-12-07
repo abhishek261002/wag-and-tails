@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { colors, spacing, radii } from '@wag/design-tokens';
+import { Icon } from '@wag/ui-mobile';
 
 /**
  * Shown by Expo Router when a screen throws while rendering. Without it a release build simply closes the app.
@@ -9,7 +10,7 @@ import { colors, spacing, radii } from '@wag/design-tokens';
 export function AppErrorBoundary({ error, retry }: { error: Error; retry: () => Promise<void> }) {
   return (
     <View style={styles.wrap}>
-      <Text style={styles.emoji}>🐾</Text>
+      <View style={styles.iconWrap}><Icon name="paw" size={30} color={colors.brandBrown} /></View>
       <Text style={styles.title}>Something went wrong</Text>
       <Text style={styles.body}>This screen couldn't load. Please try again. If it keeps happening, restart the app.</Text>
       {__DEV__ && <Text style={styles.detail} selectable>{String(error?.message ?? error)}</Text>}
@@ -22,7 +23,7 @@ export function AppErrorBoundary({ error, retry }: { error: Error; retry: () => 
 
 const styles = StyleSheet.create({
   wrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing[6], backgroundColor: colors.canvas },
-  emoji: { fontSize: 44, marginBottom: spacing[3] },
+  iconWrap: { width: 64, height: 64, borderRadius: 32, backgroundColor: colors.biscuitLight, alignItems: 'center', justifyContent: 'center', marginBottom: spacing[3] },
   title: { fontFamily: 'Inter', fontSize: 20, fontWeight: '800', color: colors.textPrimary, textAlign: 'center' },
   body: { fontFamily: 'Inter', fontSize: 14, color: colors.textMuted, textAlign: 'center', marginTop: spacing[2], lineHeight: 20 },
   detail: { fontFamily: 'Inter', fontSize: 12, color: colors.error, textAlign: 'center', marginTop: spacing[4] },

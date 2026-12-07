@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert } from 'rea
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { format } from 'date-fns';
-import { Icon, AddressCard, AddressSheet, CheckoutCard, inr, type IconName, type CheckoutAddress } from '@wag/ui-mobile';
+import { Icon, AddressCard, AddressSheet, CheckoutCard, inr, type IconName, type CheckoutAddress, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { useBookingStore } from '../../../src/store/booking.store';
 import { useActiveSearchStore } from '../../../src/store/activeSearch.store';
@@ -123,7 +123,7 @@ export default function WalkCheckoutScreen() {
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title}>Checkout</Text>
         <View style={{ width: 50 }} />

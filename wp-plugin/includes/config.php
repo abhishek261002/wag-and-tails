@@ -117,6 +117,9 @@ function wt_default_config() {
 			'waAppSecret'    => '',
 			'webhookUrl'     => '',
 			'shipPanel'      => 'https://app.shiprocket.in/',
+			// Store links for the "Get the app" prompts on the website (blank = the prompts are hidden).
+			'appAndroidUrl'  => '',
+			'appIosUrl'      => '',
 			// Apps and partners (see includes/apps.php for limits). Blank = the default.
 			'appsPanelUrl'       => '',
 			'appsOfferMins'      => 10,
@@ -216,6 +219,8 @@ function wt_client_config( $role ) {
 		'maxDaysAhead'   => (int) $s['maxDaysAhead'],
 		'razorpayOn'     => ( '' !== $s['razorpayKey'] && '' !== $s['razorpaySecret'] ),
 		'redoCities'     => array_values( (array) $s['redoCities'] ),
+		'appAndroidUrl'  => (string) ( $s['appAndroidUrl'] ?? '' ),
+		'appIosUrl'      => (string) ( $s['appIosUrl'] ?? '' ),
 	);
 	if ( 'staff' === $role || 'admin' === $role ) {
 		$pub_settings['reviewMsg'] = $s['reviewMsg'];
@@ -263,7 +268,7 @@ function wt_clean_value( $v, $key = '' ) {
 		return $v;
 	}
 	$v = (string) $v;
-	if ( in_array( $key, array( 'img', 'reviewLink', 'webhookUrl', 'shipPanel' ), true ) ) {
+	if ( in_array( $key, array( 'img', 'reviewLink', 'webhookUrl', 'shipPanel', 'appAndroidUrl', 'appIosUrl' ), true ) ) {
 		return esc_url_raw( $v );
 	}
 	if ( in_array( $key, array( 'reviewMsg', 'desc', 'sub', 'options', 'address' ), true ) ) {

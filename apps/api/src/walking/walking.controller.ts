@@ -38,6 +38,13 @@ export class WalkingController {
     return this.walkingService.acceptWalkRequest(bookingId, user.sub);
   }
 
+  /** The walk's path, distance and the walker's position, for the customer's live walk map (and the walk's summary). */
+  @Get(':bookingId/track')
+  @Roles('customer', 'partner', 'staff', 'admin')
+  getTrack(@Param('bookingId') bookingId: string, @CurrentUser() user: { sub: string; role?: string }) {
+    return this.walkingService.getTrack(bookingId, user);
+  }
+
   @Post('sessions/:sessionId/location')
   @Roles('partner')
   addLocationPoint(

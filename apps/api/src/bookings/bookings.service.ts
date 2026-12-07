@@ -689,13 +689,13 @@ export class BookingsService {
     return updated;
   }
 
-  async reschedule(bookingId: string, customerId: string, scheduledAt: string, reason?: string) {
+  async reschedule(bookingId: string, customerId: string, scheduledAt: string, reason?: string, via: 'app' | 'website' = 'app') {
     const newTime = this.assertSchedulable(scheduledAt);
     const booking = await this.prisma.booking.findFirst({
       where: { id: bookingId, customerId },
     });
     if (!booking) throw new NotFoundException('Booking not found');
-    if (booking.wpRef) return this.rescheduleLinked(booking, newTime, reason);
+    if (booking.wpRef) return this.rescheduleLinked(booking, newTime, reason, via);
     if (!['confirmed', 'needs_partner', 'assigned'].includes(booking.status)) {
       throw new BadRequestException('Booking cannot be rescheduled in current status');
     }
@@ -791,7 +791,8 @@ export class BookingsService {
     };
   }
 
-  async cancel(bookingId: string, requesterId: string, requesterRole: string, reason?: string) {
+  /** `via` says where the customer did it, for the activity log on the website ("Customer (app)" or "Customer (website)"). */
+  async cancel(bookingId: string, requesterId: string, requesterRole: string, reason?: string, via: 'app' | 'website' = 'app') {
     const booking = await this.prisma.booking.findUniqueOrThrow({ where: { id: bookingId } });
 
     // Authorization
@@ -819,7 +820,7 @@ export class BookingsService {
     }
 
     return this.cancelWithDecision(booking, requesterId, requesterRole, note, decision, feeKind, {
-      by: requesterRole === 'customer' ? 'Customer (app)' : requesterRole,
+      by: requesterRole === 'customer' ? `Customer (${via})` : requesterRole,
       partnerNote: reason,
     });
   }
@@ -1034,7 +1035,7 @@ export class BookingsService {
     }
   }
 
-  private async rescheduleLinked(booking: { id: string; wpRef: string | null; status: string; scheduledAt: Date | null; partnerId: string | null; customerId: string; packageId: string | null; petName: string; withdrawChoice?: string | null }, newTime: Date, reason?: string) {
+  private async rescheduleLinked(booking: { id: string; wpRef: string | null; status: string; scheduledAt: Date | null; partnerId: string | null; customerId: string; packageId: string | null; petName: string; withdrawChoice?: string | null }, newTime: Date, reason?: string, via: 'app' | 'website' = 'app') {
     // After the groomer withdrew it is our fault, so the customer may move the booking at any time.
     const afterWithdrawal = booking.withdrawChoice === 'pending' || booking.withdrawChoice === 'new_time';
     if (!afterWithdrawal) this.assertSelfService(booking.scheduledAt, booking.status, 'move');
@@ -1061,7 +1062,7 @@ export class BookingsService {
         statusHistory: { create: { status: booking.status, changedBy: booking.customerId, note: `Rescheduled by the customer: ${reason ?? 'no reason'}` } },
       },
     });
-    await this.wpJobs.rescheduled(booking.id, reason ?? 'Moved by the customer in the app');
+    await this.wpJobs.rescheduled(booking.id, reason ?? `Moved by the customer ${via === 'website' ? 'on the website' : 'in the app'}`, `Customer (${via})`);
     if (keepPartner) {
       await this.wpJobs.tellPartner(booking.partnerId!, booking.id, 'job:updated', 'Job rescheduled',
         `${booking.petName}'s grooming moved to ${date} ${start}. Please confirm the new time within ${appRules().reconfirmHours} hours.`, { changes: ['time'], reconfirmBy: updated.reconfirmBy });

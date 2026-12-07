@@ -831,7 +831,8 @@ function pageAccount() {
         <div class="card"><h3>My bookings</h3>${d.bookings.map(b => { const p = pkgObj(b.pkg); const cl = cityObj(b.city); return `<div class="mini"><div><b>${esc(pkgLabel(b))}</b> · ${esc(b.petType)}, ${esc(b.breed)}<div class="small muted">${fmtDate(b.date)}, ${esc(b.slot)} · ${esc(cityName(b.city))} · <span class="num">${esc(b.id)}</span></div>
           ${b.status === 'Cancelled' ? `<div class="small" style="color:var(--bad)">${esc(b.cancelReason || '')}</div>` : ''}${b.status === 'Completed' && cl && cl.reviewLink ? `<a class="small" href="${esc(cl.reviewLink)}" target="_blank" rel="noopener">Leave a review</a>` : ''}
           ${b.complaintRef && !b.complaintClosed ? `<div class="small"><span class="pill warn">Complaint ${esc(b.complaintRef)} open</span></div>` : b.cmpLeft > 0 ? `<div><button class="linkbtn small" data-act="cmp-for" data-id="${esc(b.id)}">Not happy? Raise a complaint${redoCity(b.city) ? ' (free redo)' : ''}</button></div>` : ''}</div>
-          <div style="text-align:right">${pill(b.status)}<div class="num"><b>${money(b.total)}</b></div>${b.ptsEarned && !b.ptsReversed ? `<div class="small plus">+${b.ptsEarned} pts</div>` : ''}${b.pointsUsed ? `<div class="small minus">−${b.pointsUsed} pts used</div>` : ''}</div></div>`; }).join('') || '<p class="muted" style="margin-top:8px">No bookings yet.</p>'}</div>
+          <div style="text-align:right">${pill(b.status)}<div class="num"><b>${money(b.total)}</b></div>${b.ptsEarned && !b.ptsReversed ? `<div class="small plus">+${b.ptsEarned} pts</div>` : ''}${b.pointsUsed ? `<div class="small minus">−${b.pointsUsed} pts used</div>` : ''}<div style="margin-top:4px"><button class="linkbtn small" data-act="mb-open" data-id="${esc(b.id)}">${['Confirmed', 'Rescheduled'].includes(b.status) ? 'Manage' : 'Details'}</button>${b.status === 'Completed' || b.status === 'Cancelled' ? ` · <button class="linkbtn small" data-act="mb-again" data-id="${esc(b.id)}">Book again</button>` : ''}</div></div></div>`; }).join('') || '<p class="muted" style="margin-top:8px">No bookings yet.</p>'}</div>
+        ${appPrompt()}
         <div class="card"><h3>My orders</h3>${d.orders.map(o => `<div class="mini"><div><a href="${esc(o.url)}"><b class="num">${esc(o.id)}</b></a> <span class="small muted">${esc(o.date)}</span><div class="small muted">${o.items.map(i => esc(i.name) + ' × ' + i.qty).join(', ')}</div></div>
           <div style="text-align:right">${pill(o.status)}<div class="num"><b>${money(o.total)}</b></div>${o.ptsEarned ? `<div class="small plus">+${o.ptsEarned} pts</div>` : ''}${o.pointsUsed ? `<div class="small minus">−${o.pointsUsed} pts used</div>` : ''}</div></div>`).join('') || '<p class="muted" style="margin-top:8px">No store orders yet.</p>'}</div>
         <div class="card"><h3>Points history</h3>${d.points.map(p => `<div class="mini"><div>${esc(p.reason)}<div class="small muted">${esc(p.at)}</div></div><b class="num ${p.pts > 0 ? 'plus' : 'minus'}">${p.pts > 0 ? '+' : ''}${p.pts}</b></div>`).join('') || '<p class="muted" style="margin-top:8px">No points yet. Book a groom or shop to start earning.</p>'}</div>
@@ -1319,6 +1320,9 @@ const ADMIN = {
       <div class="field"><label for="s-ld">Earliest booking from now (minutes)</label><input id="s-ld" name="leadMins" type="number" min="0" step="15" value="${esc(s.leadMins ?? 60)}"></div></div>
       <div class="f2">
       <div class="field"><label for="s-md">How many days ahead customers can book</label><input id="s-md" name="maxDaysAhead" type="number" min="1" max="180" value="${esc(s.maxDaysAhead)}"></div></div>
+      <h3>Get the app prompts</h3><p class="small muted">Customers on the website see "Get the app" after booking and in My account, for the live map and chat with the groomer. Paste the store links once the apps are published. Leave both empty to hide the prompts.</p>
+      <div class="f2"><div class="field"><label for="s-aa">Google Play link</label><input id="s-aa" name="appAndroidUrl" type="url" value="${esc(s.appAndroidUrl || '')}" placeholder="https://play.google.com/store/apps/details?id=…"></div>
+      <div class="field"><label for="s-ai">App Store link</label><input id="s-ai" name="appIosUrl" type="url" value="${esc(s.appIosUrl || '')}" placeholder="https://apps.apple.com/…"></div></div>
       <h3>Review request message</h3><div class="field"><label for="s-rv">WhatsApp message sent with "Take review"</label><textarea id="s-rv" name="reviewMsg">${esc(s.reviewMsg)}</textarea><span class="small muted">{name} becomes the customer's first name, {pet} the pet breed, {link} the review link of that booking's city (set in Cities &amp; walking).</span></div>
       <h3>Razorpay (grooming payments)</h3>
       <p class="small muted">From Razorpay Dashboard → Account &amp; Settings → API Keys. Use test keys first, then live keys. ${s.razorpayOn ? pill('Connected') : '<span class="pill warn">Not connected</span>'}</p>
@@ -1626,7 +1630,7 @@ document.addEventListener('submit', async e => {
     case 'campaign': { busy(true); try { await campaignSave(f); drop('campaign'); rerenderKeep(); toast(fd.on ? 'Saved. Emails will go out daily at ' + fd.time : 'Saved (switched off)'); } catch (err) { $('#cp-err').textContent = err.message; } busy(false); break; }
     case 'otp-send': { const ph = String(fd.phone || '').replace(/\D/g, '').slice(-10); if (!/^[6-9]\d{9}$/.test(ph)) { $('#o-err').textContent = 'Enter your 10-digit mobile number.'; break; } const r = await send('otp/send', {phone: ph}, '#o-err'); if (r) { S.otp = {phone: ph, sent: true, needName: false, wait: Date.now() + 30000}; render(); const c = $('#o-code'); if (c) c.focus(); setTimeout(() => S.view === 'login' && S.otp.sent && rerenderKeep(), 30500); } break; }
     case 'otp-verify': { const r = await send('otp/verify', {phone: S.otp.phone, code: fd.code, name: fd.name || ''}, '#o-err'); if (r && r.needName) { S.otp.needName = true; render(); const n = $('#o-name'); if (n) n.focus(); break; } if (r && r.ok) { location.hash = 'account'; location.reload(); } break; }
-    case 'me-profile': { const body = {name: fd.name, email: fd.email, address: fd.address, pincode: fd.pincode, city: fd.city, pets: readPets(fd, 'pet_')}; const r = await send('me/profile', body, '#me-err'); if (r) { B.user.profile = r.profile; drop('me'); rerenderKeep(); toast('Your details are saved'); } break; }
+    case 'me-profile': { const body = {name: fd.name, email: fd.email, address: fd.address, pincode: fd.pincode, city: fd.city, pets: readPets(fd, 'pet_'), addresses: readAddrs(fd)}; const r = await send('me/profile', body, '#me-err'); if (r) { B.user.profile = r.profile; drop('me'); rerenderKeep(); toast('Your details are saved'); } break; }
     case 'client-save': { const ph = f.dataset.phone || String(fd.phone || '').replace(/\D/g, '').slice(-10); if (!/^[6-9]\d{9}$/.test(ph)) { $('#m-err').textContent = 'Enter a valid 10-digit mobile.'; break; } const body = {name: fd.name, email: fd.email, altPhone: fd.altPhone, address: fd.address, pincode: fd.pincode, city: fd.city, notes: fd.notes, pets: readPets(fd, 'pet_')}; const r = await send('clients/' + ph, body, '#m-err'); if (r) { closeLayer(); drop('clients'); rerenderKeep(); toast('Customer details saved'); } break; }
     case 'desk-disc': { if (!(Number(fd.value) > 0)) { $('#m-err').textContent = 'Enter the discount.'; break; } if (String(fd.reason || '').trim().length < 3) { $('#m-err').textContent = 'Write the reason for this discount.'; break; } busy(true); await deskAct(f.dataset.id, {action: 'discount', kind: fd.kind, value: fd.value, reason: fd.reason}, 'Discount saved'); busy(false); break; }
     case 'desk-add': { if (!fd.start) { $('#m-err').textContent = 'Choose a date and time.'; break; } const r = await send('desk/bookings', fd, '#m-err'); if (r) { closeLayer(); S.deskFilter = r.past ? 'all' : 'upcoming'; drop('desk'); drop('dash'); rerenderKeep(); toast(r.past && !fd.notifyPast ? `Booking ${r.booking.id} saved (past date, customer not messaged).` : `Booking ${r.booking.id} saved. Customer notified.`); } break; }
@@ -1640,7 +1644,7 @@ document.addEventListener('submit', async e => {
     case 'rewards': { const r = db.rewards; r.enabled = !!fd.enabled; ['bookingRate','orderRate','pointValue','minRedeem','maxPct','signupBonus'].forEach(x => { const n = Number(fd[x]); if (!isNaN(n) && n >= 0) r[x] = n; }); cfg('Reward settings saved'); break; }
     case 'settings': {
       const s = db.settings;
-      ['notifyEmail','notifyWhatsApp','dayStart','dayEnd','reviewMsg','razorpayKey','razorpaySecret','waMode','waLang','waPhoneId','waToken','webhookUrl','shipPanel','phone','email','address'].forEach(x => { if (fd[x] !== undefined) s[x] = String(fd[x]).trim(); });
+      ['notifyEmail','notifyWhatsApp','dayStart','dayEnd','appAndroidUrl','appIosUrl','reviewMsg','razorpayKey','razorpaySecret','waMode','waLang','waPhoneId','waToken','webhookUrl','shipPanel','phone','email','address'].forEach(x => { if (fd[x] !== undefined) s[x] = String(fd[x]).trim(); });
       s.maxDaysAhead = Number(fd.maxDaysAhead) || 45; s.slotStep = Math.max(15, Number(fd.slotStep) || 30); s.bufferMins = Math.max(0, Number(fd.bufferMins) || 0); s.leadMins = Math.max(0, Number(fd.leadMins) || 0);
       s.redoCities = db.cities.filter(c => fd['redo_' + c.id] !== undefined).map(c => c.id);
       s.snapPixel = String(fd.snapPixel || '').trim();
@@ -2166,6 +2170,7 @@ function detailsFields(c, staff) {
     <div class="field"><label for="cd-city">City</label><select id="cd-city" name="city"><option value="">—</option>${db.cities.map(x => `<option value="${esc(x.id)}" ${c.city === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
     <div class="field"><label for="cd-pin">Pincode</label><input id="cd-pin" name="pincode" type="text" inputmode="numeric" maxlength="6" value="${esc(c.pincode || '')}"></div></div>
     <div class="field"><label for="cd-addr">Address</label><textarea id="cd-addr" name="address">${esc(c.address || '')}</textarea></div>
+    ${staff ? '' : `<div class="field"><label>Other saved addresses <span class="small muted">· such as Office or parents' home, to pick quickly when you book</span></label>${addrRows(c.addresses)}</div>`}
     <div class="field"><label>Pets</label>${petRows(c.pets, 'pet_')}</div>
     ${staff ? `<div class="field"><label for="cd-notes">Team notes (customers don't see these)</label><textarea id="cd-notes" name="notes" placeholder="e.g. Dog bites during nail trim, call before arriving">${esc(c.notes || '')}</textarea></div>` : ''}`;
 }
@@ -3500,6 +3505,212 @@ document.addEventListener('change', async e => {
   if (t.dataset.chg === 'pt-type-set') await panelDo(`panel/partners/${t.dataset.id}/type`, {employmentType: t.value}, 'Saved', () => ptReload(t.dataset.id));
   if (t.dataset.chg === 'po-all') document.querySelectorAll('.po-pick').forEach(x => { x.checked = t.checked; });
 });
+
+/* ---------- My account: my booking page, change time, cancel, rate, book again, saved addresses, "Get the app" ---------- */
+const MB = {ref: '', data: null, mode: 'card', quote: null, slots: null, date: '', start: '', slotLabel: '', rating: 0, comment: '', busy: false};
+const MB_STAGE = {searching: 'We are finding your groomer', offered: 'Waiting for your chosen groomer to confirm', needs_staff: 'Our team is finding you a groomer', assigned: 'Your groomer is confirmed', on_the_way: 'Your groomer is on the way', arrived: 'Your groomer has arrived', in_progress: 'Grooming is in progress', completed: 'All done', cancelled: 'Cancelled'};
+const whenShort = iso => iso ? new Date(iso).toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}) : '';
+const callUs = () => db.settings.phone ? `<a class="btn ghost sm" href="tel:${esc(String(db.settings.phone).replace(/[^\d+]/g, ''))}">Call us: ${esc(db.settings.phone)}</a>` : '';
+const isOpenBooking = b => ['Confirmed', 'Rescheduled'].includes(b.status);
+
+function appPrompt() {
+  const a = db.settings.appAndroidUrl, i = db.settings.appIosUrl;
+  if (!a && !i) return '';
+  return `<div class="card appnudge"><div><b>Get the Wag &amp; Tails app</b><p class="small muted">Watch your groomer arrive on a live map, chat with them and book again in one tap.</p></div>
+    <div class="row">${a ? `<a class="btn sm" href="${esc(a)}" target="_blank" rel="noopener">Google Play</a>` : ''}${i ? `<a class="btn ghost sm" href="${esc(i)}" target="_blank" rel="noopener">App Store</a>` : ''}</div></div>`;
+}
+
+function mbMoneyHtml(m) {
+  if (!m) return '';
+  const out = [];
+  if (m.refund) {
+    const r = m.refund;
+    out.push(r.status === 'paid' ? `<b>Refund sent:</b> ${money(r.amount)} is on its way back to you.`
+      : r.status === 'rejected' ? `<b>Refund not approved.</b> ${esc(r.note || 'Please contact us if you have a question.')}`
+      : r.status === 'failed' ? '<b>The refund could not be sent.</b> Our team will sort it out and contact you.'
+      : `<b>Refund of ${money(r.amount)}</b> is waiting for our team to approve.`);
+  }
+  if (m.fee) {
+    const f = m.fee;
+    out.push(f.status === 'waived' ? `The ${money(f.amount)} charge was removed.` : f.status === 'owed' ? `<b>${money(f.amount)}</b> will be added to your next booking.` : `A ${money(f.amount)} cancellation charge applied.`);
+  }
+  if (m.refund && m.refund.status !== 'rejected' && m.timing) out.push(`<span class="muted">${esc(m.timing)}</span>`);
+  return out.length ? `<div class="mb-money small">${out.map(x => `<p>${x}</p>`).join('')}</div>` : '';
+}
+
+function mbRatingHtml(L, b) {
+  if (!L) return '';
+  if (L.review) return `<div class="mb-rated"><span class="mb-starsrow" aria-label="${L.review.rating} out of 5">${'★'.repeat(L.review.rating)}${'☆'.repeat(5 - L.review.rating)}</span> <span class="small">You rated this groom${L.partner ? ' (' + esc(L.partner.name) + ')' : ''}. Thank you!</span></div>`;
+  if (!L.canReview) return '';
+  const cl = cityObj(b.city);
+  return `<div class="mb-rate stack"><h4>How was ${L.partner ? esc(L.partner.name) : 'your groomer'}?</h4>
+    <div class="mb-starpick" role="radiogroup" aria-label="Your rating">${[1, 2, 3, 4, 5].map(n => `<button type="button" class="${MB.rating >= n ? 'on' : ''}" data-act="mb-star" data-v="${n}" role="radio" aria-checked="${MB.rating === n}" aria-label="${n} star${n === 1 ? '' : 's'}">★</button>`).join('')}</div>
+    <textarea id="mb-comment" rows="2" maxlength="500" placeholder="Anything to add? (optional)">${esc(MB.comment)}</textarea>
+    <div class="err" id="mb-err" role="alert"></div><div><button class="btn sm" data-act="mb-rate" ${MB.rating ? '' : 'disabled'}>Send my rating</button></div></div>`;
+}
+
+function mbCardHtml() {
+  const d = MB.data, b = d.booking, L = d.live;
+  const cancelled = b.status === 'Cancelled' || (L && L.status === 'cancelled');
+  const stage = L ? (cancelled ? 'cancelled' : L.stage) : '';
+  const headline = cancelled ? 'This booking is cancelled' : (MB_STAGE[stage] || (b.status === 'Completed' ? 'All done' : 'Booked'));
+  const partner = L && L.partner;
+  const eta = L && L.etaMins != null && stage === 'on_the_way' ? `<p class="small">About <b>${L.etaMins} min</b> away</p>` : '';
+  const codes = L && (L.startCode || L.endCode) ? `<div class="mb-code"><span class="small muted">${L.endCode ? 'When the groom is done, tell your groomer this end code' : 'When your groomer arrives, tell them this start code'}</span><b class="num">${esc(L.endCode || L.startCode)}</b></div>` : '';
+  const track = L && L.trackUrl ? `<a class="btn" href="${esc(L.trackUrl)}" target="_blank" rel="noopener">Watch your groomer live</a>` : '';
+  const steps = L && L.timeline ? `<ol class="mb-steps">${L.timeline.map(s => `<li class="${s.done ? 'on' : ''}"><i></i><span>${esc(s.label)}</span>${s.done && s.at ? `<small>${esc(whenShort(s.at))}</small>` : ''}</li>`).join('')}</ol>` : '';
+  const actions = isOpenBooking(b) && !cancelled ? `<div class="row"><button class="btn ghost" data-act="mb-move">Change time</button><button class="btn ghost danger" data-act="mb-cancel">Cancel booking</button></div>` : '';
+  const google = L && L.review && L.review.rating >= 4 && (cityObj(b.city) || {}).reviewLink ? `<div class="mb-google"><p class="small">Glad you loved it! Would you share it on Google too? It helps other pet parents find us.</p><a class="btn sm" href="${esc(cityObj(b.city).reviewLink)}" target="_blank" rel="noopener">Review us on Google</a></div>` : '';
+  return `<div class="row between"><div><p class="eyebrow">Booking ${esc(b.id)}</p><h3 style="margin:0">${esc(pkgLabel(b))}</h3></div><button class="x" data-act="close" aria-label="Close">×</button></div>
+    <p class="muted">${esc(b.petName ? b.petName + ' · ' : '')}${esc(b.breed || b.petType || '')} · ${fmtDate(b.date)}, ${esc(b.slot)}</p>
+    <div class="mb-stage ${cancelled ? 'bad' : stage === 'completed' || b.status === 'Completed' ? 'ok' : ''}"><b>${esc(headline)}</b>${eta}</div>
+    ${partner ? `<div class="mb-partner">${partner.photo ? `<img src="${esc(partner.photo)}" alt="" width="52" height="52">` : `<span class="mb-ph">${esc((partner.name || '?').charAt(0))}</span>`}<div><b>${esc(partner.name || 'Your groomer')}</b><div class="small muted">${partner.reviews ? `★ ${Number(partner.rating).toFixed(1)} · ${partner.reviews} review${partner.reviews === 1 ? '' : 's'}` : 'New groomer'}${partner.jobs ? ` · ${partner.jobs} grooms` : ''}</div></div></div>` : (L && !cancelled && b.status !== 'Completed' ? '<p class="small muted">Your groomer\'s name and photo appear here once someone accepts the booking.</p>' : '')}
+    ${codes}${track}${steps}${mbMoneyHtml(L && L.money)}
+    ${b.status === 'Completed' || (L && L.review) ? mbRatingHtml(L, b) : ''}${google}
+    ${!L ? '<p class="small muted">Live details are not available for this booking.</p>' : ''}
+    ${actions}
+    ${b.status === 'Completed' || cancelled ? `<div class="mb-again"><button class="btn sm" data-act="mb-again" data-id="${esc(b.id)}">Book again</button></div>` : ''}
+    ${appPrompt()}`;
+}
+
+function mbCancelHtml() {
+  const q = MB.quote, back = '<button type="button" class="linkbtn" data-act="mb-back">← Back to my booking</button>';
+  if (!q) return `${back}<div class="loading">Checking what cancelling costs…</div>`;
+  if (q.error) return `${back}<p class="err">${esc(q.error)}</p><div class="row">${callUs()}</div>`;
+  if (!q.canCancel) return `${back}<h3>${esc(q.headline)}</h3><p>${esc(q.body)}</p><div class="row">${callUs()}</div>`;
+  return `${back}<h3>${esc(q.headline)}</h3><p>${esc(q.body)}</p>
+    ${(q.lines || []).length ? `<div class="mb-bill">${q.lines.map(l => `<div class="sumline ${l.kind || ''}"><span>${esc(l.label)}</span><b class="num">${esc(l.value)}</b></div>`).join('')}</div>` : ''}
+    ${(q.notes || []).map(n => `<p class="small" style="color:var(${n.ok ? '--ok' : '--warn'})">${n.ok ? '✓' : '•'} ${esc(n.text)}</p>`).join('')}
+    ${q.refundNote ? `<p class="small muted">${esc(q.refundNote)}</p>` : ''}
+    <div class="field"><label for="mb-reason">Why are you cancelling? <span class="req">*</span></label><select id="mb-reason"><option value="">Choose a reason</option>${(q.reasons || []).map(r => `<option>${esc(r)}</option>`).join('')}</select></div>
+    <div class="err" id="mb-err" role="alert"></div>
+    <div class="row"><button class="btn ghost" data-act="mb-back">Keep my booking</button><button class="btn danger" data-act="mb-cancel-go" data-confirm>Cancel booking</button></div>`;
+}
+
+function mbMoveHtml() {
+  const q = MB.quote, b = MB.data.booking, back = '<button type="button" class="linkbtn" data-act="mb-back">← Back to my booking</button>';
+  if (!q) return `${back}<div class="loading">Checking…</div>`;
+  if (q.error) return `${back}<p class="err">${esc(q.error)}</p><div class="row">${callUs()}</div>`;
+  if (q.reschedule && q.reschedule.outcome !== 'free') return `${back}<h3>Change the time</h3><p>${esc(q.rescheduleBody || 'Please call or message our team and we will find you a new time.')}</p><div class="row">${callUs()}</div>`;
+  const s = MB.slots;
+  const grid = !MB.date ? '<p class="small muted">Pick a date to see the times.</p>' : !s || s.loading ? '<p class="loading">Checking available times…</p>' : s.error ? `<p class="err">${esc(s.error)}</p>`
+    : !s.list.length ? '<p class="small muted">No times that day. Please choose another date.</p>'
+    : `<div class="slotgrid">${s.list.map(x => x.free ? `<label class="slot"><input type="radio" name="mbstart" value="${esc(x.start)}" data-mb="start" data-label="${esc(x.label)}" ${MB.start === x.start ? 'checked' : ''}><span class="num">${esc(x.label)}</span></label>` : `<span class="slot booked" aria-disabled="true"><span class="num">${esc(x.label)}</span><small>Booked</small></span>`).join('')}</div>`;
+  return `${back}<h3>Change the time</h3><p class="muted">Now: ${fmtDate(b.date)}, ${esc(b.slot)}. Moving is free up to ${esc(String(q.reschedule.hours))} hours before the visit.</p>
+    <div class="field" style="max-width:240px"><label for="mb-date">New date</label><input id="mb-date" type="date" min="${TODAY}" max="${addDays(TODAY, Number(db.settings.maxDaysAhead) || 45)}" value="${esc(MB.date)}" data-mb="date"></div>
+    <div class="field"><label>New time</label>${grid}</div>
+    <div class="err" id="mb-err" role="alert"></div>
+    <div class="row"><button class="btn ghost" data-act="mb-back">Keep the current time</button><button class="btn" data-act="mb-move-go" ${MB.start ? '' : 'disabled'}>Move my booking</button></div>`;
+}
+
+function mbPaint() { const m = $('#layer .modal'); if (m) m.innerHTML = MB.mode === 'cancel' ? mbCancelHtml() : MB.mode === 'move' ? mbMoveHtml() : mbCardHtml(); }
+async function mbOpen(ref) {
+  Object.assign(MB, {ref, data: null, mode: 'card', quote: null, slots: null, date: '', start: '', slotLabel: '', rating: 0, comment: '', busy: false});
+  openModal('<div class="loading">Loading your booking…</div>');
+  try { MB.data = await api('me/booking/' + encodeURIComponent(ref)); } catch (e) { closeLayer(); toast(e.message); return; }
+  mbPaint();
+}
+async function mbQuote() {
+  try { MB.quote = await api(`me/booking/${encodeURIComponent(MB.ref)}/quote`); } catch (e) { MB.quote = {error: e.message}; }
+  mbPaint();
+}
+async function mbLoadSlots() {
+  const b = MB.data.booking; MB.slots = {loading: true}; mbPaint();
+  try { const r = await api('slots', {q: {city: b.city, date: MB.date, pkg: b.pkg}}); MB.slots = {list: r.slots || []}; } catch (e) { MB.slots = {error: e.message}; }
+  mbPaint();
+}
+// After a change the website's own record catches up a few seconds later: refresh My account then.
+function mbRefreshSoon() { drop('me'); setTimeout(() => { drop('me'); if (S.view === 'account') rerenderKeep(); }, 4500); }
+async function mbDo(path, body, okMsg) {
+  if (MB.busy) return null;
+  MB.busy = true;
+  try {
+    const live = await api(`me/booking/${encodeURIComponent(MB.ref)}/${path}`, {method: 'POST', body});
+    MB.data.live = live; MB.mode = 'card'; MB.busy = false; mbPaint(); toast(okMsg); mbRefreshSoon(); return live;
+  } catch (e) { MB.busy = false; const el = $('#mb-err'); if (el) el.textContent = e.message; else toast(e.message); return null; }
+}
+function mbAgain(ref) {
+  const b = (findBooking(ref) || (MB.data && MB.data.booking && MB.data.booking.id === ref ? MB.data.booking : null));
+  if (!b) { go('book'); return; }
+  closeLayer();
+  if (cityObj(b.city) && cityObj(b.city).service) { S.city = b.city; ls('wt_city', b.city); }
+  BK = newDraft();
+  Object.assign(BK, {city: S.city, petType: b.petType || BK.petType, breed: b.breed || BK.breed, gender: b.gender || BK.gender, age: String(b.age || BK.age || '').replace(/\D+$/, '').trim(), ageUnit: b.ageUnit || 'years', aggression: b.aggression || BK.aggression, address: b.address || BK.address, pincode: b.pincode || BK.pincode, lat: typeof b.lat === 'number' ? b.lat : BK.lat, lng: typeof b.lng === 'number' ? b.lng : BK.lng});
+  if (b.pkg && pkgObj(b.pkg) && pkgsFor(BK).some(p => p.id === b.pkg)) { BK.pkg = b.pkg; BK.step = 2; }
+  go('book');
+  toast(BK.step === 2 ? 'Same package and pet. Pick a new time.' : 'Pick a package to continue.');
+}
+
+/* Saved addresses in My details, and the pet / address pickers on the booking form. */
+function addrRows(list) {
+  const rows = [...(list || [])].slice(0, 4); if (rows.length < 4) rows.push({});
+  return `<div class="stack" style="gap:8px">${rows.map((a, i) => `<div class="petrow" style="grid-template-columns:120px 1fr 110px">
+    <input type="text" name="ad_label_${i}" value="${esc(a.label || '')}" placeholder="Label, e.g. Office" maxlength="24" aria-label="Address label">
+    <input type="text" name="ad_address_${i}" value="${esc(a.address || '')}" placeholder="Full address" maxlength="400" aria-label="Address">
+    <input type="text" name="ad_pin_${i}" value="${esc(a.pincode || '')}" placeholder="Pincode" inputmode="numeric" maxlength="6" aria-label="Pincode"></div>`).join('')}</div>`;
+}
+function readAddrs(fd) {
+  const out = [];
+  for (let i = 0; i < 4; i++) { if (!(('ad_address_' + i) in fd)) break; const a = {label: (fd['ad_label_' + i] || '').trim(), address: (fd['ad_address_' + i] || '').trim(), pincode: (fd['ad_pin_' + i] || '').trim()}; if (a.address) out.push(a); }
+  return out;
+}
+const savedPets = () => ((role === 'customer' && B.user.profile && B.user.profile.pets) || []).filter(p => p && (p.breed || p.name));
+const savedAddrs = () => {
+  const pr = (role === 'customer' && B.user.profile) || {}, out = [];
+  if (pr.address) out.push({label: 'Home', address: pr.address, pincode: pr.pincode || '', lat: typeof pr.lat === 'number' ? pr.lat : null, lng: typeof pr.lng === 'number' ? pr.lng : null});
+  return out.concat((pr.addresses || []).map(a => ({label: a.label || 'Other', address: a.address, pincode: a.pincode || '', lat: typeof a.lat === 'number' ? a.lat : null, lng: typeof a.lng === 'number' ? a.lng : null})));
+};
+function petPicker() {
+  const pets = savedPets(); if (pets.length < 2) return '';
+  const petSel = BK.petIdx != null ? BK.petIdx : pets.findIndex(p => p.breed && p.breed === BK.breed);
+  return `<div class="pickrow"><span class="small muted">Booking for</span>${pets.map((p, i) => `<button type="button" class="chip ${petSel === i ? 'on' : ''}" data-act="bk-pet" data-v="${i}">${esc(p.name || p.breed)}${p.name && p.breed ? ` · ${esc(p.breed)}` : ''}</button>`).join('')}</div>`;
+}
+function addrPicker() {
+  const list = savedAddrs(); if (list.length < 2) return '';
+  const addrSel = BK.addrIdx != null ? BK.addrIdx : list.findIndex(a => a.address === BK.address);
+  return `<div class="pickrow"><span class="small muted">Saved addresses</span>${list.map((a, i) => `<button type="button" class="chip ${addrSel === i ? 'on' : ''}" data-act="bk-addr" data-v="${i}">${esc(a.label)}</button>`).join('')}</div>`;
+}
+const _stepBodyMb = stepBody;
+stepBody = function () {
+  const h = _stepBodyMb();
+  if (BK.step !== 3 || role !== 'customer') return h;
+  return h.replace('<h3>About your pet</h3>', '<h3>About your pet</h3>' + petPicker()).replace('<h3>Your details</h3>', '<h3>Your details</h3>' + addrPicker());
+};
+
+const _teamClickMb = teamClick;
+teamClick = async function (a, t, id, v) {
+  switch (a) {
+    case 'mb-open': mbOpen(id); return true;
+    case 'mb-back': MB.mode = 'card'; mbPaint(); return true;
+    case 'mb-cancel': MB.mode = 'cancel'; MB.quote = null; mbPaint(); await mbQuote(); return true;
+    case 'mb-move': MB.mode = 'move'; MB.quote = null; MB.slots = null; MB.date = ''; MB.start = ''; mbPaint(); await mbQuote(); return true;
+    case 'mb-cancel-go': {
+      const reason = valOf('#mb-reason'); if (!reason) { const el = $('#mb-err'); if (el) el.textContent = 'Please choose a reason.'; return true; }
+      await mbDo('cancel', {reason}, 'Your booking is cancelled'); return true;
+    }
+    case 'mb-move-go': {
+      if (!MB.date || !MB.start) return true;
+      const b = MB.data.booking, live = await mbDo('move', {date: MB.date, start: MB.start, reason: 'Moved by the customer on the website'}, 'Your booking is moved');
+      if (live) { b.date = MB.date; b.slot = MB.slotLabel || MB.start; mbPaint(); }
+      return true;
+    }
+    case 'mb-star': MB.comment = ($('#mb-comment') || {}).value || MB.comment; MB.rating = Number(v); mbPaint(); return true;
+    case 'mb-rate': { MB.comment = ($('#mb-comment') || {}).value || ''; await mbDo('review', {rating: MB.rating, comment: MB.comment}, 'Thank you for rating!'); return true; }
+    case 'mb-again': mbAgain(id); return true;
+    case 'bk-pet': { const p = savedPets()[Number(v)]; if (!p) return true; Object.assign(BK, {petIdx: Number(v), petType: p.type === 'Cat' ? 'Cat' : 'Dog', breed: p.breed || '', gender: p.gender || '', age: String(p.age || '').replace(/\D+$/, '').trim(), aggression: p.aggression || BK.aggression}); goStep(3); return true; }
+    case 'bk-addr': { const x = savedAddrs()[Number(v)]; if (!x) return true; Object.assign(BK, {addrIdx: Number(v), address: x.address, pincode: x.pincode || BK.pincode, lat: x.lat, lng: x.lng}); goStep(3); return true; }
+  }
+  return _teamClickMb(a, t, id, v);
+};
+document.addEventListener('change', e => {
+  const t = e.target; if (!t || !t.dataset || !t.dataset.mb) return;
+  if (t.dataset.mb === 'date') { MB.date = t.value; MB.start = ''; MB.slotLabel = ''; if (MB.date) mbLoadSlots(); }
+  if (t.dataset.mb === 'start') { MB.start = t.value; MB.slotLabel = t.dataset.label || ''; const go2 = $('[data-act="mb-move-go"]'); if (go2) go2.disabled = false; }
+});
+const _pageAccountMb = PAGES.account;
+PAGES.account = () => _pageAccountMb();
+const _pageBookedMb = PAGES.booked;
+PAGES.booked = () => _pageBookedMb() + (S.lastBooking ? `<div class="wrap" style="max-width:760px;padding-block:0 56px">${appPrompt()}</div>` : '');
 
 /* ---------- boot ---------- */
 fromHash();

@@ -11,6 +11,7 @@ import { CommissionService } from '../commission/commission.service.js';
 import { addSeconds } from 'date-fns';
 import { bookingCities, websiteCityName } from '../common/city.js';
 import { splitByDuty } from '../partners/working-hours.js';
+import { thin } from './walk-track.js';
 
 function generateOtp(): string {
   return String(Math.floor(1000 + Math.random() * 9000));
@@ -171,6 +172,43 @@ export class WalkingService {
   async assertCustomerOwns(bookingId: string, customerId: string) {
     const own = await this.prisma.booking.findFirst({ where: { id: bookingId, customerId }, select: { id: true } });
     if (!own) throw new NotFoundException('Booking not found');
+  }
+
+  /**
+   * A dog walk's path for the map: every recorded position (thinned to 400 for a long walk), how far it went, where
+   * the walker is now and the home it started from. Only the customer, the walker, or staff may see it.
+   */
+  async getTrack(bookingId: string, user: { sub: string; role?: string }) {
+    const booking = await this.prisma.booking.findUnique({
+      where: { id: bookingId },
+      select: {
+        id: true, type: true, status: true, customerId: true, partnerId: true, durationMinutes: true, sessionStartedAt: true,
+        address: { select: { lat: true, lng: true } },
+        walkSession: { select: { id: true, startedAt: true, endedAt: true, distanceMeters: true, durationSeconds: true } },
+      },
+    });
+    const staff = user.role === 'staff' || user.role === 'admin';
+    if (!booking || booking.type !== 'walking' || (!staff && booking.customerId !== user.sub && booking.partnerId !== user.sub)) {
+      throw new NotFoundException('Walk not found');
+    }
+    const s = booking.walkSession;
+    const points = s
+      ? await this.prisma.walkLocationPoint.findMany({ where: { sessionId: s.id }, orderBy: { recordedAt: 'asc' }, select: { lat: true, lng: true, recordedAt: true } })
+      : [];
+    const live = ['partner_on_the_way', 'arrived', 'in_progress'].includes(booking.status);
+    const loc = live && booking.partnerId ? await this.prisma.partnerLocation.findUnique({ where: { partnerId: booking.partnerId } }) : null;
+    return {
+      bookingId: booking.id,
+      status: booking.status,
+      durationMinutes: booking.durationMinutes ?? null,
+      startedAt: (s?.startedAt ?? booking.sessionStartedAt)?.toISOString() ?? null,
+      endedAt: s?.endedAt?.toISOString() ?? null,
+      distanceMeters: Math.round(s?.distanceMeters ?? 0),
+      durationSeconds: s?.durationSeconds ?? null,
+      home: booking.address ? { lat: booking.address.lat, lng: booking.address.lng } : null,
+      current: loc ? { lat: loc.lat, lng: loc.lng, at: loc.updatedAt.toISOString() } : null,
+      points: thin(points, 400).map((p) => ({ lat: p.lat, lng: p.lng, at: p.recordedAt.toISOString() })),
+    };
   }
 
   async addLocationPoint(sessionId: string, partnerId: string, lat: number, lng: number) {

@@ -4,8 +4,7 @@ import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Icon, AddressCard, AddressSheet, OrderSummaryCard, PaymentMethodCard, BillCard, CheckoutFooter,
-  useCart, useCheckout, buildBill, type PaymentChoice,
-} from '@wag/ui-mobile';
+  useCart, useCheckout, buildBill, type PaymentChoice, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { cart as storeCart } from '../../src/store/cart';
@@ -94,7 +93,7 @@ export default function CheckoutScreen() {
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}><KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack('/store/cart')} accessibilityLabel="Go back">
-          <Text style={styles.back}>← Back</Text>
+          <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title}>Checkout</Text>
         <View style={{ width: 50 }} />
