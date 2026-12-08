@@ -691,7 +691,7 @@ export class PartnersService {
         });
       }
       await this.notificationsService.sendPush(booking.customerId, {
-        title: 'Walk Complete! 🏁',
+        title: 'Walk complete',
         body: `${booking.petName}'s walk is done. Open it to see the photos and rate your walker.`,
         data: { bookingId, type: 'walk:completed' },
       });

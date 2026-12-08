@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, Act
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { format, isToday, isTomorrow } from 'date-fns';
-import { PetAvatar, inr } from '@wag/ui-mobile';
+import { PetAvatar, Icon, inr } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 
@@ -164,7 +164,10 @@ export default function BookingsScreen() {
           accessibilityLabel={days ? `Showing ${scope === 'upcoming' ? 'the next' : 'the last'} ${days} days. Change` : 'Choose how many days to show'}
           accessibilityState={{ expanded: menuOpen }}
         >
-          <Text style={[styles.dayPillText, days > 0 && styles.dayPillTextOn]}>{days ? `${days} days` : 'Any time'} ▾</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+            <Text style={[styles.dayPillText, days > 0 && styles.dayPillTextOn]}>{days ? `${days} days` : 'Any time'}</Text>
+            <View style={{ transform: [{ rotate: '90deg' }] }}><Icon name="chev" size={12} color={days > 0 ? colors.white : colors.textPrimary} /></View>
+          </View>
         </TouchableOpacity>
       </View>
 

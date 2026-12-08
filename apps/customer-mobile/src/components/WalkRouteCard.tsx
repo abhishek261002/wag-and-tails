@@ -21,7 +21,7 @@ export function WalkRouteCard({ bookingId }: { bookingId: string }) {
         <Text style={styles.title}>Walk route</Text>
         <Text style={styles.figures}>{(track.distanceMeters / 1000).toFixed(2)} km{minutes ? ` · ${minutes} min` : ''}</Text>
       </View>
-      <LiveMapView height={200} partner={{ lat: end.lat, lng: end.lng, label: 'Finish' }} destination={null} trail={track.points} />
+      <LiveMapView height={220} partner={{ lat: end.lat, lng: end.lng, label: 'Finish' }} destination={null} trail={track.points} />
     </View>
   );
 }

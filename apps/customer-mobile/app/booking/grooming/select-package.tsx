@@ -164,7 +164,10 @@ export default function SelectPackageScreen() {
                       accessibilityState={{ expanded: isExpanded }}
                       accessibilityLabel={`${isExpanded ? 'Hide' : 'View'} services in the ${pkg.name} package`}
                     >
-                      <Text style={styles.viewText}>{isExpanded ? 'Hide services ▲' : 'View services ▼'}</Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                        <Text style={styles.viewText}>{isExpanded ? 'Hide services' : 'View services'}</Text>
+                        <View style={{ transform: [{ rotate: isExpanded ? '-90deg' : '90deg' }] }}><Icon name="chev" size={12} color={colors.marigoldDark} /></View>
+                      </View>
                     </TouchableOpacity>
                   )}
                 </View>

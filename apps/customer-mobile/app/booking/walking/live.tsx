@@ -45,7 +45,10 @@ export default function LiveWalkScreen() {
     return wagApi.bookings.getWalkTrack(bookingId!).then((t: WalkTrack) => {
       setTrail(t.points.map((p) => ({ lat: p.lat, lng: p.lng })));
       setWalked(t.distanceMeters);
-      if (t.current) setPartnerLoc((cur) => cur ?? { lat: t.current!.lat, lng: t.current!.lng });
+      // The walker's latest position (or the end of the path): this keeps the marker right even if live updates are missed.
+      const last = t.points[t.points.length - 1];
+      const here = t.current ?? last;
+      if (here) setPartnerLoc({ lat: here.lat, lng: here.lng });
     }).catch(() => { /* the map waits for the next live position */ });
   }, [bookingId]);
 
@@ -54,7 +57,7 @@ export default function LiveWalkScreen() {
     loadTrack();
     // Fallbacks in case the live connection drops: the realtime events below are what drive the screen.
     const poll = setInterval(() => { wagApi.bookings.get(bookingId!).then(setBooking).catch(() => {}); }, 5000);
-    const trackPoll = setInterval(() => { if (statusRef.current === 'in_progress') loadTrack(); }, 20000);
+    const trackPoll = setInterval(() => { if (statusRef.current === 'in_progress' || statusRef.current === 'partner_on_the_way' || statusRef.current === 'arrived') loadTrack(); }, 8000);
     return () => { clearInterval(poll); clearInterval(trackPoll); };
   }, [bookingId, load, loadTrack]);
   useEffect(() => { statusRef.current = booking?.status ?? null; }, [booking?.status]);

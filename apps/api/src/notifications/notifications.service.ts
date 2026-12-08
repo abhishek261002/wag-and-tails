@@ -132,7 +132,7 @@ export class NotificationsService {
     await this.sendPush(
       partnerId,
       {
-        title: `Walk Request 🐕 ${payload.petName}`,
+        title: `Walk Request: ${payload.petName}`,
         body: `${payload.durationMinutes} min walk · ${payload.distanceKm.toFixed(1)}km away · ₹${payload.partnerPayout}`,
         data: { type: 'walk:request', bookingId: payload.bookingId, expiresAt: payload.expiresAt, pickupAddress: payload.pickupAddress },
       },
@@ -148,7 +148,7 @@ export class NotificationsService {
     await this.sendPush(
       partnerId,
       {
-        title: `New grooming job ✂️ ${p.petName}`,
+        title: `New grooming job: ${p.petName}`,
         body: `${p.petBreed} · ${when} · earn ₹${p.partnerPayout}`,
         data: { type: 'job:available', bookingId: p.bookingId },
       },

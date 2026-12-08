@@ -142,7 +142,7 @@ export class WalkingService {
 
     // Notify customer
     await this.notificationsService.sendPush(booking.customerId, {
-      title: 'Walker Found! 🐾',
+      title: 'Walker found',
       body: 'A walker has accepted your walk request and is on the way.',
       data: { bookingId, type: 'walk:accepted' },
     });

@@ -83,6 +83,14 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
     : null;
 
   const initialCenter = partner ?? destination;
+  // A route to show (a finished walk): the map opens already framed on all of it, not zoomed on one point.
+  const initialBounds = useMemo(() => {
+    const pts = [partner, destination, ...(trail ?? [])].filter(Boolean) as { lat: number; lng: number }[];
+    if (!trail || trail.length < 2 || pts.length < 2) return null;
+    const lngs = pts.map((p) => p.lng); const lats = pts.map((p) => p.lat);
+    return [Math.min(...lngs), Math.min(...lats), Math.max(...lngs), Math.max(...lats)] as [number, number, number, number];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trail?.length]);
   const hasRoute = !!route && route.length >= 2;
   const lineCoords = hasRoute
     ? route!.map((p) => [p.lng, p.lat])
@@ -112,7 +120,9 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
       >
         <Camera
           ref={cameraRef}
-          initialViewState={{ center: initialCenter ? [initialCenter.lng, initialCenter.lat] : DEFAULT_CENTER, zoom: 13 }}
+          initialViewState={initialBounds
+            ? { bounds: initialBounds, padding: { top: 50, right: 50, bottom: 50, left: 50 } }
+            : { center: initialCenter ? [initialCenter.lng, initialCenter.lat] : DEFAULT_CENTER, zoom: 13 }}
         />
         {line && (
           // Each layer has its own key: MapLibre re-keys children by position, so without keys the dashed estimate layer was
