@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, BackArrow } from '@wag/ui-mobile';
+import { Button, BackArrow, Icon } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { useAuthStore } from '../../src/store/auth.store';
@@ -43,8 +43,8 @@ export default function OtpScreen() {
         setMockOtp((res as any).otp);
       }
       setResendTimer(30);
-    } catch {
-      Alert.alert('Error', 'Failed to send OTP. Please try again.');
+    } catch (err: any) {
+      Alert.alert('Code not sent', err?.statusCode === 429 ? err.message : 'Failed to send OTP. Please try again.');
     } finally {
       setRequestingOtp(false);
     }
@@ -96,7 +96,7 @@ export default function OtpScreen() {
         router.replace('/(tabs)/home');
       }
     } catch (err: any) {
-      Alert.alert('Invalid OTP', err?.message ?? 'Please check the code and try again.');
+      Alert.alert(err?.statusCode === 429 ? 'Too many tries' : err?.statusCode === 403 ? 'Cannot log in' : 'Invalid OTP', err?.message ?? 'Please check the code and try again.');
     } finally {
       setLoading(false);
     }
@@ -117,7 +117,7 @@ export default function OtpScreen() {
 
           <Text style={styles.title}>Verify your number</Text>
           <Text style={styles.subtitle}>
-            We sent a 6-digit code to{'\n'}
+            We sent a 6-digit code on WhatsApp to{'\n'}
             <Text style={styles.phone}>{phone}</Text>
           </Text>
 
@@ -165,6 +165,11 @@ export default function OtpScreen() {
               </TouchableOpacity>
             )}
           </View>
+
+          <View style={styles.waNote}>
+            <Icon name="chat" size={15} color={colors.success} />
+            <Text style={styles.waNoteText}>Your OTP comes on WhatsApp, not by SMS. Check your WhatsApp chats.</Text>
+          </View>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -190,6 +195,8 @@ const styles = StyleSheet.create({
   },
   otpBoxFilled: { borderColor: colors.marigold, backgroundColor: colors.marigoldBg },
   verifyBtn: { marginBottom: spacing[5] },
+  waNote: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'center', gap: 7, marginTop: spacing[5] },
+  waNoteText: { flexShrink: 1, fontFamily: 'Inter', fontSize: 12.5, lineHeight: 18, color: colors.textSecondary },
   resendRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
   resendLabel: { fontFamily: 'Inter', fontSize: typography.fontSize.sm, color: colors.textMuted },
   timerText: { fontFamily: 'Inter', fontSize: typography.fontSize.sm, color: colors.textMuted, fontWeight: '600' },

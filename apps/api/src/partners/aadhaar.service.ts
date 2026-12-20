@@ -119,17 +119,14 @@ export class AadhaarService implements OnModuleInit, OnModuleDestroy {
     return this.status(partnerId);
   }
 
-  /** Saves the number once both photos are there. It must pass the checksum and end in the DigiLocker digits. */
+  /** Saves the number once both photos are there. It must pass the checksum; the team compares it with the photos. */
   async saveNumber(partnerId: string, raw: unknown, consent: unknown) {
     const n = String(raw ?? '').replace(/\s+/g, '');
     if (!isValidAadhaar(n)) throw new BadRequestException('That is not a valid Aadhaar number. Check the 12 digits on your card.');
     if (consent !== true) throw new BadRequestException('Please agree to keeping your Aadhaar details for verification.');
-    const p = await this.prisma.partnerProfile.findUnique({ where: { userId: partnerId }, select: { aadhaarLast4: true, aadhaarFrontFile: true, aadhaarBackFile: true } });
+    const p = await this.prisma.partnerProfile.findUnique({ where: { userId: partnerId }, select: { aadhaarFrontFile: true, aadhaarBackFile: true } });
     if (!p) throw new NotFoundException('Partner not found');
     if (!p.aadhaarFrontFile || !p.aadhaarBackFile) throw new BadRequestException('Add photos of the front and the back of your Aadhaar card first.');
-    if (p.aadhaarLast4 && p.aadhaarLast4 !== n.slice(-4)) {
-      throw new BadRequestException(`This number does not match the Aadhaar you verified with DigiLocker (ending ${p.aadhaarLast4}).`);
-    }
     const hash = numberHash(n);
     const other = await this.prisma.partnerProfile.findFirst({ where: { aadhaarNumHash: hash, NOT: { userId: partnerId } }, select: { userId: true } });
     if (other) throw new ConflictException('This Aadhaar number is already used by another partner account.');
@@ -138,7 +135,7 @@ export class AadhaarService implements OnModuleInit, OnModuleDestroy {
       data: {
         aadhaarEnc: encrypt(Buffer.from(n)).toString('base64'),
         aadhaarNumHash: hash,
-        aadhaarLast4: p.aadhaarLast4 ?? n.slice(-4),
+        aadhaarLast4: n.slice(-4),
         aadhaarDocsAt: new Date(),
         kycConsentAt: new Date(),
       },
@@ -173,7 +170,7 @@ export class AadhaarService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  /** Deletes the stored number and photos (the last 4 digits and the DigiLocker result stay). */
+  /** Deletes the stored number and photos (the last 4 digits stay). */
   async wipe(partnerId: string, actor: PanelActor | null, reason: string) {
     const p = await this.prisma.partnerProfile.findUnique({ where: { userId: partnerId }, select: { aadhaarFrontFile: true, aadhaarBackFile: true, aadhaarEnc: true } });
     if (!p) throw new NotFoundException('Partner not found');

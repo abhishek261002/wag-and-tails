@@ -34,6 +34,20 @@ function wt_wa_template_defs() {
 			'text'     => "Hi {{1}}, your complaint {{2}} has been resolved.\n\nWhat we did: {{3}}\n\nThank you for your patience. If anything is still not right, just reply to this message. – Team Wag & Tails",
 			'example'  => array( 'Riya', 'CM-ABC123', 'Free redo done and nails trimmed properly' ),
 		),
+		// The two that carry a number the groomer needs. People who booked on the website have no app, so without
+		// these they only find it on their booking page. The wording avoids "code", which Meta reads as a login code.
+		'groomer_on_way'       => array(
+			'name'     => 'wag_groomer_on_way',
+			'category' => 'UTILITY',
+			'text'     => "Hi {{1}}, your groomer {{2}} is on the way to you.\n\nFollow them live here: {{3}}\n\nWhen they arrive, give them this number to start the groom: {{4}}\n\nPlease keep your pet ready.",
+			'example'  => array( 'Riya', 'Amit', 'https://wagandtails.in/track/abc123', '4821' ),
+		),
+		'groom_end_code'       => array(
+			'name'     => 'wag_groom_started',
+			'category' => 'UTILITY',
+			'text'     => "Hi {{1}}, your pet's grooming has started.\n\nWhen it is finished and you are happy, give your groomer this number to confirm: {{2}}\n\nThank you for choosing Wag & Tails.",
+			'example'  => array( 'Riya', '7310' ),
+		),
 	);
 }
 

@@ -670,6 +670,17 @@ function wt_conn_complaints( $in ) {
 	}
 }
 
+/** A login code for one of the apps, sent with the website's own WhatsApp account and login-code template. */
+function wt_conn_otp( $in ) {
+	$phone = wt_phone( $in['phone'] ?? '' );
+	$code  = preg_replace( '/\D/', '', (string) ( $in['code'] ?? '' ) );
+	if ( ! wt_valid_mobile( $phone ) || 6 !== strlen( $code ) ) {
+		return wt_err( 'A valid phone and code are required.' );
+	}
+	$sent = wt_send_otp_whatsapp( $phone, $code );
+	return is_wp_error( $sent ) ? $sent : array( 'ok' => true );
+}
+
 /* ===================== outgoing change messages ===================== */
 
 /** Deleted records leave a "tomb" so the backend's polling learns about deletions too. */
@@ -758,6 +769,7 @@ add_action(
 			array( 'GET', 'connector/complaints', 'wt_conn_complaints' ),
 			array( 'POST', 'connector/points', 'wt_conn_points' ),
 			array( 'POST', 'connector/insurance', 'wt_conn_insurance_locked' ),
+			array( 'POST', 'connector/otp', 'wt_conn_otp' ),
 		);
 		foreach ( $routes as $rt ) {
 			register_rest_route( 'wt/v1', '/' . $rt[1], array( 'methods' => $rt[0], 'permission_callback' => 'wt_conn_auth', 'callback' => wt_rest( $rt[2] ) ) );

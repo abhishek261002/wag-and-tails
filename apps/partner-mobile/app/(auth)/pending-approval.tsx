@@ -85,7 +85,7 @@ export default function PendingApprovalScreen() {
           <View style={[styles.card, styles.warnCard]}>
             <Text style={styles.cardTitle}>One more step: your Aadhaar details</Text>
             <Text style={styles.cardText}>We cannot approve your application until you add your Aadhaar number and photos of the front and back of the card.</Text>
-            <Button onPress={() => router.push('/account/aadhaar?onboarding=1' as any)} fullWidth style={{ marginTop: spacing[3] }}>Add Aadhaar details</Button>
+            <Button onPress={() => router.push('/account/aadhaar' as any)} fullWidth style={{ marginTop: spacing[3] }}>Add Aadhaar details</Button>
           </View>
         )}
 

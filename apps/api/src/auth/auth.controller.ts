@@ -6,21 +6,18 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
-  Req,
-  Res,
-  Get,
-  Query,
-  Param,
-  ParseUUIDPipe,
 } from '@nestjs/common';
-import type { FastifyReply, FastifyRequest } from 'fastify';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiTags, ApiBearerAuth } from '@nestjs/swagger';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { Transform } from 'class-transformer';
 import { ArrayNotEmpty, ArrayUnique, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, IsUUID, Matches, MaxLength, Min, MinLength } from 'class-validator';
 import { AuthService } from './auth.service.js';
-import { KycService } from '../kyc/kyc.service.js';
+import { authLimitsOff } from './auth-limits.js';
 import { CurrentUser } from '../common/decorators.js';
+
+/** Per connection (the customer's internet address), on top of the limits per phone number in OtpService. */
+const perConnection = (limit: number, minutes: number) => Throttle({ default: { limit: () => (authLimitsOff() ? 1_000_000 : limit), ttl: minutes * 60_000 } });
 
 class OtpRequestDto {
   @IsString()
@@ -73,41 +70,15 @@ class RegisterDto {
   pets!: unknown[];
 }
 
-class DigilockerStartDto {
-  // Explicit consent to fetch Aadhaar details for KYC (Aadhaar Act / DPDP).
-  @IsBoolean()
-  consent!: boolean;
-
-  // Only used by the development mock provider so the returned identity matches what was typed.
-  @IsOptional()
-  @IsString()
-  @MaxLength(120)
-  name?: string;
-
-  @IsOptional()
-  @IsInt()
-  age?: number;
-
-  // Deep link the browser session returns to (validated against an allowlist server-side).
-  @IsOptional()
-  @IsString()
-  @MaxLength(300)
-  appRedirect?: string;
-}
-
 class RegisterPartnerDto {
-  @IsEmail()
+  /** Proof the mobile number was verified (from POST /auth/partner/otp/verify). */
+  @IsString()
   @IsNotEmpty()
-  email!: string;
+  signupToken!: string;
 
-  @IsString()
-  @MinLength(8, { message: 'Password must be at least 8 characters' })
-  @MaxLength(72)
-  password!: string;
-
-  @IsString()
-  @Matches(/^\+?\d{10,15}$/, { message: 'Enter a valid phone number' })
-  phone!: string;
+  @IsOptional()
+  @IsEmail()
+  email?: string;
 
   @IsString()
   @IsNotEmpty()
@@ -143,11 +114,6 @@ class RegisterPartnerDto {
   @IsOptional()
   @IsBoolean()
   groomsCats?: boolean;
-
-  // Proof that the Aadhaar OTP was verified (from GET /auth/partner/digilocker/status/:requestId).
-  @IsString()
-  @IsNotEmpty()
-  kycToken!: string;
 }
 
 class LoginDto {
@@ -179,61 +145,50 @@ class PushTokenDto {
 @ApiTags('auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private authService: AuthService, private kycService: KycService) {}
+  constructor(private authService: AuthService) {}
 
   @Post('otp/request')
+  @UseGuards(ThrottlerGuard)
+  @perConnection(30, 60)
   @HttpCode(HttpStatus.OK)
   requestOtp(@Body() body: OtpRequestDto) {
     return this.authService.requestOtp(body.phone);
   }
 
   @Post('otp/verify')
+  @UseGuards(ThrottlerGuard)
+  @perConnection(60, 60)
   @HttpCode(HttpStatus.OK)
   verifyOtp(@Body() body: OtpVerifyDto) {
     return this.authService.verifyOtp(body.phone, body.otp);
   }
 
+  @Post('partner/otp/verify')
+  @UseGuards(ThrottlerGuard)
+  @perConnection(60, 60)
+  @HttpCode(HttpStatus.OK)
+  verifyPartnerOtp(@Body() body: OtpVerifyDto) {
+    return this.authService.verifyPartnerOtp(body.phone, body.otp);
+  }
+
   @Post('register')
+  @UseGuards(ThrottlerGuard)
+  @perConnection(40, 60)
   register(@Body() body: RegisterDto) {
     return this.authService.registerCustomer(body);
   }
 
-  @Post('partner/digilocker/start')
-  @HttpCode(HttpStatus.OK)
-  startDigilocker(@Body() body: DigilockerStartDto, @Req() req: FastifyRequest) {
-    const proto = String(req.headers['x-forwarded-proto'] ?? req.protocol ?? 'http').split(',')[0];
-    return this.kycService.start({ ...body, ip: req.ip, callbackBase: `${proto}://${req.headers.host}` });
-  }
-
-  // Public: DigiLocker sends the browser here. Answers with a redirect back into the app.
-  @Get('partner/digilocker/callback')
-  async digilockerCallback(
-    @Query('code') code: string | undefined,
-    @Query('state') state: string | undefined,
-    @Query('error') error: string | undefined,
-    @Res() reply: FastifyReply,
-  ) {
-    const target = await this.kycService.handleCallback({ code, state, error });
-    if (!target) {
-      return reply
-        .code(400)
-        .header('Content-Type', 'text/html; charset=utf-8')
-        .send('<p>This verification link is no longer valid. Please return to the app and try again.</p>');
-    }
-    return reply.code(302).header('Location', target).header('Cache-Control', 'no-store').send();
-  }
-
-  @Get('partner/digilocker/status/:requestId')
-  digilockerStatus(@Param('requestId', new ParseUUIDPipe()) requestId: string) {
-    return this.kycService.getStatus(requestId);
-  }
-
+  // Signing up needs no phone code, so one connection cannot make accounts without end.
   @Post('register/partner')
+  @UseGuards(ThrottlerGuard)
+  @perConnection(20, 60)
   registerPartner(@Body() body: RegisterPartnerDto) {
     return this.authService.registerPartner(body);
   }
 
   @Post('login')
+  @UseGuards(ThrottlerGuard)
+  @perConnection(20, 15)
   @HttpCode(HttpStatus.OK)
   login(@Body() body: LoginDto) {
     return this.authService.loginWithEmail(body.email, body.password);

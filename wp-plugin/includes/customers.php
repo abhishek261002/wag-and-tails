@@ -565,7 +565,8 @@ function wt_api_otp_verify( $in ) {
 		update_user_meta( $uid, 'wt_phone', $phone );
 		update_user_meta( $uid, 'billing_phone', $phone );
 		$r = wt_config()['rewards'];
-		if ( ! empty( $r['enabled'] ) && $r['signupBonus'] > 0 ) {
+		// Once per number: someone who deleted the account and comes back has had it.
+		if ( ! empty( $r['enabled'] ) && $r['signupBonus'] > 0 && ! wt_rec_list( 'points', array( 'phone' => $phone ), 'id DESC', 1 ) ) {
 			wt_points_add( $phone, $r['signupBonus'], 'Welcome bonus', '' );
 		}
 		$u = get_user_by( 'id', $uid );

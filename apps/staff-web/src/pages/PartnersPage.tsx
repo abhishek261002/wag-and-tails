@@ -151,29 +151,10 @@ export default function PartnersPage() {
                   value={
                     <span className="inline-flex flex-wrap items-center gap-2">
                       <span>{selected.aadhaarLast4 ? `XXXX XXXX ${selected.aadhaarLast4}` : '—'}</span>
-                      {selected.kycStatus === 'verified' ? (
-                        <Badge variant="ok">Verified via DigiLocker{selected.kycVerifiedAt ? ` ${format(new Date(selected.kycVerifiedAt), 'd MMM yyyy')}` : ''}</Badge>
-                      ) : (
-                        <Badge variant="warn">Not DigiLocker-verified (legacy)</Badge>
-                      )}
                     </span>
                   }
                 />
               </div>
-              {selected.kycStatus === 'verified' && (
-                <div className="col-span-2 rounded-xl bg-[#F9F1E9] p-3">
-                  <div className="text-xs font-semibold text-[#9A8878] uppercase tracking-wide mb-1">Name on Aadhaar</div>
-                  <div className="text-[#1C1006]">
-                    {selected.kycName}
-                    {selected.kycDob ? ` · born ${format(new Date(selected.kycDob), 'd MMM yyyy')}` : ''}
-                  </div>
-                  {selected.kycNameMatch === false && (
-                    <div className="mt-2 text-xs font-semibold text-[#B4520F]">
-                      This does not match the name entered at sign-up. Check before approving.
-                    </div>
-                  )}
-                </div>
-              )}
             </dl>
           </div>
         )}

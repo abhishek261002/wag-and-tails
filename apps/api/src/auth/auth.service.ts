@@ -3,11 +3,11 @@ import { JwtService } from '@nestjs/jwt';
 import { prepareSignup } from './customer-signup.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { OtpService } from './otp.service.js';
-import { KycService } from '../kyc/kyc.service.js';
-import { ageFromDob, namesMatch } from '../kyc/aadhaar.util.js';
 import * as bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { addDays } from 'date-fns';
+
+const partnerSignupSecret = () => `${process.env['JWT_SECRET'] ?? 'dev-secret-change-me'}:partner-signup`;
 
 @Injectable()
 export class AuthService {
@@ -16,8 +16,7 @@ export class AuthService {
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
-    private otpService: OtpService,
-    private kycService: KycService
+    private otpService: OtpService
   ) {}
 
   async requestOtp(phone: string) {
@@ -37,7 +36,7 @@ export class AuthService {
       // A phone code signs in customers only. Partners, staff and admins use email and password: without this check,
       // knowing (or intercepting) the code for their number would hand over their account and its powers.
       if (existing.role !== 'customer') {
-        throw new ForbiddenException('This number cannot be used to log in here. Partners and team members sign in with email and password.');
+        throw new ForbiddenException(existing.role === 'partner' ? 'This number is a partner account. Please use the Wag & Tails Partner app.' : 'This number cannot be used to log in here.');
       }
       const session = await this.issueTokens(existing.id, existing.role);
       return { isNewUser: false, ...session };
@@ -112,15 +111,31 @@ export class AuthService {
     return this.issueTokens(userId, 'customer');
   }
 
-  // Partners sign up with email+password directly (no login OTP) — unlike registerCustomer, which
-  // is phone-first — but an account can only be created after the Aadhaar OTP has been verified
-  // (see KycService): the kycToken proves that. The account is then created so the partner can log
-  // in and see their pending-approval status, and PartnerProfile.status stays 'pending' until a
-  // staff member reviews the details and calls PartnersService.approve.
+  /**
+   * The partner app's sign-in: the code on WhatsApp. Separate from the customers' one, and it only ever signs in a
+   * partner: team accounts keep their password. A new number gets a short-lived proof to finish signing up with.
+   */
+  async verifyPartnerOtp(phone: string, otp: string) {
+    const valid = await this.otpService.verifyOtp(phone, otp);
+    if (!valid) throw new UnauthorizedException('Invalid or expired OTP');
+    const existing = await this.prisma.user.findUnique({ where: { phone } });
+    if (!existing) {
+      // Its own secret, so this can never be used as a sign-in token.
+      const signupToken = this.jwtService.sign({ phone, purpose: 'partner_signup' }, { expiresIn: '1h', secret: partnerSignupSecret() });
+      return { isNewUser: true as const, signupToken };
+    }
+    if (existing.role === 'customer') throw new ForbiddenException('This number is a customer account. Sign up as a partner with a different number.');
+    if (existing.role !== 'partner' || !existing.isActive) throw new ForbiddenException('This number cannot be used to log in here. Please contact us.');
+    return { isNewUser: false as const, ...(await this.issueTokens(existing.id, existing.role)) };
+  }
+
+  /**
+   * Creates the partner account once the number is proven, so the partner can add the Aadhaar number and card photos
+   * and follow the application. It stays 'pending' until the team has checked them and approves.
+   */
   async registerPartner(data: {
-    email: string;
-    password: string;
-    phone: string;
+    signupToken: string;
+    email?: string;
     firstName: string;
     lastName: string;
     age: number;
@@ -128,85 +143,41 @@ export class AuthService {
     city: string;
     modes: string[];
     groomsCats?: boolean;
-    kycToken: string;
   }) {
-    const kyc = await this.kycService.resolveVerifiedToken(data.kycToken);
+    let phone: string;
+    try {
+      const proof = this.jwtService.verify(data.signupToken, { secret: partnerSignupSecret() }) as { phone?: string; purpose?: string };
+      if (proof.purpose !== 'partner_signup' || !proof.phone) throw new Error('wrong token');
+      phone = proof.phone;
+    } catch {
+      throw new UnauthorizedException('Please verify your mobile number again.');
+    }
 
-    // Customers always sign in with "+91" and ten digits. A partner typing just the ten digits (or 91...) must end up
-    // with the same stored form, or the same person could register twice and the website would not match the number.
-    const digits = String(data.phone ?? '').replace(/[\s()-]/g, '');
-    data.phone = /^\d{10}$/.test(digits) ? `+91${digits}` : /^91\d{10}$/.test(digits) ? `+${digits}` : digits;
+    const email = data.email?.trim().toLowerCase() || null;
+    const existing = await this.prisma.user.findFirst({ where: { OR: [{ phone }, ...(email ? [{ email }] : [])] }, select: { phone: true } });
+    if (existing) throw new ConflictException(existing.phone === phone ? 'An account with this number already exists. Please log in.' : 'That email is already used by another account');
 
-    const email = data.email.trim().toLowerCase();
-    const existing = await this.prisma.user.findFirst({
-      where: { OR: [{ phone: data.phone }, { email }] },
-    });
-    if (existing) throw new ConflictException('Account already exists with this phone or email');
-
-    const passwordHash = await bcrypt.hash(data.password, 12);
-    const enteredName = `${data.firstName} ${data.lastName}`;
     const modes = Array.from(new Set(data.modes));
     // Walking is dogs only; a groomer may opt out of cats.
     const petSpecies = modes.includes('grooming') && data.groomsCats === false ? ['dog'] : ['dog', 'cat'];
 
     try {
-      const user = await this.prisma.$transaction(async (tx) => {
-        // Consuming the request is what makes the token single-use, even under concurrent submits.
-        const consumed = await tx.kycRequest.updateMany({
-          where: { id: kyc.requestId, status: 'verified', consumedAt: null },
-          data: {
-            status: 'consumed',
-            consumedAt: new Date(),
-            identityName: null,
-            identityDob: null,
-            identityGender: null,
-            identityAddress: null,
+      const user = await this.prisma.user.create({
+        data: {
+          phone,
+          email,
+          role: 'partner',
+          isActive: true,
+          profile: { create: { firstName: data.firstName, lastName: data.lastName } },
+          partnerProfile: {
+            create: { status: 'pending', modes, petSpecies, age: data.age, address: data.address, city: data.city },
           },
-        });
-        if (consumed.count !== 1) throw new ConflictException('This Aadhaar verification has already been used');
-
-        return tx.user.create({
-          data: {
-            phone: data.phone,
-            email,
-            passwordHash,
-            role: 'partner',
-            isActive: true,
-            profile: { create: { firstName: data.firstName, lastName: data.lastName } },
-            partnerProfile: {
-              create: {
-                status: 'pending',
-                modes,
-                petSpecies,
-                // The age on the KYC record is the source of truth, not the typed one.
-                age: ageFromDob(kyc.dob),
-                address: data.address,
-                city: data.city,
-                aadhaarLast4: kyc.aadhaarLast4,
-                aadhaarRefHash: kyc.aadhaarRefHash,
-                kycStatus: 'verified',
-                kycProvider: kyc.provider,
-                kycVerifiedAt: kyc.verifiedAt,
-                kycName: kyc.name,
-                kycDob: kyc.dob,
-                kycGender: kyc.gender,
-                kycAddress: kyc.address,
-                kycConsentAt: kyc.consentAt,
-                kycNameMatch: namesMatch(enteredName, kyc.name),
-              },
-            },
-          },
-          include: { profile: true },
-        });
+        },
       });
 
       return this.issueTokens(user.id, user.role);
     } catch (err: any) {
-      if (err?.code === 'P2002') {
-        const target = String(err?.meta?.target ?? '');
-        if (target.includes('aadhaar_ref_hash')) throw new ConflictException('A partner account already exists for this Aadhaar number');
-        throw new ConflictException('Account already exists with this phone or email');
-      }
+      if (err?.code === 'P2002') throw new ConflictException('Account already exists with this phone or email');
       throw err;
     }
   }

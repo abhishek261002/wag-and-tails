@@ -108,6 +108,10 @@ export default function AccountScreen() {
           <Text style={styles.logoutText}>Log out</Text>
         </TouchableOpacity>
 
+        <TouchableOpacity style={styles.deleteBtn} onPress={() => router.push('/account/delete' as any)} accessibilityRole="button">
+          <Text style={styles.deleteText}>Delete my account</Text>
+        </TouchableOpacity>
+
         <Text style={styles.version}>Wag & Tails v1.0.0</Text>
       </ScrollView>
     </SafeAreaView>
@@ -164,5 +168,7 @@ const styles = StyleSheet.create({
 
   logoutBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing[2], marginHorizontal: spacing[5], marginTop: spacing[6], borderRadius: radii.xl, borderWidth: 1.5, borderColor: colors.error, paddingVertical: spacing[4] },
   logoutText: { fontFamily: 'Inter', fontSize: typography.fontSize.base, fontWeight: '700', color: colors.error },
+  deleteBtn: { alignSelf: 'center', paddingVertical: spacing[4], paddingHorizontal: spacing[5] },
+  deleteText: { fontFamily: 'Inter', fontSize: 13.5, fontWeight: '600', color: colors.textMuted, textDecorationLine: 'underline' },
   version: { fontFamily: 'Inter', fontSize: typography.fontSize.xs, color: colors.textMuted, textAlign: 'center', marginTop: spacing[5] },
 });

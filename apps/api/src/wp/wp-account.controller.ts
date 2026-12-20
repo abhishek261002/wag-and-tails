@@ -1,5 +1,6 @@
 import { Body, Controller, Get, HttpCode, Post, Query, Req } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
+import { ModuleRef } from '@nestjs/core';
 import { SkipThrottle } from '@nestjs/throttler';
 import { checkSigned } from './wp-connector.controller.js';
 import { WpAccountService } from './wp-account.service.js';
@@ -11,6 +12,22 @@ import { WpAccountService } from './wp-account.service.js';
 //   POST /api/v1/connector/customer/booking/cancel   cancel, with the same rules and fees as the app
 //   POST /api/v1/connector/customer/booking/move     move to another time
 //   POST /api/v1/connector/customer/booking/review   rate the groomer after the groom
+/** "Delete my account" pressed on the website: POST /api/v1/connector/customer/delete { phone }. */
+@ApiExcludeController()
+@SkipThrottle()
+@Controller('connector/customer')
+export class WpAccountDeletionController {
+  constructor(private moduleRef: ModuleRef) {}
+
+  @Post('delete')
+  @HttpCode(200)
+  async remove(@Req() req: any, @Body() b: { phone?: string }) {
+    checkSigned(req);
+    const { AccountDeletionService } = await import('../users/account-deletion.service.js');
+    return this.moduleRef.get(AccountDeletionService, { strict: false }).deleteByPhone(String(b?.phone ?? ''));
+  }
+}
+
 @ApiExcludeController()
 @SkipThrottle()
 @Controller('connector/customer/booking')

@@ -144,7 +144,6 @@ export class PanelService {
         status: p.status,
         type: p.employmentType,
         modes: p.modes,
-        kyc: p.kycStatus,
         aadhaar: !!(p.aadhaarEnc && p.aadhaarFrontFile && p.aadhaarBackFile),
         online: p.isOnline && !!p.lastSeenAt && p.lastSeenAt.getTime() >= since,
         rating: Number(p.rating),
@@ -201,14 +200,6 @@ export class PanelService {
       bank: p.bankAccountNumber ? { account: `XXXX${p.bankAccountNumber.slice(-4)}`, ifsc: p.ifscCode } : null,
       vet: p.vetDoctorName ? { doctor: p.vetDoctorName, clinic: p.vetClinic, phone: p.vetPhone } : null,
       kyc: {
-        status: p.kycStatus,
-        provider: p.kycProvider,
-        verifiedAt: p.kycVerifiedAt,
-        name: p.kycName,
-        dob: p.kycDob,
-        gender: p.kycGender,
-        address: p.kycAddress,
-        nameMatch: p.kycNameMatch,
         masked: p.aadhaarLast4 ? `XXXX XXXX ${p.aadhaarLast4}` : null,
         numberSaved: !!p.aadhaarEnc,
         front: !!p.aadhaarFrontFile,
@@ -231,7 +222,7 @@ export class PanelService {
     if (!(this.TYPES as readonly string[]).includes(type)) throw new BadRequestException('Choose My team or Freelancer.');
     const city = String(body.city ?? '').trim();
     if (!city) throw new BadRequestException('Choose the city exactly as on the website.');
-    const p = await this.prisma.partnerProfile.findUnique({ where: { userId: id }, select: { status: true, aadhaarEnc: true, aadhaarFrontFile: true, aadhaarBackFile: true, kycStatus: true } });
+    const p = await this.prisma.partnerProfile.findUnique({ where: { userId: id }, select: { status: true, aadhaarEnc: true, aadhaarFrontFile: true, aadhaarBackFile: true } });
     if (!p) throw new NotFoundException('Partner not found');
     if (p.status === 'approved') throw new BadRequestException('Already approved.');
     if (!p.aadhaarEnc || !p.aadhaarFrontFile || !p.aadhaarBackFile) {

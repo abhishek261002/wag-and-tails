@@ -61,7 +61,7 @@ export default function LoginScreen() {
 
             <Text style={styles.title}>{mode === 'signup' ? 'Create your account' : 'Welcome back'}</Text>
             <Text style={styles.subtitle}>
-              {mode === 'signup' ? 'New here? Enter your phone number to get started.' : 'Already a customer? Enter your phone number to log in.'}
+              {mode === 'signup' ? 'New here? Enter your number and we send a code on WhatsApp.' : 'Enter your number and we send a code on WhatsApp.'}
             </Text>
 
             <View style={styles.phoneRow}>
@@ -95,8 +95,8 @@ export default function LoginScreen() {
 
           <Text style={styles.terms}>
             By continuing, you agree to our{' '}
-            <Text style={styles.link}>Terms of Service</Text> and{' '}
-            <Text style={styles.link}>Privacy Policy</Text>
+            <Text style={styles.link} onPress={() => router.push('/legal/terms' as any)}>Terms of Service</Text> and{' '}
+            <Text style={styles.link} onPress={() => router.push('/legal/privacy' as any)}>Privacy Policy</Text>
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>

@@ -16,7 +16,7 @@ export default function PrivacyScreen() {
         <View style={{ width: 50 }} />
       </View>
       <ScrollView contentContainerStyle={styles.content}>
-        <Text style={styles.updated}>Last updated: 1 January 2026</Text>
+        <Text style={styles.updated}>Last updated: 20 December 2026</Text>
         <Text style={styles.heading}>1. Data We Collect</Text>
         <Text style={styles.body}>We collect your name, phone number, email, pet information, location (for walk tracking), and payment details to provide our services.</Text>
         <Text style={styles.heading}>2. How We Use Your Data</Text>
@@ -26,7 +26,7 @@ export default function PrivacyScreen() {
         <Text style={styles.heading}>4. Location Data</Text>
         <Text style={styles.body}>Location is used only during active walk sessions for live tracking. Background location access is not used by the customer app.</Text>
         <Text style={styles.heading}>5. Data Retention</Text>
-        <Text style={styles.body}>We retain your account data for as long as your account is active. You may request deletion by contacting support.</Text>
+        <Text style={styles.body}>We retain your account data for as long as your account is active. You can delete it yourself in Account, Delete my account, or on wagandtails.in. Your personal details are then removed straight away. Records of past bookings, orders and payments are kept for as long as tax law requires.</Text>
         <Text style={styles.heading}>6. Security</Text>
         <Text style={styles.body}>All data is transmitted over HTTPS and stored securely. Payment data is handled by our payment processor and never stored on Wag & Tails servers.</Text>
         <Text style={styles.heading}>7. Contact</Text>

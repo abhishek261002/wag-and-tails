@@ -62,13 +62,10 @@ export default function PartnerDetailPage() {
     {
       name: 'Aadhaar',
       sub: partner.aadhaarLast4
-        ? `XXXX XXXX ${partner.aadhaarLast4}${partner.kycStatus === 'verified' ? ' · verified via DigiLocker' : ' · not DigiLocker-verified (legacy)'}`
+        ? `XXXX XXXX ${partner.aadhaarLast4}`
         : 'Not submitted',
-      ok: partner.kycStatus === 'verified',
+      ok: !!partner.aadhaarLast4,
     },
-    ...(partner.kycStatus === 'verified'
-      ? [{ name: 'Name on Aadhaar', sub: partner.kycName + (partner.kycNameMatch === false ? ' (does not match sign-up name)' : ''), ok: partner.kycNameMatch !== false }]
-      : []),
     { name: 'Photo ID', sub: partner.photoUrl ? 'Uploaded' : 'Not submitted', ok: !!partner.photoUrl },
     { name: 'Address', sub: partner.address ?? 'Not submitted', ok: !!partner.address },
     { name: 'Age verification', sub: partner.age ? `${partner.age} years` : 'Not submitted', ok: !!partner.age },

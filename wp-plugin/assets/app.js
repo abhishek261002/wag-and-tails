@@ -1631,6 +1631,7 @@ document.addEventListener('submit', async e => {
     case 'otp-send': { const ph = String(fd.phone || '').replace(/\D/g, '').slice(-10); if (!/^[6-9]\d{9}$/.test(ph)) { $('#o-err').textContent = 'Enter your 10-digit mobile number.'; break; } const r = await send('otp/send', {phone: ph}, '#o-err'); if (r) { S.otp = {phone: ph, sent: true, needName: false, wait: Date.now() + 30000}; render(); const c = $('#o-code'); if (c) c.focus(); setTimeout(() => S.view === 'login' && S.otp.sent && rerenderKeep(), 30500); } break; }
     case 'otp-verify': { const r = await send('otp/verify', {phone: S.otp.phone, code: fd.code, name: fd.name || ''}, '#o-err'); if (r && r.needName) { S.otp.needName = true; render(); const n = $('#o-name'); if (n) n.focus(); break; } if (r && r.ok) { location.hash = 'account'; location.reload(); } break; }
     case 'me-profile': { const body = {name: fd.name, email: fd.email, address: fd.address, pincode: fd.pincode, city: fd.city, pets: readPets(fd, 'pet_'), addresses: readAddrs(fd)}; const r = await send('me/profile', body, '#me-err'); if (r) { B.user.profile = r.profile; drop('me'); rerenderKeep(); toast('Your details are saved'); } break; }
+    case 'me-delete': { if (String(fd.confirm || '').trim().toUpperCase() !== 'DELETE') { $('#del-err').textContent = 'Type DELETE to confirm.'; break; } const r = await send('me/delete', {confirm: 'DELETE'}, '#del-err'); if (r) { alert('Your account has been deleted.'); location.hash = 'home'; location.reload(); } break; }
     case 'client-save': { const ph = f.dataset.phone || String(fd.phone || '').replace(/\D/g, '').slice(-10); if (!/^[6-9]\d{9}$/.test(ph)) { $('#m-err').textContent = 'Enter a valid 10-digit mobile.'; break; } const body = {name: fd.name, email: fd.email, altPhone: fd.altPhone, address: fd.address, pincode: fd.pincode, city: fd.city, notes: fd.notes, pets: readPets(fd, 'pet_')}; const r = await send('clients/' + ph, body, '#m-err'); if (r) { closeLayer(); drop('clients'); rerenderKeep(); toast('Customer details saved'); } break; }
     case 'desk-disc': { if (!(Number(fd.value) > 0)) { $('#m-err').textContent = 'Enter the discount.'; break; } if (String(fd.reason || '').trim().length < 3) { $('#m-err').textContent = 'Write the reason for this discount.'; break; } busy(true); await deskAct(f.dataset.id, {action: 'discount', kind: fd.kind, value: fd.value, reason: fd.reason}, 'Discount saved'); busy(false); break; }
     case 'desk-add': { if (!fd.start) { $('#m-err').textContent = 'Choose a date and time.'; break; } const r = await send('desk/bookings', fd, '#m-err'); if (r) { closeLayer(); S.deskFilter = r.past ? 'all' : 'upcoming'; drop('desk'); drop('dash'); rerenderKeep(); toast(r.past && !fd.notifyPast ? `Booking ${r.booking.id} saved (past date, customer not messaged).` : `Booking ${r.booking.id} saved. Customer notified.`); } break; }
@@ -2223,7 +2224,12 @@ function otpBox() {
 function myDetailsCard(p) {
   return `<form class="card stack" data-form="me-profile" novalidate><div class="row between"><h3>My details</h3><span class="small muted">Used to fill your next booking</span></div>
     ${detailsFields(p || {phone: B.user.phone, name: B.user.name, email: B.user.email, pets: []}, false)}
-    <div class="err" id="me-err" role="alert"></div><div><button class="btn sm" type="submit">Save my details</button></div></form>`;
+    <div class="err" id="me-err" role="alert"></div><div><button class="btn sm" type="submit">Save my details</button></div></form>
+    <details class="card"><summary style="cursor:pointer;font-weight:700">Delete my account</summary>
+      <form class="stack" data-form="me-delete" novalidate style="margin-top:12px">
+        <p class="small">Removes your details, pets, saved addresses, reward points and login, here and in the app. This cannot be undone. Records of past bookings, orders and payments are kept because tax law asks us to.</p>
+        <div class="field"><label for="me-del">Type DELETE to confirm</label><input id="me-del" name="confirm" type="text" autocomplete="off" autocapitalize="characters"></div>
+        <div class="err" id="del-err" role="alert"></div><div><button class="btn danger sm" type="submit">Delete my account</button></div></form></details>`;
 }
 async function deskLookup(phone) {
   if (!/^\d{10}$/.test(phone)) return;
@@ -3253,8 +3259,8 @@ function partnerDetail(id) {
     ${actions.join('')}
     ${p.status === 'approved' ? hoursCard(p.hours) : ''}
     <div class="card stack"><h3>Verification</h3>
-      <p>${k.status === 'verified' ? `<span class="pill ok">DigiLocker verified</span> ${day(k.verifiedAt)}` : '<span class="pill warn">Not verified with DigiLocker</span>'}${k.nameMatch === false ? ' <span class="pill bad">Name differs from Aadhaar</span>' : ''}</p>
-      <div class="f2 small"><div>Aadhaar name: <b>${esc(k.name || '—')}</b></div><div>Date of birth: ${esc(k.dob ? day(k.dob) : '—')} · ${esc(k.gender || '')}</div><div>Aadhaar address: ${esc(k.address || '—')}</div><div>Address given: ${esc(p.address || '—')} · Age ${esc(p.age || '—')}</div></div>
+      <p>${k.numberSaved && k.front && k.back ? `<span class="pill ok">Number and both photos added</span>${p.status === 'approved' ? '' : ' Open them and compare the name and number before approving.'}` : '<span class="pill warn">Aadhaar not complete</span>'}</p>
+      <div class="f2 small"><div>Name given: <b>${esc(p.name || '—')}</b></div><div>Address given: ${esc(p.address || '—')} · Age ${esc(p.age || '—')}</div></div>
       <p>Aadhaar: <b class="num">${esc(k.masked || 'Not added')}</b> · photos: front ${k.front ? '✓' : '✗'}, back ${k.back ? '✓' : '✗'}${k.savedAt ? ' · added ' + day(k.savedAt) : ''}</p>
       <div class="row">${k.numberSaved || k.front || k.back ? `<button class="btn ghost sm" data-act="pt-aadhaar" data-id="${esc(p.id)}">Show Aadhaar number and photos</button><button class="btn danger sm" data-act="pt-aadhaar-del" data-id="${esc(p.id)}" data-confirm>Delete Aadhaar data</button>` : ''}</div>
       <p class="small muted">Every "Show" is recorded in the activity log with your name. Aadhaar data of rejected partners is deleted automatically after 6 months.</p>

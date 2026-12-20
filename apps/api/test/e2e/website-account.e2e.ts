@@ -34,6 +34,11 @@ async function runJob(id: string) {
   await api(ritika, 'POST', `/partner/jobs/${id}/before-photos`, { urls: ['https://example.com/b.jpg'] });
   expect((await api(ritika, 'PATCH', `/partner/jobs/${id}/verify-start`, { otp: sql(`select start_otp from bookings where id='${id}'`) })).s).toBe(200);
 }
+/** Changes the visit time behind the website's back. Only once every write is sent: a late answer would put the website's time back. */
+async function visitIn(id: string, interval: string) {
+  await waitFor(() => (sql(`select count(*) from wp_outbox where booking_id='${id}' and done_at is null and failed_at is null`) === '0' ? true : undefined));
+  sql(`update bookings set scheduled_at = now() + interval '${interval}' where id='${id}'`);
+}
 const istSlot = (id: string) => sql(`select to_char((scheduled_at at time zone 'UTC') at time zone 'Asia/Kolkata','YYYY-MM-DD HH24:MI') from bookings where id='${id}'`);
 
 beforeAll(async () => {
@@ -110,6 +115,8 @@ describe('the booking page follows the job, step by step, and matches the partne
     expect(live.startCode).toBeNull();
     expect(live.endCode).toBe(sql(`select end_otp from bookings where id='${id}'`));
     expect(live.timeline.find((s: any) => s.key === 'in_progress').done).toBe(true);
+    const told = sql(`select string_agg(type, ',' order by created_at) from notifications where data->>'bookingId'='${id}' and type like 'booking:%'`);
+    for (const step of ['assigned', 'partner_on_the_way', 'arrived', 'in_progress']) expect(told).toContain(`booking:${step}`);
   });
 
   it('while grooming is under way the customer can no longer cancel from the website: the quote says to call the team', async () => {
@@ -186,7 +193,7 @@ describe('cancelling from My account uses the app\'s rules and reaches every sur
   it('late, with a groomer on it: a charge is added to the next booking; the booking page, the partner app and the admin panel all show it', async () => {
     const { ref, id } = await newJob(4);
     expect((await api(ritika, 'POST', `/partner/jobs/${id}/claim`)).s).toBeLessThan(300);
-    sql(`update bookings set scheduled_at = now() + interval '6 hours' where id='${id}'`); // inside the free-cancel window, outside the 3-hour cut-off
+    await visitIn(id, '6 hours'); // inside the free-cancel window, outside the 3-hour cut-off
     const q = wpRest(OWNER, 'GET', `/wt/v1/me/booking/${ref}/quote`);
     expect(q.d.canCancel).toBe(true);
     expect(q.d.fee).toBe(300);
@@ -207,7 +214,7 @@ describe('cancelling from My account uses the app\'s rules and reaches every sur
   it('inside 3 hours of the visit the website can still cancel (with the charge) but cannot move it: it says to call the team and changes nothing', async () => {
     const { ref, id } = await newJob(4);
     expect((await api(ritika, 'POST', `/partner/jobs/${id}/claim`)).s).toBeLessThan(300);
-    sql(`update bookings set scheduled_at = now() + interval '90 minutes' where id='${id}'`);
+    await visitIn(id, '90 minutes');
     const q = wpRest(OWNER, 'GET', `/wt/v1/me/booking/${ref}/quote`);
     expect(q.d.canCancel).toBe(true);
     expect(q.d.fee).toBe(300); // cancelling late costs the same as in the app

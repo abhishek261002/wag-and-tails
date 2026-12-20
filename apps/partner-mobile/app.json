@@ -55,7 +55,6 @@
           "sounds": ["./assets/sounds/woof.wav"]
         }
       ],
-      "expo-web-browser",
       [
         "expo-splash-screen",
         {

@@ -6,9 +6,6 @@ import type {
   OtpVerify,
   RegisterRequest,
   RegisterPartnerRequest,
-  DigilockerStartRequest,
-  DigilockerStartResponse,
-  DigilockerStatus,
   LoginRequest,
 } from '@wag/shared-types';
 
@@ -29,22 +26,17 @@ export class AuthApi {
     return this.client.post('/auth/otp/verify', data);
   }
 
+  /** The partner app's sign-in. A new number gets a proof to sign up with instead. */
+  verifyPartnerOtp(data: OtpVerify): Promise<{ isNewUser: true; signupToken: string } | ({ isNewUser: false } & AuthResponse)> {
+    return this.client.post('/auth/partner/otp/verify', data);
+  }
+
   register(data: RegisterRequest): Promise<AuthResponse> {
     return this.client.post('/auth/register', data);
   }
 
   registerPartner(data: RegisterPartnerRequest): Promise<AuthResponse> {
     return this.client.post('/auth/register/partner', data);
-  }
-
-  // Partner onboarding: returns the DigiLocker URL to open in an in-app browser session.
-  startDigilocker(data: DigilockerStartRequest): Promise<DigilockerStartResponse> {
-    return this.client.post('/auth/partner/digilocker/start', data);
-  }
-
-  // Source of truth after the browser session closes. Verified -> carries the kycToken registerPartner requires.
-  getDigilockerStatus(requestId: string): Promise<DigilockerStatus> {
-    return this.client.get(`/auth/partner/digilocker/status/${requestId}`);
   }
 
   login(data: LoginRequest): Promise<AuthResponse> {

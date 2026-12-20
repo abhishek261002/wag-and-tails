@@ -271,8 +271,6 @@ export class RemindersService {
     n += (await this.prisma.notification.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - 365 * DAY) } } })).count;
     n += (await this.prisma.reminderLog.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - 400 * DAY) } } })).count;
     try {
-      const { KycService } = await import('../kyc/kyc.service.js');
-      n += await this.moduleRef.get(KycService, { strict: false }).purgeStale();
       const { CommissionService } = await import('../commission/commission.service.js');
       await this.moduleRef.get(CommissionService, { strict: false }).reconcile();
     } catch (err) {

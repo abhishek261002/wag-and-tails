@@ -191,13 +191,13 @@ describe('Aadhaar number and photos', () => {
     expect(dup.s).toBe(409);
   });
 
-  it('the number must end in the digits DigiLocker verified', async () => {
+  it('the last 4 digits follow the number that was typed, whatever was stored before', async () => {
     sql(`update partner_profiles set aadhaar_last4='9999' where user_id='${ids[1]}'`);
     const t2 = await partnerLogin(1);
-    const r = await api(t2, 'POST', '/partner/aadhaar', { number: aadhaarNumber('34567890123'), consent: true });
-    expect(r.s).toBe(400);
-    expect(JSON.stringify(r.b)).toMatch(/DigiLocker/);
-    sql(`update partner_profiles set aadhaar_last4=null where user_id='${ids[1]}'`);
+    const n = aadhaarNumber('34567890123');
+    const r = await api(t2, 'POST', '/partner/aadhaar', { number: n, consent: true });
+    expect(r.s).toBe(201);
+    expect(r.b.last4).toBe(n.slice(-4));
   });
 
   it('only the panel can read it back, it is logged with the person, and customers/partners cannot', async () => {

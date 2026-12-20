@@ -462,6 +462,16 @@ export class PartnersService {
       partnerName,
       updatedAt: new Date().toISOString(),
     });
+    const b = await this.prisma.booking.findUnique({ where: { id: bookingId }, select: { customerId: true, petName: true, type: true } });
+    if (b && b.type === 'grooming') await this.tellCustomer(b.customerId, bookingId, 'assigned', 'Groomer assigned', `${partnerName} will groom ${b.petName}. Open the booking for details.`);
+  }
+
+  /**
+   * A notification for each step of a visit. Only the login code goes out on WhatsApp for certain (the other WhatsApp
+   * messages need their own approved templates), so the app has to tell the customer itself.
+   */
+  private async tellCustomer(customerId: string, bookingId: string, step: string, title: string, body: string) {
+    await this.notificationsService.sendPush(customerId, { title, body, data: { type: `booking:${step}`, bookingId } }).catch(() => {});
   }
 
   /** The platform fee this partner is on (0 for salaried team members). */
@@ -548,6 +558,8 @@ export class PartnersService {
     this.realtime.emitToBooking(bookingId, 'booking:status_changed', {
       bookingId, status: 'partner_on_the_way', partnerId, updatedAt: updated.updatedAt.toISOString(),
     });
+    const who = booking.type === 'walking' ? 'walker' : 'groomer';
+    await this.tellCustomer(booking.customerId, bookingId, 'partner_on_the_way', `Your ${who} is on the way`, `Open the booking to see where your ${who} is.`);
     const withPlaces = await this.prisma.booking.findUnique({ where: { id: bookingId }, include: { address: true, partner: { select: { currentLat: true, currentLng: true } } } });
     const eta = withPlaces ? await this.wpJobs.etaMins(withPlaces).catch(() => null) : null;
     await this.wpJobs.jobChanged(bookingId, { transition: true, ...(eta != null ? { etaMins: eta } : {}) });
@@ -565,6 +577,8 @@ export class PartnersService {
     this.realtime.emitToBooking(bookingId, 'booking:status_changed', {
       bookingId, status: 'arrived', partnerId, updatedAt: updated.updatedAt.toISOString(),
     });
+    const who = booking.type === 'walking' ? 'walker' : 'groomer';
+    await this.tellCustomer(booking.customerId, bookingId, 'arrived', `Your ${who} has arrived`, `Open the booking and share the start code to begin.`);
     await this.wpJobs.jobChanged(bookingId, { transition: true, etaMins: 0 });
     return updated;
   }
@@ -608,6 +622,8 @@ export class PartnersService {
       sessionStartedAt: sessionStartedAt.toISOString(),
       updatedAt: updated.updatedAt.toISOString(),
     });
+    if (booking.type === 'walking') await this.tellCustomer(booking.customerId, bookingId, 'in_progress', 'Walk started', `${booking.petName}'s walk has started. Open the booking to follow it.`);
+    else await this.tellCustomer(booking.customerId, bookingId, 'in_progress', 'Grooming started', `The end code is in the booking. Share it with your groomer once ${booking.petName}'s groom is done.`);
     await this.wpJobs.jobChanged(bookingId, { transition: true });
     return updated;
   }

@@ -5,7 +5,6 @@ import { AuthService } from './auth.service.js';
 import { AuthController } from './auth.controller.js';
 import { JwtStrategy } from './jwt.strategy.js';
 import { OtpService } from './otp.service.js';
-import { KycService } from '../kyc/kyc.service.js';
 
 @Module({
   imports: [
@@ -17,8 +16,8 @@ import { KycService } from '../kyc/kyc.service.js';
       }),
     }),
   ],
-  providers: [AuthService, JwtStrategy, OtpService, KycService],
+  providers: [AuthService, JwtStrategy, OtpService],
   controllers: [AuthController],
-  exports: [AuthService, JwtModule, KycService],
+  exports: [AuthService, JwtModule],
 })
 export class AuthModule {}

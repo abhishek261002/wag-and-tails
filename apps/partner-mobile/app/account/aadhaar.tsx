@@ -17,7 +17,13 @@ const groups = (v: string) => v.replace(/\D/g, '').slice(0, 12).replace(/(\d{4})
  * once. The app never gets the number back: it only learns whether it is saved.
  */
 export default function AadhaarScreen() {
-  const { onboarding } = useLocalSearchParams<{ onboarding?: string }>();
+  // `next` is set only when this is step 2 of sign-up: where to go once it is done.
+  const { next } = useLocalSearchParams<{ next?: 'tools' | 'review' }>();
+  const forward = () => {
+    if (next === 'tools') router.replace('/account/tools?onboarding=1' as any);
+    else if (next) router.replace('/(auth)/pending-approval');
+    else goBack();
+  };
   const [status, setStatus] = useState<{ done: boolean; front: boolean; back: boolean; numberSaved: boolean; last4: string | null } | null>(null);
   const [number, setNumber] = useState('');
   const [consent, setConsent] = useState(false);
@@ -63,7 +69,7 @@ export default function AadhaarScreen() {
     try {
       await wagApi.partner.saveAadhaarNumber(number, true);
       showToast('Aadhaar details saved');
-      if (onboarding === '1') router.back(); else goBack();
+      forward();
     } catch (err: any) {
       setError(err?.message ?? 'Could not save. Please try again.');
     } finally { setBusy(null); }
@@ -82,11 +88,12 @@ export default function AadhaarScreen() {
   return (
     <SafeAreaView style={styles.safe}><KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back"><BackArrow /></TouchableOpacity>
+        {next ? <View style={{ width: 50 }} /> : <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back"><BackArrow /></TouchableOpacity>}
         <Text style={styles.title}>Aadhaar details</Text>
         <View style={{ width: 50 }} />
       </View>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {next ? <Text style={styles.hint}>Step 2 of 2 · Verify your identity</Text> : null}
         {!status && !error ? <ActivityIndicator color={colors.brandBrown} /> : null}
         {status?.done ? (
           <View style={[styles.card, { borderColor: colors.success }]}>
@@ -94,7 +101,7 @@ export default function AadhaarScreen() {
             <Text style={styles.cardText}>Your Aadhaar number{status.last4 ? ` ending ${status.last4}` : ''} and both photos are on file. You can replace the photos below if they were not clear.</Text>
           </View>
         ) : (
-          <Text style={styles.intro}>We need your Aadhaar number and photos of the card to verify you before you start taking jobs.</Text>
+          <Text style={styles.intro}>Add photos of your Aadhaar card and type its number. Our team checks them before you start taking jobs.</Text>
         )}
 
         <Text style={styles.label}>Photos of your Aadhaar card</Text>
@@ -114,7 +121,6 @@ export default function AadhaarScreen() {
               accessibilityLabel="Aadhaar number"
               autoComplete="off"
             />
-            {status?.last4 ? <Text style={styles.hint}>It must end in {status.last4}, the digits you verified with DigiLocker.</Text> : null}
             <TouchableOpacity style={styles.consent} onPress={() => setConsent((c) => !c)} accessibilityRole="checkbox" accessibilityState={{ checked: consent }}>
               <View style={[styles.box, consent && styles.boxOn]}>{consent ? <Icon name="check" size={14} color={colors.white} /> : null}</View>
               <Text style={styles.consentText}>I agree that Wag & Tails keeps my Aadhaar number and card photos, encrypted, only to verify who I am. Only the verification team can see them, and they are deleted if my application is rejected.</Text>
@@ -123,7 +129,13 @@ export default function AadhaarScreen() {
         ) : null}
 
         {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
-        {!status?.done ? <Button onPress={save} fullWidth loading={busy === 'save'} disabled={busy !== null}>Save Aadhaar details</Button> : null}
+        {!status?.done ? <Button onPress={save} fullWidth loading={busy === 'save'} disabled={busy !== null}>{next ? 'Submit for verification' : 'Save Aadhaar details'}</Button> : null}
+        {status?.done && next ? <Button onPress={forward} fullWidth>Continue</Button> : null}
+        {next && !status?.done ? (
+          <TouchableOpacity style={styles.later} onPress={() => router.replace('/(auth)/pending-approval')} disabled={busy !== null} accessibilityRole="button">
+            <Text style={styles.laterText}>I'll do this later</Text>
+          </TouchableOpacity>
+        ) : null}
       </ScrollView>
     </KeyboardAvoidingView></SafeAreaView>
   );
@@ -148,6 +160,8 @@ const styles = StyleSheet.create({
   box: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: colors.brandBrown, alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: colors.brandBrown },
   consentText: { flex: 1, fontFamily: 'Inter', fontSize: 12.5, color: colors.textPrimary, lineHeight: 18 },
+  later: { alignSelf: 'center', padding: spacing[3] },
+  laterText: { fontFamily: 'Inter', fontSize: 14, fontWeight: '600', color: colors.textMuted },
   error: { fontFamily: 'Inter', fontSize: 13, color: '#B42318' },
   card: { backgroundColor: colors.white, borderRadius: radii.xl, borderWidth: 1.5, padding: spacing[4], gap: spacing[1] },
   cardTitle: { fontFamily: 'Inter', fontSize: 15, fontWeight: '700', color: colors.textPrimary },

@@ -56,17 +56,6 @@ enum CoatType {
   other
 }
 
-enum KycRequestStatus {
-  otp_sent
-  verified
-  locked
-  expired
-  consumed
-  redirect_started
-  failed
-  cancelled
-}
-
 enum PartnerKycStatus {
   verified
   legacy_unverified
@@ -282,7 +271,8 @@ model PartnerProfile {
   // are hashed into aadhaarRefHash/aadhaarLast4 by the backfill script and then nulled.
   aadhaarNumber           String?                @map("aadhaar_number")
   aadhaarLast4            String?                @map("aadhaar_last4")
-  // HMAC-SHA256(pepper, aadhaar). Unique, so one Aadhaar can only ever back one partner account.
+  // Old identity check (DigiLocker, removed Dec 2026): from here to kycNameMatch nothing is written any more, except
+  // kycConsentAt. Kept so the record of partners who signed up earlier is not lost.
   aadhaarRefHash          String?                @unique @map("aadhaar_ref_hash")
   kycStatus               PartnerKycStatus       @default(legacy_unverified) @map("kyc_status")
   kycProvider             String?                @map("kyc_provider")
@@ -351,40 +341,6 @@ model PartnerProfile {
   @@map("partner_profiles")
 }
 
-// One row per Aadhaar OTP attempt. Identity fields are held only until the partner account is
-// created (then copied to the profile and wiped here); expired rows are purged by a scheduled job.
-model KycRequest {
-  id              String           @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
-  // Known only after the provider (DigiLocker) has verified the person, so both are nullable.
-  aadhaarRefHash  String?          @map("aadhaar_ref_hash")
-  aadhaarLast4    String?          @map("aadhaar_last4")
-  provider        String
-  // OAuth redirect flow: single-use state and PKCE verifier (server-side only), where to send the user back to.
-  state           String?          @unique
-  codeVerifier    String?          @map("code_verifier")
-  appRedirect     String?          @map("app_redirect")
-  hintName        String?          @map("hint_name")
-  hintAge         Int?             @map("hint_age")
-  failureReason   String?          @map("failure_reason")
-  providerRef     String?          @map("provider_ref")
-  status          KycRequestStatus @default(otp_sent)
-  attempts        Int              @default(0)
-  ipHash          String?          @map("ip_hash")
-  consentAt       DateTime         @map("consent_at")
-  expiresAt       DateTime         @map("expires_at")
-  verifiedAt      DateTime?        @map("verified_at")
-  consumedAt      DateTime?        @map("consumed_at")
-  identityName    String?          @map("identity_name")
-  identityDob     DateTime?        @map("identity_dob") @db.Date
-  identityGender  String?          @map("identity_gender")
-  identityAddress String?          @map("identity_address")
-  createdAt       DateTime         @default(now()) @map("created_at")
-
-  @@index([aadhaarRefHash, createdAt])
-  @@index([ipHash, createdAt])
-  @@map("kyc_requests")
-}
-
 model StaffProfile {
   id          String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
   userId      String   @unique @map("user_id") @db.Uuid
@@ -400,11 +356,14 @@ model OtpToken {
   id        String   @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
   phone     String
   otp       String
+  // Wrong tries so far; after 5 the code stops working.
+  attempts  Int      @default(0)
   used      Boolean  @default(false)
   expiresAt DateTime @map("expires_at")
   createdAt DateTime @default(now()) @map("created_at")
 
   @@index([phone, used])
+  @@index([phone, createdAt])
   @@map("otp_tokens")
 }
 

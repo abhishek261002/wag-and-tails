@@ -1,46 +1,26 @@
 import React, { useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, Alert,
-  KeyboardAvoidingView, Platform, TouchableOpacity,
+  View, Text, StyleSheet, ScrollView,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Input, Logo } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
-import { wagApi } from '../../src/lib/api';
-import { useAuthStore } from '../../src/store/auth.store';
+import { cleanPhone } from '../../src/lib/phone';
 
 export default function PartnerLoginScreen() {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [loading, setLoading] = useState(false);
-  const { setTokens } = useAuthStore();
+  const [phone, setPhone] = useState('');
+  const [error, setError] = useState('');
 
-  const handleLogin = async () => {
-    if (!email.trim() || !password.trim()) {
-      Alert.alert('Missing fields', 'Please enter your email and password.');
+  const next = () => {
+    const result = cleanPhone(phone);
+    if (!result.ok) {
+      setError(result.message);
       return;
     }
-    setLoading(true);
-    try {
-      const res = await wagApi.auth.login({ email: email.trim().toLowerCase(), password });
-      if (res.user.role !== 'partner') {
-        Alert.alert('Access denied', 'This app is for Wag & Tails partners only.');
-        return;
-      }
-      await setTokens(res.tokens.accessToken, res.tokens.refreshToken, res.user.id);
-
-      const profile = await wagApi.partner.getProfile().catch(() => null);
-      if (profile && (profile as any).status !== 'approved') {
-        router.replace('/(auth)/pending-approval');
-        return;
-      }
-      router.replace('/(tabs)/jobs');
-    } catch (err: any) {
-      Alert.alert('Login failed', err?.message ?? 'Please check your credentials.');
-    } finally {
-      setLoading(false);
-    }
+    setError('');
+    router.push({ pathname: '/(auth)/otp', params: { phone: result.e164 } });
   };
 
   return (
@@ -57,40 +37,26 @@ export default function PartnerLoginScreen() {
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.title}>Partner login</Text>
-            <Text style={styles.subtitle}>Sign in with your partner account</Text>
+            <Text style={styles.title}>Sign in or sign up</Text>
+            <Text style={styles.subtitle}>Enter your mobile number. We send a code to it on WhatsApp.</Text>
 
             <Input
-              label="Email"
-              value={email}
-              onChangeText={setEmail}
-              placeholder="name@example.com"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              returnKeyType="next"
-              accessibilityLabel="Email address"
-            />
-            <View style={{ height: spacing[4] }} />
-            <Input
-              label="Password"
-              value={password}
-              onChangeText={setPassword}
-              placeholder="••••••••"
-              secureTextEntry
+              label="Mobile number"
+              value={phone}
+              onChangeText={(t) => { setPhone(t); setError(''); }}
+              placeholder="10-digit mobile number"
+              keyboardType="phone-pad"
+              maxLength={13}
+              error={error || undefined}
               returnKeyType="done"
-              onSubmitEditing={handleLogin}
-              accessibilityLabel="Password"
+              onSubmitEditing={next}
+              accessibilityLabel="Mobile number"
             />
 
-            <Button onPress={handleLogin} fullWidth loading={loading} style={{ marginTop: spacing[6] }}>
-              Sign In
-            </Button>
+            <Button onPress={next} fullWidth style={{ marginTop: spacing[6] }}>Get code on WhatsApp</Button>
           </View>
 
-          <Text style={styles.hint}>
-            Not a partner yet?{' '}
-            <Text style={styles.link} onPress={() => router.push('/(auth)/signup')}>Sign up</Text>
-          </Text>
+          <Text style={styles.hint}>New here? The same code starts your partner application.</Text>
 
         </ScrollView>
       </KeyboardAvoidingView>
