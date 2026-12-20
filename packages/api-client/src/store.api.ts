@@ -12,6 +12,19 @@ export interface ProductFilters {
   tag?: 'dog' | 'cat';
   /** Comma-separated product ids. */
   ids?: string;
+  /** "xs" … "xxl": products with this size in stock. */
+  size?: string;
+  /** 1: sets and combos only. */
+  combo?: 1;
+  /** 1: only the Bestsellers. */
+  best?: 1;
+}
+
+/** What the store can be filtered by, with how many products each choice has. */
+export interface StoreFilterChoices {
+  pets: { key: 'dog' | 'cat'; label: string; count: number }[];
+  sizes: { key: string; label: string; count: number }[];
+  combos: { count: number; imageUrl: string | null };
 }
 
 /** A coupon listed at checkout: website coupons ticked "Show in app". */
@@ -62,6 +75,11 @@ export class StoreApi {
 
   listProducts(filters?: ProductFilters): Promise<PaginatedResponse<Product>> {
     return this.client.get('/store/products', { params: filters });
+  }
+
+  /** Pets, sizes and combos to filter by. Missing from servers that do not have the filters yet (404). */
+  getFilters(): Promise<StoreFilterChoices> {
+    return this.client.get('/store/filters');
   }
 
   /** The Bestsellers shelf: the products ticked "Bestseller in app", or the top sellers when none is ticked. */

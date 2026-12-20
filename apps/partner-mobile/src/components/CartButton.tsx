@@ -4,7 +4,6 @@ import { router, usePathname } from 'expo-router';
 import { Icon, QuantityStepper, OptionSheet, describeOptions, partnerPrices, useProductLines, cartErrorMessage, MAX_PER_LINE } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { cart } from '../store/cart';
-import { useAddedNotice, type AddedItem } from '../store/addedNotice';
 
 /** Lets the rest of a product card open the drawer of sizes. */
 export interface CartButtonControls {
@@ -36,41 +35,27 @@ export function CartButton({ product, onFly, controls, onBeforeChange, compact =
   const [choosing, setChoosing] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-  // Added from the open drawer: the "Added to cart" bar would be hidden behind it, so it is shown after it closes.
-  const addedInDrawer = useRef<AddedItem | null>(null);
   const pathname = usePathname();
-  const showAdded = useAddedNotice((s) => s.show);
-  const hideAdded = useAddedNotice((s) => s.hide);
 
   const mine = useProductLines(cart, product.id);
   const total = mine.reduce((n, l) => n + l.quantity, 0);
   const { options, cheapest, several, noun, soldOut } = describeOptions(product, partnerPrices);
 
-  /** Saves the new quantity and returns what the "Added to cart" bar would say about it. A partner is charged the partner price of the size. */
-  const setQuantity = (variantId: string | null, next: number): AddedItem => {
+  const setQuantity = (variantId: string | null, next: number) => {
     const variant = options.find((v) => v.id === variantId);
-    const item = {
-      productId: product.id,
+    onBeforeChange?.();
+    cart.setQuantity(product.id, variantId, next, {
       productName: product.name,
       variantName: variant?.name ?? null,
       imageUrl: variant?.imageUrl ?? product.imageUrls?.[0] ?? null,
-    };
-    onBeforeChange?.();
-    cart.setQuantity(product.id, variantId, next, {
-      productName: item.productName,
-      variantName: item.variantName,
-      imageUrl: item.imageUrl,
       unitPrice: Number(variant?.tradePrice ?? product.tradePrice),
       mrp: Number(variant?.mrp ?? product.mrp),
-    }).catch((err) => { hideAdded(); Alert.alert('Cart not updated', cartErrorMessage(err)); });
-    return item;
+    }).catch((err) => Alert.alert('Cart not updated', cartErrorMessage(err)));
   };
 
   const change = (variantId: string | null, current: number, next: number) => {
     if (next > current) onFly(ref.current, product.imageUrls?.[0]);
-    const item = setQuantity(variantId, next);
-    if (next > current) showAdded(item);
-    else hideAdded();
+    setQuantity(variantId, next);
   };
 
   const addOnly = () => {
@@ -80,12 +65,8 @@ export function CartButton({ product, onFly, controls, onBeforeChange, compact =
     change(cheapest?.id ?? null, 0, 1);
   };
 
-  const openDrawer = () => { addedInDrawer.current = null; hideAdded(); setChoosing(true); };
+  const openDrawer = () => setChoosing(true);
   useImperativeHandle(controls, () => ({ openDrawer }));
-  const closeDrawer = () => {
-    setChoosing(false);
-    if (addedInDrawer.current) showAdded(addedInDrawer.current);
-  };
   const viewCart = () => {
     setChoosing(false);
     // The cart page also shows this button (its suggestions): from there, closing the drawer is enough.
@@ -198,11 +179,8 @@ export function CartButton({ product, onFly, controls, onBeforeChange, compact =
           <OptionSheet
             product={product}
             quantityOf={(variantId) => mine.find((l) => l.variantId === variantId)?.quantity ?? 0}
-            onChange={(variantId, current, next) => {
-              const item = setQuantity(variantId, next);
-              addedInDrawer.current = next > current ? item : null;
-            }}
-            onClose={closeDrawer}
+            onChange={(variantId, _current, next) => setQuantity(variantId, next)}
+            onClose={() => setChoosing(false)}
             onViewCart={viewCart}
             prices={partnerPrices}
           />

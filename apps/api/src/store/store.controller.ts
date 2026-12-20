@@ -24,6 +24,10 @@ export class StoreController {
   @Roles('customer', 'partner', 'staff', 'admin')
   listProducts(@Query() query: any) { return this.storeService.listProducts(parsePagination(query)); }
 
+  @Get('filters')
+  @Roles('customer', 'partner', 'staff', 'admin')
+  listFilters() { return this.storeService.listFilters(); }
+
   @Get('bestsellers')
   @Roles('customer', 'partner', 'staff', 'admin')
   bestsellers(@Query('limit') limit?: string) { return this.storeService.bestsellers(limit ? parseInt(limit, 10) : 8); }

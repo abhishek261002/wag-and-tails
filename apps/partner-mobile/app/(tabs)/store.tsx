@@ -1,29 +1,36 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity, ScrollView,
-  TextInput, RefreshControl, ActivityIndicator, Keyboard, Animated,
+  RefreshControl, ActivityIndicator, Keyboard,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
-import { Icon, StoreCategoryIcon, storeCategoryTile, useFlyToCart } from '@wag/ui-mobile';
+import {
+  Icon, StoreCategoryIcon, storeCategoryTile, useFlyToCart, StoreSearchBar, StoreBanner, PetTypeRow, SizeRow, FilterChips,
+  StoreFilterSheet, CartPill, CART_PILL_SPACE, NO_STORE_FILTERS, storeFilterCount, storeFilterQuery, storeFilterTitle,
+  type StoreFilters, type StoreFilterOptions, type StoreSlide,
+} from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
 import { cart } from '../../src/store/cart';
-import { CartCountBadge } from '../../src/components/CartCountBadge';
-import { AddedBar } from '../../src/components/AddedBar';
 import { StoreProductCard } from '../../src/components/StoreProductCard';
-import { useAddedNotice } from '../../src/store/addedNotice';
 
 const PAGE_SIZE = 20;
 const SHELF_CARD = 168;
+/** Fills the empty half of the last row (the list drops a plain null). */
+const GAP = { id: 'gap' };
 
-/** What the product grid shows: everything, one category, the Restock picks, or what the partner ordered before. */
-type Shelf = { kind: 'all' } | { kind: 'category'; id: string; name: string } | { kind: 'best' } | { kind: 'again' };
+/** Searches that find something; they take turns in the empty search box. */
+const HINTS = ['shampoo', 'harness', 'leash', 'dog bed', 'winter jacket'];
 
 export default function PartnerStoreScreen() {
   const [categories, setCategories] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
-  const [shelf, setShelf] = useState<Shelf>({ kind: 'all' });
+  const [filters, setFilters] = useState<StoreFilters>({});
+  // "Order again" opened in full: the partner's own past products instead of the whole store.
+  const [showAgain, setShowAgain] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [choices, setChoices] = useState(NO_STORE_FILTERS);
   const [search, setSearch] = useState('');
   // What is actually searched for: follows `search` after a short pause, so typing doesn't fire a request per key.
   const [query, setQuery] = useState('');
@@ -50,11 +57,9 @@ export default function PartnerStoreScreen() {
     return () => clearTimeout(t);
   }, [search]);
 
-  const filters = useCallback(() => ({
-    categoryId: shelf.kind === 'category' ? shelf.id : undefined,
-    ids: shelf.kind === 'again' ? againIds.join(',') : undefined,
-    search: query || undefined,
-  }), [shelf, query, againIds]);
+  const wanted = useCallback(() => ({
+    ...storeFilterQuery(filters), ids: showAgain ? againIds.join(',') : undefined, search: query || undefined,
+  }), [filters, showAgain, againIds, query]);
 
   const load = useCallback(async () => {
     const mine = ++requestId.current;
@@ -62,9 +67,7 @@ export default function PartnerStoreScreen() {
     try {
       const [cats, prods] = await Promise.all([
         wagApi.store.listCategories(),
-        shelf.kind === 'best' && !query
-          ? wagApi.store.getBestsellers(24).then((r) => ({ data: r.data, total: r.data.length }))
-          : wagApi.store.listProducts({ ...filters(), page: 1, pageSize: PAGE_SIZE }),
+        wagApi.store.listProducts({ ...wanted(), page: 1, pageSize: PAGE_SIZE }),
       ]);
       if (mine !== requestId.current) return;
       setCategories(cats);
@@ -77,12 +80,14 @@ export default function PartnerStoreScreen() {
     } finally {
       if (mine === requestId.current) setLoading(false);
     }
-  }, [shelf, query, filters]);
+  }, [wanted]);
 
   useEffect(() => { load(); }, [load]);
 
   // The shelves on the store's front page. Each one hides when it has nothing to show.
   const loadShelves = useCallback(async () => {
+    // A server without the filters yet answers 404: the store then offers the pets only.
+    wagApi.store.getFilters().then(setChoices).catch(() => {});
     wagApi.store.getBestsellers(8).then((r) => setBest(r.data)).catch(() => {});
     try {
       const orders: any[] = await wagApi.store.listOrders();
@@ -101,20 +106,14 @@ export default function PartnerStoreScreen() {
 
   // The cart may have changed on the product page, in the cart or after an order.
   useFocusEffect(useCallback(() => { cart.refresh().catch(() => {}); }, []));
-  // "Added to cart" is about what was just done here: nothing old is shown on coming back, nothing is left on leaving.
-  useFocusEffect(useCallback(() => {
-    useAddedNotice.getState().hide();
-    return () => useAddedNotice.getState().hide();
-  }, []));
 
   const loadMore = async () => {
-    if (shelf.kind === 'best' && !query) return;
     if (fetchingMore.current || loading || products.length >= total) return;
     fetchingMore.current = true;
     setLoadingMore(true);
     const mine = requestId.current;
     try {
-      const res = await wagApi.store.listProducts({ ...filters(), page: nextPage.current, pageSize: PAGE_SIZE });
+      const res = await wagApi.store.listProducts({ ...wanted(), page: nextPage.current, pageSize: PAGE_SIZE });
       // A new search or category started while this page was on its way: drop it.
       if (mine !== requestId.current) return;
       nextPage.current += 1;
@@ -129,21 +128,39 @@ export default function PartnerStoreScreen() {
   };
 
   const onRefresh = async () => { setRefreshing(true); await Promise.all([load(), loadShelves()]); setRefreshing(false); };
-  const show = (next: Shelf) => { setShelf(next); list.current?.scrollToOffset({ offset: 0, animated: false }); };
-  const browsing = shelf.kind === 'all' && !query;
-  const filterTitle = query ? `Results for "${query}"` : shelf.kind === 'category' ? shelf.name : shelf.kind === 'best' ? 'Restock your kit' : shelf.kind === 'again' ? 'Order again' : 'All products';
+  const show = (next: StoreFilters) => { setShowAgain(false); setFilters(next); list.current?.scrollToOffset({ offset: 0, animated: false }); };
+  const options: StoreFilterOptions = { ...choices, categories };
+  const countOf = (f: StoreFilters) => wagApi.store.listProducts({ ...storeFilterQuery(f), search: query || undefined, pageSize: 1 }).then((r) => r.total);
+  const filterCount = storeFilterCount(filters);
+  const browsing = filterCount === 0 && !query && !showAgain;
+  const filterTitle = query ? `Results for "${query}"` : showAgain ? 'Order again' : storeFilterTitle(filters, options);
   // The plugin's "Partner discount %": at 0 partners pay the website's price, so the banner says nothing about it.
   const priced = products.find((p) => Number(p.tradePrice) < Number(p.retailPrice));
   const pct = priced ? Math.round((1 - Number(priced.tradePrice) / Number(priced.retailPrice)) * 100) : 0;
 
+  const slides: StoreSlide[] = [
+    ...(pct > 0 ? [{ key: 'price', title: `Partner prices,\n${pct}% off the website`, text: 'Restock what you use on jobs. Delivered to your address.', chip: 'Discount already included' }] : []),
+    ...(best.length ? [{
+      key: 'best', tone: 'cream' as const, title: 'Restock\nyour kit', text: 'What other partners order most.',
+      chip: 'Shop now', imageUrl: best[0].imageUrls?.[0], onPress: () => show({ best: true }),
+    }] : []),
+    ...(choices.combos.count > 0 ? [{
+      key: 'combos', tone: 'orange' as const, title: 'Sets and\ncombos', text: 'Collars and harnesses with their matching leash.',
+      chip: 'See combos', imageUrl: choices.combos.imageUrl, onPress: () => show({ combo: true }),
+    }] : []),
+  ];
+
+  // The client's order: pet type, banner, size, top sellers; then the categories and everything else.
   const front = (
     <View>
-      {pct > 0 && (
-        <View style={styles.banner}>
-          <Text style={styles.bannerTitle}>Partner prices,{'\n'}{pct}% off the website</Text>
-          <Text style={styles.bannerText}>Restock what you use on jobs. Delivered to your address.</Text>
-          <View style={styles.bannerChip}><Text style={styles.bannerChipText}>Prices already include your discount</Text></View>
-        </View>
+      <PetTypeRow options={options} bestImageUrl={best.length ? best[0].imageUrls?.[0] ?? '' : null} onPick={show} />
+      <StoreBanner slides={slides} />
+      <SizeRow sizes={choices.sizes} onPick={show} />
+
+      {best.length > 0 && (
+        <ShelfRow title="Restock your kit" sub="What other partners order most" onSeeAll={() => show({ best: true })}>
+          {best.map((p) => <StoreProductCard key={p.id} product={p} onFly={flyer.fly} width={SHELF_CARD} />)}
+        </ShelfRow>
       )}
 
       {categories.length > 0 && (
@@ -151,7 +168,7 @@ export default function PartnerStoreScreen() {
           <Text style={[styles.sectionTitle, styles.pad, { marginTop: 26 }]}>Shop by category</Text>
           <View style={styles.catGrid}>
             {categories.map((c, i) => (
-              <TouchableOpacity key={c.id} style={styles.cat} onPress={() => show({ kind: 'category', id: c.id, name: c.name })} accessibilityRole="button" accessibilityLabel={`Show ${c.name}`}>
+              <TouchableOpacity key={c.id} style={styles.cat} onPress={() => show({ categoryId: c.id })} accessibilityRole="button" accessibilityLabel={`Show ${c.name}`}>
                 <View style={[styles.catTile, { backgroundColor: storeCategoryTile(i) }]}><StoreCategoryIcon category={c.name} size={50} /></View>
                 <Text style={styles.catName} numberOfLines={2}>{c.name}</Text>
               </TouchableOpacity>
@@ -160,14 +177,8 @@ export default function PartnerStoreScreen() {
         </>
       )}
 
-      {best.length > 0 && (
-        <ShelfRow title="Restock your kit" sub="What other partners order most" onSeeAll={() => show({ kind: 'best' })}>
-          {best.map((p) => <StoreProductCard key={p.id} product={p} onFly={flyer.fly} width={SHELF_CARD} />)}
-        </ShelfRow>
-      )}
-
       {again.length > 0 && (
-        <ShelfRow title="Order again" sub="From your last orders" onSeeAll={() => show({ kind: 'again' })}>
+        <ShelfRow title="Order again" sub="From your last orders" onSeeAll={() => { show({}); setShowAgain(true); }}>
           {again.map((p) => <StoreProductCard key={p.id} product={p} onFly={flyer.fly} width={SHELF_CARD} />)}
         </ShelfRow>
       )}
@@ -182,20 +193,22 @@ export default function PartnerStoreScreen() {
   );
 
   const filtered = (
-    <View style={[styles.filterHead, styles.pad]}>
-      <TouchableOpacity style={styles.filterBack} onPress={() => { setSearch(''); setQuery(''); show({ kind: 'all' }); Keyboard.dismiss(); }} accessibilityRole="button" accessibilityLabel="Back to the whole store">
-        <View style={{ transform: [{ scaleX: -1 }] }}><Icon name="chev" size={16} color={colors.textPrimary} /></View>
-      </TouchableOpacity>
-      <View style={{ flex: 1 }}>
-        <Text style={styles.sectionTitle} numberOfLines={1}>{filterTitle}</Text>
-        {!loading && <Text style={styles.sectionSub}>{total} {total === 1 ? 'product' : 'products'}</Text>}
+    <View>
+      <View style={[styles.filterHead, styles.pad]}>
+        <TouchableOpacity style={styles.filterBack} onPress={() => { setSearch(''); setQuery(''); show({}); Keyboard.dismiss(); }} accessibilityRole="button" accessibilityLabel="Back to the whole store">
+          <View style={{ transform: [{ scaleX: -1 }] }}><Icon name="chev" size={16} color={colors.textPrimary} /></View>
+        </TouchableOpacity>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.sectionTitle} numberOfLines={1}>{filterTitle}</Text>
+          {!loading && <Text style={styles.sectionSub}>{total} {total === 1 ? 'product' : 'products'}</Text>}
+        </View>
       </View>
+      {!showAgain && <FilterChips filters={filters} options={options} onChange={show} onOpen={() => setSheet(true)} />}
     </View>
   );
 
   return (
     <SafeAreaView style={styles.safe}>
-      {/* My orders stays next to the cart, as before. */}
       <View style={styles.header}>
         <View style={{ flex: 1 }}>
           <Text style={styles.eyebrow}>Partner store</Text>
@@ -204,39 +217,21 @@ export default function PartnerStoreScreen() {
         <TouchableOpacity style={styles.ordersBtn} onPress={() => router.push('/store/orders' as any)} accessibilityRole="button">
           <Text style={styles.ordersText}>My orders</Text>
         </TouchableOpacity>
-        <View ref={flyer.targetRef} collapsable={false}>
-          <Animated.View style={{ transform: [{ scale: flyer.bounce }] }}>
-            <TouchableOpacity style={styles.cartBtn} onPress={() => router.push('/store/cart' as any)} accessibilityLabel="Open cart">
-              <Icon name="bag" size={21} color={colors.textPrimary} />
-              <CartCountBadge style={styles.cartBadge} textStyle={styles.cartBadgeText} />
-            </TouchableOpacity>
-          </Animated.View>
-        </View>
       </View>
 
-      <View style={styles.searchBar}>
-        <Icon name="search" size={18} color={colors.textPrimary} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search shampoo, harness, leash…"
-          placeholderTextColor={colors.textMuted}
-          value={search}
-          onChangeText={setSearch}
-          returnKeyType="search"
-          onSubmitEditing={() => { setQuery(search.trim()); Keyboard.dismiss(); }}
-          autoCorrect={false}
-          accessibilityLabel="Search products"
-        />
-        {search.length > 0 && (
-          <TouchableOpacity onPress={() => { setSearch(''); setQuery(''); }} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityLabel="Clear search">
-            <Icon name="close" size={16} color={colors.textMuted} />
-          </TouchableOpacity>
-        )}
-      </View>
+      <StoreSearchBar
+        value={search}
+        onChange={(t) => { setSearch(t); if (!t) setQuery(''); }}
+        onSubmit={() => setQuery(search.trim())}
+        hints={HINTS}
+        filterCount={filterCount}
+        onFilter={() => setSheet(true)}
+      />
 
       <FlatList
         ref={list}
-        data={products}
+        // An odd last product keeps its half of the row instead of stretching across it.
+        data={products.length % 2 ? [...products, GAP] : products}
         numColumns={2}
         keyExtractor={(p) => p.id}
         contentContainerStyle={styles.listContent}
@@ -254,7 +249,7 @@ export default function PartnerStoreScreen() {
         }
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.brandBrown} />}
         columnWrapperStyle={styles.row}
-        renderItem={({ item: product }) => <StoreProductCard product={product} onFly={flyer.fly} />}
+        renderItem={({ item: product }) => (product === GAP ? <View style={{ flex: 1 }} /> : <StoreProductCard product={product} onFly={flyer.fly} />)}
         ListEmptyComponent={
           <View style={styles.empty}>
             {loading ? (
@@ -266,13 +261,15 @@ export default function PartnerStoreScreen() {
             ) : (
               <>
                 <Icon name="bag" size={40} color={colors.textDisabled} />
-                <Text style={styles.emptyText}>{query ? `No products match "${query}"` : 'No products found'}</Text>
+                <Text style={styles.emptyText}>{query ? `No products match "${query}"` : 'No products match these filters'}</Text>
+                {filterCount > 0 && <TouchableOpacity style={styles.emptyBtn} onPress={() => show({})} accessibilityRole="button"><Text style={styles.emptyBtnText}>Clear filters</Text></TouchableOpacity>}
               </>
             )}
           </View>
         }
       />
-      <AddedBar />
+      <CartPill cart={cart} onPress={() => router.push('/store/cart' as any)} targetRef={flyer.targetRef} bounce={flyer.bounce} />
+      <StoreFilterSheet visible={sheet} filters={filters} options={options} countOf={countOf} onApply={(f) => { setSheet(false); show(f); }} onClose={() => setSheet(false)} />
       {flyer.overlay}
     </SafeAreaView>
   );
@@ -317,18 +314,8 @@ const styles = StyleSheet.create({
   title: { fontFamily: 'Inter', fontSize: 28, fontWeight: '800', color: colors.textPrimary, marginTop: 1 },
   ordersBtn: { height: 36, justifyContent: 'center', paddingHorizontal: spacing[3], borderRadius: radii.full, borderWidth: 1, borderColor: colors.borderLight, backgroundColor: colors.white },
   ordersText: { fontFamily: 'Inter', fontSize: 12.5, fontWeight: '700', color: colors.brandBrown },
-  cartBtn: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.biscuitLighter, alignItems: 'center', justifyContent: 'center' },
-  cartBadge: { position: 'absolute', top: -2, right: -2, minWidth: 19, height: 19, borderRadius: 10, backgroundColor: colors.marigold, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  cartBadgeText: { fontFamily: 'Inter', fontSize: 10.5, fontWeight: '800', color: colors.white },
-  searchBar: { flexDirection: 'row', alignItems: 'center', gap: spacing[2], marginHorizontal: spacing[5], marginBottom: spacing[2], backgroundColor: colors.white, borderRadius: 18, borderWidth: 1, borderColor: colors.borderLight, paddingHorizontal: spacing[4], height: 50 },
-  searchInput: { flex: 1, fontFamily: 'Inter', fontSize: typography.fontSize.base, color: colors.textPrimary },
-  listContent: { paddingBottom: spacing[20] },
+  listContent: { paddingBottom: CART_PILL_SPACE },
   row: { gap: spacing[3], paddingHorizontal: spacing[5], marginBottom: spacing[3] },
-  banner: { marginHorizontal: spacing[5], marginTop: spacing[3], borderRadius: 24, padding: 22, backgroundColor: colors.brandBrown },
-  bannerTitle: { fontFamily: 'Inter', fontSize: 23, fontWeight: '800', color: colors.white, lineHeight: 28 },
-  bannerText: { fontFamily: 'Inter', fontSize: 14, color: '#EBDCCD', lineHeight: 20, marginTop: spacing[2] },
-  bannerChip: { alignSelf: 'flex-start', marginTop: 14, backgroundColor: colors.marigold, borderRadius: radii.full, paddingHorizontal: 15, paddingVertical: 8 },
-  bannerChipText: { fontFamily: 'Inter', fontSize: 13, fontWeight: '700', color: colors.white },
   sectionHead: { flexDirection: 'row', alignItems: 'flex-end', marginTop: 26, marginBottom: 12 },
   sectionTitle: { fontFamily: 'Inter', fontSize: 19, fontWeight: '800', color: colors.textPrimary },
   sectionSub: { fontFamily: 'Inter', fontSize: 12.5, color: colors.textMuted, marginTop: 2 },
@@ -346,4 +333,6 @@ const styles = StyleSheet.create({
   brandText: { fontFamily: 'Inter', fontSize: 13.5, color: colors.textSecondary, lineHeight: 19, marginTop: 3 },
   empty: { alignItems: 'center', paddingTop: spacing[12] },
   emptyText: { fontFamily: 'Inter', fontSize: typography.fontSize.base, color: colors.textMuted, marginTop: spacing[3] },
+  emptyBtn: { marginTop: spacing[4], height: 42, justifyContent: 'center', paddingHorizontal: spacing[5], borderRadius: radii.full, backgroundColor: colors.brandBrown },
+  emptyBtnText: { fontFamily: 'Inter', fontSize: 14, fontWeight: '700', color: colors.white },
 });

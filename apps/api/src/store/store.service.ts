@@ -1,7 +1,9 @@
+import type { Prisma } from '@prisma/client';
 import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CouponsService } from '../coupons/coupons.service.js';
 import { WpStoreService } from '../wp/wp-store.service.js';
+import { PET_SIZES, comboWhere, petWhere, searchWhere, sizeWhere } from './store-filters.js';
 import { offerFromAppCoupon, type StoreCouponOffer } from './coupon-offers.js';
 
 // When the website is connected (WP_CONNECTOR_*), the store is the website's WooCommerce shop: the products here are
@@ -62,26 +64,33 @@ export class StoreService {
     tag?: string;
     /** Comma-separated product ids (the partner's "Order again" shelf). */
     ids?: string;
+    /** "xs" … "xxl": products with this size in stock. */
+    size?: string;
+    /** "1": sets and combos only. */
+    combo?: string;
+    /** "1": only the Bestsellers. */
+    best?: string;
   } = {}) {
-    const { categoryId, search, page = 1, tag, ids } = filters;
+    const { categoryId, search, page = 1, tag, ids, size, combo, best } = filters;
     const pageSize = Math.max(1, Math.min(50, Number(filters.pageSize) || 20));
     const skip = (Math.max(1, page) - 1) * pageSize;
 
-    const where: Record<string, unknown> = { isActive: true };
-    if (categoryId) where['categoryId'] = categoryId;
-    if (search) where['name'] = { contains: search, mode: 'insensitive' };
-    if (tag === 'dog' || tag === 'cat') {
-      // Products marked Dog/Cat on the website (Pet attribute or dog/cat tag), else ones whose name says so
-      // ("… for Dogs & Cats", "Cat Harness"): most website products are not marked at all.
-      const words = tag === 'dog' ? [' dog', 'puppy', 'puppies'] : [' cat', 'kitten'];
-      where['OR'] = [
-        { tags: { has: tag } },
-        { AND: [{ tags: { isEmpty: true } }, { OR: [{ name: { startsWith: tag, mode: 'insensitive' } }, ...words.map((w) => ({ name: { contains: w, mode: 'insensitive' } }))] }] },
-      ];
+    const and: Prisma.ProductWhereInput[] = [];
+    const where: Prisma.ProductWhereInput = { isActive: true, AND: and };
+    if (categoryId) where.categoryId = categoryId;
+    if (search) and.push(...searchWhere(String(search)));
+    if (tag === 'dog' || tag === 'cat') and.push(petWhere(tag));
+    const sized = size ? sizeWhere(String(size)) : null;
+    if (sized) and.push(sized);
+    if (combo === '1' || combo === 'true') and.push(comboWhere());
+    if (best === '1' || best === 'true') {
+      // The same rule as the Bestsellers shelf: with nothing ticked, the ones that have sold stand in.
+      const ticked = await this.prisma.product.count({ where: { isActive: true, isBestseller: true } });
+      and.push(ticked ? { isBestseller: true } : { salesCount: { gt: 0 } });
     }
     if (ids) {
       const list = String(ids).split(',').map((s) => s.trim()).filter((s) => /^[0-9a-f-]{36}$/i.test(s)).slice(0, 50);
-      where['id'] = { in: list };
+      where.id = { in: list };
     }
 
     const [data, total] = await Promise.all([
@@ -98,6 +107,23 @@ export class StoreService {
     ]);
 
     return { data, total, page, pageSize };
+  }
+
+  /** What the store can be filtered by, with how many products each choice has. Choices with none are left out. */
+  async listFilters() {
+    const count = (extra: Prisma.ProductWhereInput) => this.prisma.product.count({ where: { isActive: true, AND: [extra] } });
+    const [dog, cat, combos, sizes, combo] = await Promise.all([
+      count(petWhere('dog')),
+      count(petWhere('cat')),
+      count(comboWhere()),
+      Promise.all(PET_SIZES.map(async (s) => ({ key: s.key, label: s.label, count: await count(sizeWhere(s.key)!) }))),
+      this.prisma.product.findFirst({ where: { isActive: true, imageUrls: { isEmpty: false }, AND: [comboWhere()] }, orderBy: [{ salesCount: 'desc' }, { name: 'asc' }], select: { imageUrls: true } }),
+    ]);
+    return {
+      pets: [{ key: 'dog' as const, label: 'Dogs', count: dog }, { key: 'cat' as const, label: 'Cats', count: cat }].filter((p) => p.count > 0),
+      sizes: sizes.filter((s) => s.count > 0),
+      combos: { count: combos, imageUrl: combo?.imageUrls[0] ?? null },
+    };
   }
 
   /**
