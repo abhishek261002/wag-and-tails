@@ -3,6 +3,7 @@ import { ApiExcludeController } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import { checkSigned } from '../wp/wp-connector.controller.js';
 import { PanelService, type PanelCaller } from './panel.service.js';
+import { BroadcastsService } from './broadcasts.service.js';
 import { WpConfigSyncService } from '../wp/wp-config-sync.service.js';
 import { WpOutboxService } from '../wp/wp-outbox.service.js';
 import { WpStoreService } from '../wp/wp-store.service.js';
@@ -25,7 +26,7 @@ function caller(src: Record<string, unknown> | undefined): PanelCaller {
 @SkipThrottle()
 @Controller('connector/panel')
 export class PanelController {
-  constructor(private panel: PanelService, private sync: WpConfigSyncService, private outbox: WpOutboxService, private store: WpStoreService, private refunds: RefundApprovalsService, private partnerSvc: PartnersService) {}
+  constructor(private panel: PanelService, private sync: WpConfigSyncService, private outbox: WpOutboxService, private store: WpStoreService, private refunds: RefundApprovalsService, private partnerSvc: PartnersService, private broadcasts: BroadcastsService) {}
 
   /** Is the link healthy: last price-list copy, writes waiting or failed. Owner only (the plugin checks the role). */
   @Get('system')
@@ -42,6 +43,24 @@ export class PanelController {
     if (action === 'sync') return this.sync.sync('panel', true);
     if (action === 'store-sync') return this.store.syncCatalog();
     if (action === 'retry' && typeof b['id'] === 'string' && /^[0-9a-f-]{36}$/i.test(b['id'])) return this.outbox.retry(b['id']);
+    throw new BadRequestException('Unknown action');
+  }
+
+  // ── App broadcasts (push + in-app message to all customers or all partners) ──────────────────────────────────────
+
+  @Get('broadcasts')
+  broadcastOverview(@Req() req: any, @Query() q: Record<string, string>) {
+    checkSigned(req);
+    return this.broadcasts.overview(q);
+  }
+
+  @Post('broadcasts/:action')
+  @HttpCode(200)
+  async broadcastAction(@Req() req: any, @Param('action') action: string, @Body() b: Record<string, unknown>) {
+    checkSigned(req);
+    const c = caller(b);
+    if (action === 'test') return this.broadcasts.test(c, b);
+    if (action === 'send') return this.broadcasts.send(c, b);
     throw new BadRequestException('Unknown action');
   }
 

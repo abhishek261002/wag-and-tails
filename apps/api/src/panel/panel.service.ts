@@ -61,7 +61,7 @@ export class PanelService {
     if (c.role !== 'admin') throw new ForbiddenException('Only the owner (website administrator) can change money.');
   }
 
-  private async log(c: PanelCaller, action: string, entity: string, entityId: string, changes: Record<string, unknown> = {}) {
+  async log(c: PanelCaller, action: string, entity: string, entityId: string, changes: Record<string, unknown> = {}) {
     const a = await this.actor(c);
     await this.audit.log({ userId: a.sub, userEmail: a.email, userRole: a.role, action, entity, entityId, changes }).catch(() => undefined);
   }

@@ -263,6 +263,83 @@ function wt_api_panel_activity( $in ) {
 	return wt_apps_call( 'GET', 'connector/panel/activity', $q );
 }
 
+/* App broadcasts: one message to everyone in the customer app or the partner app (owner only). The messages are sent by
+ * the apps server; this site only keeps the owner's own saved templates. Not the same as the WhatsApp broadcast. */
+function wt_app_broadcast_target( $in ) {
+	$out = array(
+		'audience'  => 'partners' === ( $in['audience'] ?? '' ) ? 'partners' : 'customers',
+		'important' => ! empty( $in['important'] ) && 'false' !== $in['important'] ? '1' : '0',
+	);
+	$city = sanitize_text_field( (string) ( $in['city'] ?? '' ) );
+	if ( '' !== $city ) {
+		$out['city'] = $city;
+	}
+	$mode = sanitize_key( (string) ( $in['mode'] ?? '' ) );
+	if ( 'partners' === $out['audience'] && in_array( $mode, array( 'grooming', 'walking' ), true ) ) {
+		$out['mode'] = $mode;
+	}
+	return $out;
+}
+
+function wt_app_templates() {
+	return array_values( array_filter( (array) get_option( 'wt_app_templates', array() ), 'is_array' ) );
+}
+
+function wt_api_panel_broadcasts( $in ) {
+	$out = wt_apps_call( 'GET', 'connector/panel/broadcasts', wt_app_broadcast_target( $in ) );
+	if ( ! is_wp_error( $out ) ) {
+		$out['templates'] = wt_app_templates();
+	}
+	return $out;
+}
+
+function wt_api_panel_broadcast_action( $in ) {
+	$action = sanitize_key( (string) ( $in['action'] ?? '' ) );
+	$title  = sanitize_text_field( (string) ( $in['title'] ?? '' ) );
+	$text   = trim( sanitize_textarea_field( (string) ( $in['body'] ?? '' ) ) );
+
+	if ( 'delete-template' === $action ) {
+		$id = sanitize_key( (string) ( $in['templateId'] ?? '' ) );
+		update_option( 'wt_app_templates', array_values( array_filter( wt_app_templates(), function ( $t ) use ( $id ) {
+			return ( $t['id'] ?? '' ) !== $id;
+		} ) ), false );
+		return array( 'templates' => wt_app_templates() );
+	}
+	if ( ! in_array( $action, array( 'save-template', 'test', 'send' ), true ) ) {
+		return wt_err( 'Unknown action.' );
+	}
+	if ( '' === $title || '' === $text ) {
+		return wt_err( 'Write a title and a message.' );
+	}
+	if ( 'save-template' === $action ) {
+		$list = wt_app_templates();
+		if ( count( $list ) >= 40 ) {
+			return wt_err( 'You have 40 saved templates. Delete one first.' );
+		}
+		$target = wt_app_broadcast_target( $in );
+		$list[] = array(
+			'id'        => 't' . strtolower( wp_generate_password( 10, false, false ) ),
+			'audience'  => $target['audience'],
+			'important' => '1' === $target['important'],
+			'title'     => mb_substr( $title, 0, 60 ),
+			'body'      => mb_substr( $text, 0, 240 ),
+		);
+		update_option( 'wt_app_templates', $list, false );
+		return array( 'templates' => wt_app_templates() );
+	}
+	$body = array_merge( wt_app_broadcast_target( $in ), array( 'title' => $title, 'body' => $text ) );
+	if ( 'test' === $action ) {
+		$phone = wt_phone( $in['phone'] ?? '' );
+		if ( ! wt_valid_mobile( $phone ) ) {
+			return wt_err( 'Enter a valid 10-digit mobile number for the test.' );
+		}
+		$body['phone'] = $phone;
+	} else {
+		$body['id'] = wt_panel_id( $in['id'] ?? '' );
+	}
+	return wt_apps_call( 'POST', 'connector/panel/broadcasts/' . $action, array(), array_merge( $body, wt_panel_who() ) );
+}
+
 add_action(
 	'rest_api_init',
 	function () {
@@ -289,6 +366,8 @@ add_action(
 			array( 'GET', 'panel/tickets/' . $uuid, 'wt_panel_can', 'wt_api_panel_ticket' ),
 			array( 'POST', 'panel/tickets/' . $uuid . '/(?P<action>[a-z]+)', 'wt_panel_can', 'wt_api_panel_ticket_action' ),
 			array( 'GET', 'panel/customer', 'wt_panel_can', 'wt_api_panel_customer' ),
+			array( 'GET', 'panel/broadcasts', 'wt_can_admin', 'wt_api_panel_broadcasts' ),
+			array( 'POST', 'panel/broadcasts/(?P<action>[a-z\-]+)', 'wt_can_admin', 'wt_api_panel_broadcast_action' ),
 			array( 'GET', 'panel/activity', 'wt_can_admin', 'wt_api_panel_activity' ),
 		);
 		foreach ( $routes as $rt ) {

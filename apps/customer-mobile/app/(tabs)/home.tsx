@@ -15,6 +15,8 @@ import { HomeNotifications } from '../../src/components/HomeNotifications';
 import { ProductCarousel } from '../../src/components/ProductCarousel';
 import { VaccinationPopup } from '../../src/components/VaccinationPopup';
 import { useActiveServices } from '../../src/hooks/useActiveServices';
+import { useCartCount } from '@wag/ui-mobile';
+import { cart } from '../../src/store/cart';
 import { ActiveServicesBanner } from '../../src/components/ActiveServicesBanner';
 import { useBookingStore } from '../../src/store/booking.store';
 
@@ -24,6 +26,9 @@ export default function HomeScreen() {
   const [pets, setPets] = useState<Pet[]>([]);
   const [selectedPetId, setSelectedPetId] = useState<string | null>(null);
   const active = useActiveServices();
+  const cartCount = useCartCount(cart);
+  // The cart may have changed in the store.
+  useFocusEffect(useCallback(() => { cart.refresh().catch(() => {}); }, []));
   const { updateGroomingDraft, updateWalkDraft } = useBookingStore();
   const [pastBookings, setPastBookings] = useState<AnyBooking[]>([]);
   const [profile, setProfile] = useState<any>(null);
@@ -109,7 +114,7 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView
-        contentContainerStyle={[styles.scrollContent, active.services.length > 0 && { paddingBottom: 110 }]}
+        contentContainerStyle={[styles.scrollContent, (active.services.length > 0 || cartCount > 0) && { paddingBottom: 110 }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.marigold} />}
         showsVerticalScrollIndicator={false}
       >
@@ -318,8 +323,8 @@ export default function HomeScreen() {
 
       <VaccinationPopup pets={pets} />
 
-      {/* Every pending and ongoing service, docked just above the tab bar */}
-      {active.services.length > 0 && (
+      {/* Every pending and ongoing service, and the cart, docked just above the tab bar */}
+      {(active.services.length > 0 || cartCount > 0) && (
         <View style={styles.bannerDock} pointerEvents="box-none">
           <ActiveServicesBanner services={active.services} petPhotos={Object.fromEntries(pets.map((p) => [p.id, p.avatarUrl]))} />
         </View>

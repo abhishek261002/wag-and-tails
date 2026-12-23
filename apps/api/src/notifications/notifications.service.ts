@@ -37,6 +37,8 @@ const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
 const EXPO_TOKEN_RE = /^Expo(nent)?PushToken\[[^\]\s]+\]$/;
 const BATCH = 100;
 
+type DeviceToken = { id: string; token: string };
+
 async function timedFetch(url: string, init: Record<string, unknown>): Promise<Response> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 15_000);
@@ -81,51 +83,91 @@ export class NotificationsService {
     return notification;
   }
 
+  /** False while PUSH_PROVIDER is not set to expo: messages then only show inside the app. */
+  pushOn() {
+    return (process.env['PUSH_PROVIDER'] ?? 'mock').toLowerCase() === 'expo';
+  }
+
+  /** Pushes one message to every device of many people (a broadcast). Returns how many devices the push service accepted. */
+  async pushToUsers(userIds: string[], payload: PushPayload): Promise<number> {
+    const tokens = await this.prisma.pushToken.findMany({ where: { userId: { in: userIds } } });
+    return this.pushTokens(tokens, payload, `${userIds.length} people`);
+  }
+
   private async deliver(userId: string, payload: PushPayload, sound?: 'job') {
     const tokens = await this.prisma.pushToken.findMany({ where: { userId } });
-    if (tokens.length === 0) return;
+    await this.pushTokens(tokens, payload, userId, sound);
+  }
 
-    const provider = (process.env['PUSH_PROVIDER'] ?? 'mock').toLowerCase();
-    if (provider !== 'expo') {
-      this.logger.log(`[MOCK PUSH${sound ? ' 🔔 woof' : ''}] → ${userId}: ${payload.title} — ${payload.body}`);
-      return;
+  private async pushTokens(tokens: DeviceToken[], payload: PushPayload, who: string, sound?: 'job'): Promise<number> {
+    if (tokens.length === 0) return 0;
+
+    if (!this.pushOn()) {
+      this.logger.log(`[MOCK PUSH${sound ? ' 🔔 woof' : ''}] → ${who}: ${payload.title} — ${payload.body}`);
+      return 0;
     }
 
     const valid = tokens.filter((t) => EXPO_TOKEN_RE.test(t.token));
     const stale = tokens.filter((t) => !EXPO_TOKEN_RE.test(t.token)).map((t) => t.id);
     if (stale.length) await this.prisma.pushToken.deleteMany({ where: { id: { in: stale } } });
 
+    let accepted = 0;
     for (let i = 0; i < valid.length; i += BATCH) {
-      const chunk = valid.slice(i, i + BATCH);
-      const messages = chunk.map((t) => ({
-        to: t.token,
-        title: payload.title,
-        body: payload.body,
-        data: payload.data ?? {},
-        sound: sound === 'job' ? JOB_SOUND : 'default',
-        channelId: sound === 'job' ? JOB_CHANNEL_ID : 'default',
-        priority: 'high',
-        ttl: 60 * 60 * 24,
-      }));
-      const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
-      if (process.env['EXPO_ACCESS_TOKEN']) headers['Authorization'] = `Bearer ${process.env['EXPO_ACCESS_TOKEN']}`;
-
-      const res = await timedFetch(EXPO_PUSH_URL, { method: 'POST', headers, body: JSON.stringify(messages) });
-      if (!res.ok) {
-        this.logger.warn(`Expo push responded ${res.status}`);
-        continue;
+      try {
+        accepted += await this.pushChunk(valid.slice(i, i + BATCH), payload, sound);
+      } catch (err) {
+        // One lost batch must not stop the rest.
+        this.logger.warn(`push batch for ${who} failed: ${(err as Error).message}`);
       }
-      const json = (await res.json().catch(() => ({}))) as { data?: { status: string; message?: string; details?: { error?: string } }[] };
-      const dead: string[] = [];
-      json.data?.forEach((ticket, idx) => {
-        if (ticket.status === 'error') {
-          this.logger.warn(`push ticket error: ${ticket.details?.error ?? ticket.message}`);
-          if (ticket.details?.error === 'DeviceNotRegistered') dead.push(chunk[idx]!.id);
-        }
-      });
-      // The device uninstalled the app or revoked permission: stop pushing to that token.
-      if (dead.length) await this.prisma.pushToken.deleteMany({ where: { id: { in: dead } } });
     }
+    return accepted;
+  }
+
+  private async pushChunk(chunk: DeviceToken[], payload: PushPayload, sound?: 'job', split = true): Promise<number> {
+    const messages = chunk.map((t) => ({
+      to: t.token,
+      title: payload.title,
+      body: payload.body,
+      data: payload.data ?? {},
+      sound: sound === 'job' ? JOB_SOUND : 'default',
+      channelId: sound === 'job' ? JOB_CHANNEL_ID : 'default',
+      priority: 'high',
+      ttl: 60 * 60 * 24,
+    }));
+    const headers: Record<string, string> = { Accept: 'application/json', 'Content-Type': 'application/json' };
+    if (process.env['EXPO_ACCESS_TOKEN']) headers['Authorization'] = `Bearer ${process.env['EXPO_ACCESS_TOKEN']}`;
+
+    const res = await timedFetch(EXPO_PUSH_URL, { method: 'POST', headers, body: JSON.stringify(messages) });
+    const json = (await res.json().catch(() => ({}))) as {
+      data?: { status: string; message?: string; details?: { error?: string } }[];
+      errors?: { code?: string; details?: Record<string, string[]> }[];
+    };
+    if (!res.ok) {
+      // Expo refuses a whole batch that mixes devices of the customer app and the partner app, and says which is which.
+      const mixed = json.errors?.find((e) => e.code === 'PUSH_TOO_MANY_EXPERIENCE_IDS')?.details;
+      if (split && mixed) {
+        let accepted = 0;
+        for (const list of Object.values(mixed)) {
+          const group = chunk.filter((t) => list.includes(t.token));
+          if (group.length) accepted += await this.pushChunk(group, payload, sound, false);
+        }
+        return accepted;
+      }
+      this.logger.warn(`Expo push responded ${res.status}`);
+      return 0;
+    }
+    let accepted = 0;
+    const dead: string[] = [];
+    json.data?.forEach((ticket, idx) => {
+      if (ticket.status === 'ok') accepted += 1;
+      if (ticket.status === 'error') {
+        this.logger.warn(`push ticket error: ${ticket.details?.error ?? ticket.message}`);
+        if (ticket.details?.error === 'DeviceNotRegistered') dead.push(chunk[idx]!.id);
+      }
+    });
+    // The device uninstalled the app or revoked permission: stop pushing to that token.
+    if (dead.length) await this.prisma.pushToken.deleteMany({ where: { id: { in: dead } } });
+    return accepted;
   }
 
   async sendWalkRequest(partnerId: string, payload: WalkRequestPayload) {

@@ -34,7 +34,7 @@ export default function PartnerAccountScreen() {
   const since = sinceDate ? format(new Date(sinceDate), 'MMM yyyy') : '–';
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>My Account</Text>
 

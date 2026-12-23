@@ -3365,6 +3365,78 @@ function refundsView() {
     <div class="row">${[['pending', 'Waiting'], ['paid', 'Refunded'], ['rejected', 'Rejected'], ['failed', 'Failed']].map(([k, l]) => `<button class="chip ${f.status === k ? 'on' : ''}" data-act="rf-filter" data-v="${k}">${l}</button>`).join('')}</div>${refunds}${fees}`;
 }
 
+/* ---------- App broadcasts: one message to everyone in the customer app or the partner app ---------- */
+const AB_READY = {
+  customers: [
+    ['Offer', 'Grooming offer', '[20]% off grooming this week. Book a slot in the app before [Sunday].', 0],
+    ['Free slots', 'Grooming slots open this weekend', 'We have a few slots left for Saturday and Sunday. Book yours before they go.', 0],
+    ['New in the store', 'New in the store', '[Product name] is now in stock. Open the Store tab to see it.', 0],
+    ['Festival wishes', 'Happy [Diwali]', 'Warm wishes to you and your pets from all of us at Wag & Tails.', 0],
+    ['Hot weather tip', 'Keep your pet cool today', 'Walk early or after sunset, and keep fresh water out all day.', 0],
+    ['Closed for a holiday', 'We are closed on [date]', 'No grooming or walks on [date]. Bookings for other days go ahead as planned.', 1],
+    ['Delays today', 'Visits may run late today', 'Because of [heavy rain], your groomer or walker may arrive late today. Thank you for waiting.', 1],
+    ['Update the app', 'Please update your app', 'A new version of the Wag & Tails app is ready on the Play Store. Update it for the latest fixes.', 1]
+  ],
+  partners: [
+    ['Busy days ahead', 'Busy weekend ahead', 'We expect many bookings on [Saturday and Sunday]. Go online to get more jobs.', 1],
+    ['Check working hours', 'Check your working hours', 'Open Account, then Working hours, and make sure your days and times are right.', 1],
+    ['Payout sent', 'Payouts are on the way', 'This week\'s payouts have been sent to your bank account. See the Earnings tab for your amount.', 1],
+    ['Payout delay', 'Payouts are delayed', 'This week\'s payouts will reach you by [date]. Sorry for the wait.', 1],
+    ['Training or meeting', 'Team meeting on [date]', 'Please join us at [time] at [place]. Reply in Support if you cannot come.', 1],
+    ['Holiday', 'No jobs on [date]', 'We are closed on [date]. Jobs already booked for other days stay the same.', 1],
+    ['Safety reminder', 'Safety first', 'Check the pet\'s care notes before you start, and call us if a pet looks unwell.', 1],
+    ['Update the app', 'Please update your app', 'A new version of the partner app is ready. Update it so you do not miss any jobs.', 1]
+  ]
+};
+const abId = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128; const h = [...b].map(x => x.toString(16).padStart(2, '0')).join(''); return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`; };
+const abNew = audience => ({audience, city: '', mode: '', important: audience === 'partners', title: '', body: '', phone: '', id: abId(), busy: false});
+S.ab = S.ab || abNew('customers');
+const abQ = () => ({audience: S.ab.audience, city: S.ab.city, mode: S.ab.mode, important: S.ab.audience === 'customers' && S.ab.important ? 1 : ''});
+const abProblem = () => { const f = S.ab; if (!f.title.trim() || !f.body.trim()) return 'Write a title and a message first.'; const gap = (f.title + ' ' + f.body).match(/\[[^\]]*\]/); return gap ? `Replace ${gap[0]} with your own words first.` : ''; };
+const AB_ST = {sending: ['Sending', 'warn'], sent: ['Sent', 'ok'], stopped: ['Stopped early', 'bad']};
+const abWho = x => (x.audience === 'partners' ? (x.partnerMode === 'grooming' ? 'Groomers' : x.partnerMode === 'walking' ? 'Walkers' : 'All partners') : 'Customers') + ' · ' + (x.city || 'all cities');
+function appBroadcastView() {
+  if (!APPS_ON) return appsOff();
+  const f = S.ab, cust = f.audience === 'customers';
+  return `<h2>App broadcasts</h2><p class="muted">Send one message to everyone who uses the app. It appears in the app's Notifications list, and as a pop-up on phones that allow it. This does not use WhatsApp, so no Meta approval is needed.</p>
+    <div class="row" role="group" aria-label="Who to send to">${[['customers', 'Customer app'], ['partners', 'Partner app']].map(([k, l]) => `<button type="button" class="chip ${f.audience === k ? 'on' : ''}" aria-pressed="${f.audience === k}" data-act="ab-aud" data-v="${k}">${l}</button>`).join('')}</div>
+    ${view('ab:' + JSON.stringify(abQ()), () => api('panel/broadcasts', {q: abQ()}), d => {
+      const mine = (d.templates || []).filter(t => t.audience === f.audience);
+      const who = cust ? (d.people === 1 ? 'customer' : 'customers') : (d.people === 1 ? 'partner' : 'partners');
+      return `${d.pushOn ? '' : '<p class="note">Pop-up notifications are switched off on the apps server, so messages will only show inside the app.</p>'}
+    <section class="card stack"><h3>1. Start from a template, or write your own</h3>
+      <div class="row" style="flex-wrap:wrap">${AB_READY[f.audience].map((t, i) => `<button type="button" class="chip" data-act="ab-tpl" data-v="${i}">${esc(t[0])}</button>`).join('')}</div>
+      ${mine.length ? `<p class="small muted">Your saved templates</p><div class="row" style="flex-wrap:wrap">${mine.map(t => `<span class="row" style="gap:2px"><button type="button" class="chip" data-act="ab-mine" data-id="${esc(t.id)}">${esc(t.title)}</button><button type="button" class="x" data-act="ab-tpl-del" data-id="${esc(t.id)}" data-confirm aria-label="Delete template ${esc(t.title)}">×</button></span>`).join('')}</div>` : ''}
+      <div class="field"><label for="ab-title">Title</label><input id="ab-title" type="text" maxlength="60" data-ab="title" value="${esc(f.title)}"><span class="small muted"><span id="ab-title-n">${f.title.length}</span> of 60</span></div>
+      <div class="field"><label for="ab-body">Message</label><textarea id="ab-body" rows="3" maxlength="240" data-ab="body">${esc(f.body)}</textarea><span class="small muted"><span id="ab-body-n">${f.body.length}</span> of 240. Replace anything in [brackets] with your own words.</span></div>
+      <div><button type="button" class="btn ghost sm" data-act="ab-save">Save as a template</button></div></section>
+    <section class="card stack"><h3>2. Who gets it</h3><div class="f3">
+      <div class="field"><label for="ab-city">City</label><select id="ab-city" data-chg="ab" data-k="city"><option value="">All cities</option>${cityOpts(f.city)}</select></div>
+      ${cust ? '' : `<div class="field"><label for="ab-mode">Partners</label><select id="ab-mode" data-chg="ab" data-k="mode">${[['', 'Groomers and walkers'], ['grooming', 'Groomers'], ['walking', 'Walkers']].map(([k, l]) => `<option value="${k}" ${f.mode === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`}</div>
+      ${cust ? `<label class="row" style="align-items:flex-start;gap:8px"><input type="checkbox" data-chg="ab" data-k="important" ${f.important ? 'checked' : ''} style="width:auto;margin-top:4px"><span>Important service notice<span class="small muted" style="display:block">Also reaches customers who switched off tips and offers. Use it for closures and delays, not for offers.</span></span></label>` : ''}
+      <p class="note"><b class="num">${d.people}</b> ${who} will get this message. <b class="num">${d.devices}</b> phone${d.devices === 1 ? '' : 's'} can show it as a pop-up.</p></section>
+    <section class="card stack"><h3>3. Check and send</h3>
+      <div class="tplbox"><b id="ab-pv-t">${esc(f.title || 'Title')}</b><div id="ab-pv-b" style="white-space:pre-line">${esc(f.body || 'Your message')}</div></div>
+      <div class="row" style="align-items:end;flex-wrap:wrap"><div class="field"><label for="ab-phone">Send a test to</label><input id="ab-phone" type="tel" placeholder="10-digit mobile" data-ab="phone" value="${esc(f.phone)}" style="max-width:180px"></div><button type="button" class="btn ghost" data-act="ab-test">Send test</button><span style="flex:1"></span>
+      <button type="button" class="btn" data-act="ab-send" data-confirm ${f.busy || !d.people ? 'disabled' : ''}>${f.busy ? 'Sending…' : `Send to ${d.people} ${who}`}</button></div>
+      <p class="small muted">The test number must already have an account in the ${cust ? 'customer' : 'partner'} app. A sent message cannot be taken back.</p></section>
+    <div class="row between"><h3>Past app broadcasts</h3><button type="button" class="btn ghost sm" data-act="ab-refresh">Refresh</button></div>
+    ${d.history.length ? `<div class="tablewrap"><table><thead><tr><th>When</th><th>Message</th><th>Sent to</th><th>People</th><th>Pop-ups sent</th><th>Status</th></tr></thead><tbody>${d.history.map(x => `<tr><td class="small">${when(x.createdAt)}<div class="muted">${esc(x.sentBy)}</div></td><td><b>${esc(x.title)}</b><div class="small muted">${esc(x.body)}</div></td><td class="small">${esc(abWho(x))}</td><td class="num">${x.recipients}</td><td class="num">${x.status === 'sending' ? '–' : `${x.pushed} of ${x.devices}`}</td><td><span class="pill ${(AB_ST[x.status] || ['', 'neu'])[1]}">${esc((AB_ST[x.status] || [x.status])[0])}</span></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Nothing sent yet.</p>'}`;
+    })}`;
+}
+document.addEventListener('input', e => {
+  const k = e.target.dataset && e.target.dataset.ab; if (!k) return;
+  S.ab[k] = e.target.value;
+  if (k === 'phone') return;
+  $(`#ab-${k}-n`).textContent = e.target.value.length;
+  $(k === 'title' ? '#ab-pv-t' : '#ab-pv-b').textContent = e.target.value || (k === 'title' ? 'Title' : 'Your message');
+});
+document.addEventListener('change', e => {
+  const t = e.target; if (!t.dataset || t.dataset.chg !== 'ab') return;
+  S.ab[t.dataset.k] = t.type === 'checkbox' ? t.checked : t.value; rerenderKeep();
+});
+
+ADMIN['app-broadcast'] = appBroadcastView;
 ADMIN.partners = partnersView;
 ADMIN.refunds = refundsView;
 ADMIN.payouts = payoutsView;
@@ -3372,7 +3444,7 @@ ADMIN.support = supportView;
 ADMIN.activity = () => activityView(S.actEntity);
 (function addTabs() {
   const i = TABS.findIndex(([k]) => k === 'apps');
-  TABS.splice(i + 1, 0, ['partners', 'Partners'], ['payouts', 'Partner payouts'], ['refunds', 'Refunds'], ['support', 'App support']);
+  TABS.splice(i + 1, 0, ['partners', 'Partners'], ['payouts', 'Partner payouts'], ['refunds', 'Refunds'], ['support', 'App support'], ['app-broadcast', 'App broadcasts']);
   const j = TABS.findIndex(([k]) => k === 'notifs');
   TABS.splice(j, 0, ['activity', 'Activity log']);
 })();
@@ -3495,6 +3567,21 @@ teamClick = async function (a, t, id, v) {
     case 'po-paid': await panelDo(`panel/payouts/batches/${id}/paid`, {reference: valOf('#pb-ref-' + id)}, 'Marked paid. Partners have been told.', () => { drop('po'); drop('pov'); rerenderKeep(); }); return true;
     case 'ms-save': await panelDo('panel/money', {defaultCommissionPct: valOf('#ms-pct'), commissionLimit: valOf('#ms-limit'), maxPartnerDiscountPct: valOf('#ms-disc'), partnerDiscountPartnerPct: valOf('#ms-share')}, 'Rules saved', () => { drop('pm-set'); rerenderKeep(); }); return true;
     case 'ms-reconcile': await panelDo('panel/money/reconcile', {}, 'Rechecked', () => { drop('po'); rerenderKeep(); }); return true;
+    case 'ab-aud': if (S.ab.audience !== v) S.ab = abNew(v); rerenderKeep(); return true;
+    case 'ab-tpl': { const x = AB_READY[S.ab.audience][Number(v)]; Object.assign(S.ab, {title: x[1], body: x[2], important: !!x[3]}); rerenderKeep(); return true; }
+    case 'ab-mine': { const c = C['ab:' + JSON.stringify(abQ())], x = c && c.data && c.data.templates.find(y => y.id === id); if (x) Object.assign(S.ab, {title: x.title, body: x.body, important: x.audience === 'partners' || !!x.important}); rerenderKeep(); return true; }
+    case 'ab-save': if (!S.ab.title.trim() || !S.ab.body.trim()) { toast('Write a title and a message first.'); return true; } await panelDo('panel/broadcasts/save-template', S.ab, 'Template saved', () => { drop('ab'); rerenderKeep(); }); return true;
+    case 'ab-tpl-del': await panelDo('panel/broadcasts/delete-template', {templateId: id}, 'Template deleted', () => { drop('ab'); rerenderKeep(); }); return true;
+    case 'ab-refresh': drop('ab'); rerenderKeep(); return true;
+    case 'ab-test': { const p = abProblem(); if (p) { toast(p); return true; } t.disabled = true; const r = await panelDo('panel/broadcasts/test', S.ab, ''); t.disabled = false; if (r) toast(r.devices ? 'Test sent. Check the phone.' : 'Sent to the app\'s Notifications list. This account has no phone set up for pop-ups.'); return true; }
+    case 'ab-send': {
+      const p = abProblem(); if (p) { toast(p); return true; } if (S.ab.busy) return true;
+      const f = S.ab; f.busy = true; rerenderKeep();
+      const r = await panelDo('panel/broadcasts/send', f, '');
+      f.busy = false;
+      if (r) { toast(r.repeated ? 'This message was already sent.' : `Sent to ${r.recipients} ${f.audience}.`); if (S.ab === f) S.ab = Object.assign(abNew(f.audience), {city: f.city, mode: f.mode}); }
+      drop('ab'); rerenderKeep(); setTimeout(() => { if (S.adminTab === 'app-broadcast' && S.view === 'admin') { drop('ab'); rerenderKeep(); } }, 5000);
+      return true; }
     case 'tk-filter': S.tk.status = v; rerenderKeep(); return true;
     case 'tk-open': S.ticketId = id; drop('tkd:' + id); rerenderKeep(); window.scrollTo(0, 0); return true;
     case 'tk-back': S.ticketId = null; drop('tk'); rerenderKeep(); return true;

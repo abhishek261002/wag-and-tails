@@ -32,7 +32,7 @@ export function TabBarIcon({ name, label, focused }: TabBarIconProps) {
 // Use `useTabBarStyle()` in the layouts: on Android (edge-to-edge) the system navigation buttons or gesture bar sit
 // at the bottom of the screen, and a fixed-height bar drawn there is overlapped by them. The hook adds the bottom
 // inset to the bar's height and padding, so the icons always sit above the system bar.
-const BAR_CONTENT_HEIGHT = 58;
+const BAR_CONTENT_HEIGHT = 62; // room for the icon, its label and the pip, so nothing is cut off
 export function useTabBarStyle() {
   const insets = useSafeAreaInsets();
   return {

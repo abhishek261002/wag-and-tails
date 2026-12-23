@@ -80,7 +80,7 @@ export default function EarningsScreen() {
   const label = (n: number) => `${n} ${unit}${n === 1 ? '' : 's'}`;
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Earnings</Text>
 

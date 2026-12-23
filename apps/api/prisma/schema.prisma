@@ -1582,6 +1582,28 @@ model CatalogImport {
 }
 
 // Which optional notifications a user wants. Transactional ones (booking status, payments, dues) are always sent.
+// A message the owner sent from the website panel to everyone in the customer app or the partner app.
+model AppBroadcast {
+  // Chosen by the page, one per message: sending the same id again does nothing.
+  id          String    @id @db.Uuid
+  audience    String // customers | partners
+  city        String?
+  partnerMode String?   @map("partner_mode") // grooming | walking
+  important   Boolean   @default(false)
+  title       String
+  body        String
+  status      String    @default("sending") // sending | sent | stopped
+  recipients  Int       @default(0)
+  devices     Int       @default(0)
+  pushed      Int       @default(0)
+  sentBy      String    @map("sent_by")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  finishedAt  DateTime? @map("finished_at")
+
+  @@index([createdAt])
+  @@map("app_broadcasts")
+}
+
 model NotificationPreference {
   userId    String   @id @map("user_id") @db.Uuid
   // Vaccination and grooming reminders for their pets.

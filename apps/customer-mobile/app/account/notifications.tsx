@@ -122,10 +122,10 @@ export default function NotificationsScreen() {
               </View>
               <View style={styles.prefRow}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.prefLabel}>Weekly pet-care tips</Text>
-                  <Text style={styles.prefHint}>One short tip a week</Text>
+                  <Text style={styles.prefLabel}>Care tips and offers</Text>
+                  <Text style={styles.prefHint}>A short tip each week, plus news and offers</Text>
                 </View>
-                <Switch value={prefs.tips} onValueChange={(v) => setPref('tips', v)} trackColor={{ true: colors.marigold }} accessibilityLabel="Care tips" />
+                <Switch value={prefs.tips} onValueChange={(v) => setPref('tips', v)} trackColor={{ true: colors.marigold }} accessibilityLabel="Care tips and offers" />
               </View>
               <Text style={styles.prefHint}>Booking updates and payment receipts are always sent.</Text>
             </View>

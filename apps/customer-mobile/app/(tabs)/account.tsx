@@ -48,7 +48,7 @@ export default function AccountScreen() {
   const addressCount = profile?.addresses?.length ?? 0;
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Account</Text>
 
