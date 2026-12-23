@@ -149,7 +149,7 @@ function wt_customer_index() {
 			continue;
 		}
 		$add( $p );
-		foreach ( array( 'name', 'email', 'address', 'pincode', 'city', 'altPhone', 'notes', 'editedBy', 'editedAt', 'mapLink' ) as $k ) {
+		foreach ( array( 'name', 'email', 'address', 'pincode', 'city', 'altPhone', 'notes', 'editedBy', 'editedAt', 'mapLink', 'lastCalled', 'lastRemark', 'lastOutcome', 'nextCall', 'nextCallNote', 'callCount' ) as $k ) {
 			if ( isset( $pr[ $k ] ) && '' !== $pr[ $k ] ) {
 				$idx[ $p ][ $k ] = $pr[ $k ];
 			}

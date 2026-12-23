@@ -1,6 +1,8 @@
-> **Plugin versions (27 Nov 2026).** This repo now holds **1.17.0**: the live site's 1.16.0 (downloaded 27 Nov) merged with the app connection (previously 1.15.0). Both grew from 1.13.0.
+> **Plugin versions (23 Dec 2026).** This repo holds **1.26.0**: the live site's **1.21.1** (downloaded 23 Dec) merged with our 1.25.0. It has everything both had.
 >
-> **Before installing on the live site:** check the live plugin is still 1.16.0 and unchanged since 27 Nov. If its developer has released anything newer, download it again and merge it first, or the install will remove their changes.
+> **Before installing on the live site:** check the live plugin still says 1.21.1 and nobody changed it since 23 Dec. If it is newer, download it again and merge it first, or the install will remove those changes.
+>
+> **Order for the live switch:** back up → deploy the API → install 1.26.0 with the app link still off → check → clear the VPS test data (`infra/vps/clear-test-data.sh`) → link the two sides.
 
 # Going live: website + apps integration
 
@@ -73,8 +75,8 @@ Build and publish new app versions (customer and partner) with the new screens (
 
 ## Switching it off (rollback)
 - Quick: remove the two lines from the VPS `apps/api/.env` (`WP_CONNECTOR_URL`, `WP_CONNECTOR_SECRET`) and restart. The apps run on their own again; the website runs as before. Nothing is deleted.
-- Website side: remove the two `define` lines from wp-config.php. The plugin keeps working exactly like 1.13 (the Connector refuses calls and sends nothing).
-- To return to the old plugin: upload the 1.13.0 zip. The extra `rev` column is harmless.
+- Website side: remove the two `define` lines from wp-config.php. The plugin keeps working as a normal website plugin (the Connector refuses calls and sends nothing).
+- To return to the old plugin: upload the 1.21.1 zip kept in `wp_latest_plugin_fromclient/`. The extra `rev` column is harmless.
 
 ## What to watch in the first week
 - `GET /api/v1/admin/wp/status`: `outbox.failed` must stay empty (writes to the website that gave up). A failed row can be resent with `POST /api/v1/admin/wp/outbox/:id/retry`.

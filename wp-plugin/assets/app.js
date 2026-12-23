@@ -83,7 +83,7 @@ const S = {
 const savedCity = ls('wt_city');
 if (savedCity === 'other' || (savedCity && db.cities.some(c => c.id === savedCity))) S.city = savedCity;
 const cityObj = id => db.cities.find(c => c.id === id);
-const isService = () => { const c = cityObj(S.city); return !!(c && c.service); };
+const isService = () => { if (!S.city) return db.cities.some(c => c.service); const c = cityObj(S.city); return !!(c && c.service); };
 const walkOn = () => { const c = cityObj(S.city); return !!(c && c.service && c.walking); };
 const cityName = id => id === 'all' ? 'All cities' : ((cityObj(id) || {}).name || id || '');
 const prod = id => db.products.find(p => String(p.id) === String(id));
@@ -170,7 +170,7 @@ function header() {
     <a class="brandmark" href="#home" aria-label="${esc(B.siteName)} home"><img src="${LOGO}" alt=""><span><b>Wag &amp; Tails</b><small>Home pet grooming</small></span></a>
     <nav class="nav" aria-label="Main">${navItems().map(([v, l]) => `<button class="${S.view === v ? 'on' : ''}" data-act="go" data-v="${v}">${l}</button>`).join('')}</nav>
     <div class="tools">
-      ${S.city && role !== 'staff' ? `<button class="chip city" data-act="city" title="Change city">${PIN}${esc(cn)}</button>` : ''}
+      ${role !== 'staff' ? `<button class="chip city" data-act="city" title="Change city">${PIN}${esc(S.city ? cn : 'Choose city')}</button>` : ''}
       ${dutyChip()}${cart}
       ${role === 'customer' ? `<button class="chip hide-m ${S.view === 'account' ? 'on' : ''}" data-act="go" data-v="account">My account · <span class="num">${S.points}</span> pts</button>` : ''}
       ${role ? `<button class="chip hide-m" data-act="logout">Log out</button>` : `<button class="chip hide-m" data-act="go" data-v="login">Login</button>`}
@@ -204,7 +204,7 @@ const LEGAL = [['privacy', 'Privacy policy'], ['terms', 'Terms & conditions'], [
 function footer() {
   return `<footer><div class="wrap">
     <div class="stack"><img src="${LOGO}" alt="Wag & Tails logo"><p class="muted">Professional pet grooming at your doorstep since 2022. Trained groomers, sanitised kits, pet-safe products.</p></div>
-    <div><h4>We groom in</h4><p class="small">${db.cities.filter(c => c.service).map(c => esc(c.name)).join(' · ')}</p></div>
+    <div><h4>We groom in</h4><p class="small">${db.cities.filter(c => c.service).map(c => (B.seo && B.seo.cityUrls && B.seo.cityUrls[c.id]) ? `<a href="${esc(B.seo.cityUrls[c.id])}">${esc(c.name)}</a>` : esc(c.name)).join(' · ')}</p></div>
     <div><h4>Explore</h4>${navItems().filter(([v]) => !['admin','staff'].includes(v)).map(([v, l]) => `<button data-act="go" data-v="${v}">${l}</button>`).join('')}${B.jobs ? '<button data-act="go" data-v="careers">Careers · We\'re hiring</button>' : ''}${role ? '' : '<button data-act="go" data-v="login">Login · My account</button>'}</div>
     ${LEGAL.length ? `<div><h4>Policies</h4>${LEGAL.map(([k, l]) => `<a href="${esc(B.legal[k])}">${l}</a>`).join('')}</div>` : ''}
   </div></footer>`;
@@ -244,6 +244,7 @@ async function addToCartRaw(id, label) {
     const j = await r.json();
     if (!j || j.error) { if (j && j.product_url) location.href = j.product_url; else toast('Could not add this item. Please try again.'); return false; }
     B.cartCount++; const cc = $('#cartcount'); if (cc) cc.textContent = B.cartCount;
+    try { const pp = prod(id) || catProd(id) || {}; const price = Number(pp.price || 0); if (window.fbq) fbq('track', 'AddToCart', {content_ids: [String(id)], content_name: pp.name || label || '', content_type: 'product', value: price, currency: 'INR'}); if (window.snaptr) snaptr('track', 'ADD_CART', {item_ids: [String(id)], price, currency: 'INR'}); } catch (x) { /* tracking only */ }
     toast((label ? label + ' added' : 'Added') + ' to cart.', B.cartUrl, 'View cart');
     return true;
   } catch (e) { toast('Could not add this item. Please try again.'); return false; }
@@ -358,16 +359,23 @@ function productModal() {
 function pvRedraw() { const m = $('#layer .modal'); if (m && PV) m.innerHTML = productModal(); }
 
 /* ---------- customer pages ---------- */
+function insPartner() { const v = (db.settings || {}).insPartner; return v === undefined ? 'Bajaj Insurance' : v; }
+function insFrom() { const v = (db.settings || {}).insFrom; return v === undefined ? 250 : Number(v) || 0; }
+function heroAct(v, icon, title, sub) {
+  return `<button class="hact" data-act="go" data-v="${v}"><span class="hact-ic" aria-hidden="true">${icon}</span><span class="hact-t"><b>${esc(title)}</b><span class="small">${esc(sub)}</span></span><span class="hact-go" aria-hidden="true">${IC.chev}</span></button>`;
+}
 function pageHome() {
   const svc = isService(), cn = cityName(S.city);
   const pk = db.packages.slice(0, 4);
   const hero = svc ? `
-    <div><p class="eyebrow">Home grooming in ${esc(cn)}</p>
-      <h1 style="margin-top:10px">A full salon groom, without leaving your living room.</h1>
-      <p class="lead">Our groomer arrives with a sanitised kit, pet-safe products and a calm pair of hands. Bath, haircut, nails, ears and a happy pet in about 90 minutes.</p>
-      <div class="row" style="margin-top:22px"><button class="btn honey" data-act="go" data-v="book">Book a groomer</button><button class="btn ghost" data-act="go" data-v="shop">Visit the store</button></div></div>
-    <div class="hero-card"><p class="eyebrow" style="color:#7A3A12">Packages in ${esc(cn)}</p>
-      ${pk.map(p => `<button class="pk" data-act="pick-pkg" data-id="${esc(p.id)}" aria-label="Book ${esc(p.name)}"><span><b>${esc(p.name)}</b><br><span class="small" style="color:#76624F">${esc(p.duration)} · ${p.pet === 'Both' ? 'Dogs & cats' : esc(p.pet) + 's'}</span></span><span style="text-align:right">${priceTag(p, S.city)}<br><span class="small go">Book →</span></span></button>`).join('')}
+    <div><p class="eyebrow">Wag &amp; Tails · ${S.city ? 'Home grooming in ' + esc(cn) : 'Home pet grooming'}</p>
+      <h1 style="margin-top:10px">Home pet grooming at your doorstep${S.city ? ' in ' + esc(cn) : ''}</h1>
+      <p class="lead">A full salon groom, without leaving your living room. Our groomer arrives with a sanitised kit, pet-safe products and a calm pair of hands. Bath, haircut, nails, ears and a happy pet in about 90 minutes.</p>
+</div>
+    <div class="hero-card hero-acts"><p class="eyebrow" style="color:#7A3A12">What would you like to do?</p>
+      ${heroAct('book', IC.book, 'Check out grooming packages', S.city && pk.length ? 'Prices for ' + cn + ' · book in 2 minutes' : 'Choose your city · book in 2 minutes')}
+      ${heroAct('insurance', IC.shield, 'Know more about pet insurance', insFrom() ? 'With ' + insPartner() + ' · from ₹' + insFrom() + '/month' : 'Cover for big vet bills')}
+      ${heroAct('shop', BAG, 'Shop pet products', 'Beds, food, shampoo & more')}
     </div>` : `
     <div><p class="eyebrow">Wag &amp; Tails pet store</p>
       <h1 style="margin-top:10px">Beds, jackets, food and shampoo, delivered across India.</h1>
@@ -388,10 +396,11 @@ function pageHome() {
     <div class="sechead"><div><p class="eyebrow">From the store</p><h2>Picked by our groomers</h2></div><button class="btn ghost" data-act="go" data-v="shop">See all products</button></div>
     <div class="products" style="padding-bottom:0">${feat.map(productCard).join('')}</div>
   </div></section>` : ''}
+  ${gmbSection()}${igSection()}
   <section class="block"><div class="wrap"><div class="band">
     <div style="max-width:560px"><p class="eyebrow">Pet insurance</p><h2 style="margin-top:6px">Vet bills, covered</h2><p class="muted" style="margin-top:8px">Fill a short form and our partner advisor will explain plans that fit your pet's age and breed.</p></div>
     <button class="btn" data-act="go" data-v="insurance">Know more about insurance</button></div>
-    <div style="margin-top:28px"><p class="eyebrow" style="margin-bottom:10px">Home grooming cities</p><div class="citylist">${db.cities.filter(c => c.service).map(c => `<span>${esc(c.name)}</span>`).join('')}</div></div>
+    <div style="margin-top:28px"><p class="eyebrow" style="margin-bottom:10px">Home grooming cities</p><div class="citylist">${db.cities.filter(c => c.service).map(c => (B.seo && B.seo.cityUrls && B.seo.cityUrls[c.id]) ? `<a href="${esc(B.seo.cityUrls[c.id])}">${esc(c.name)}</a>` : `<span>${esc(c.name)}</span>`).join('')}</div></div>
   </div></section>`;
 }
 
@@ -683,13 +692,29 @@ async function submitBooking() {
     if (booking.pointsUsed) S.points = Math.max(0, S.points - booking.pointsUsed);
     drop('me');
     Object.keys(SLOTC).forEach(k => delete SLOTC[k]);
-    S.lastBooking = booking; BK = null; go('booked');
+    S.lastBooking = booking; BK = null; trackBooking(booking); go('booked');
   } catch (e) {
     out.textContent = e.message; toast(e.message);
     if (/just booked|available time/i.test(e.message)) { Object.keys(SLOTC).forEach(k => delete SLOTC[k]); BK.start = ''; BK.slotLabel = ''; goStep(2); }
   }
   finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = label; } }
 }
+/** Ad tracking: one Schedule (Meta) / RESERVE (Snap) per confirmed booking, with value and city. */
+function trackBooking(b) {
+  try {
+    if (!b || !b.id) return;
+    let sent = []; try { sent = JSON.parse(localStorage.getItem('wt_tracked') || '[]'); } catch (x) { sent = []; }
+    if (sent.includes(b.id)) return;
+    const data = {value: Number(b.total || 0), currency: 'INR', content_name: pkgLabel(b), content_category: cityName(b.city), content_ids: [String(b.pkg || 'custom')]};
+    if (window.fbq) fbq('track', 'Schedule', data, {eventID: 'booking-' + b.id});
+    if (window.snaptr) snaptr('track', 'RESERVE', {price: data.value, currency: 'INR', transaction_id: b.id});
+    if (window.gtag) gtag('event', 'booking_confirmed', {value: data.value, currency: 'INR', city: data.content_category});
+    sent.push(b.id); try { localStorage.setItem('wt_tracked', JSON.stringify(sent.slice(-30))); } catch (x) { /* private mode */ }
+  } catch (x) { /* tracking must never break booking */ }
+}
+let wtBookSeen = false;
+const wtBookView = () => { try { if (!wtBookSeen && /^#book\b/.test(location.hash) && window.fbq) { wtBookSeen = true; fbq('track', 'ViewContent', {content_name: 'Booking page', content_category: cityName(S.city || '')}); } } catch (x) { /* ignore */ } };
+window.addEventListener('hashchange', wtBookView); setTimeout(wtBookView, 1500);
 function pageBooked() {
   const b = S.lastBooking; if (!b) return pageHome();
   const p = pkgObj(b.pkg);
@@ -750,7 +775,13 @@ function insFieldHtml(f) {
   return `<div class="field"${wide}><label for="${id}">${esc(f.label)}${req}</label>${input}</div>`;
 }
 function pageInsurance() {
-  return `<div class="wrap" style="padding-bottom:48px"><div class="pagehead"><p class="eyebrow">Pet insurance</p><h1>Protect your pet from big vet bills</h1><p class="muted">Share a few details and an insurance advisor will call you with plans that suit your pet. No obligation to buy.</p></div>
+  return `<div class="wrap" style="padding-bottom:48px"><div class="pagehead"><p class="eyebrow">Pet insurance${insPartner() ? ' · ' + esc(insPartner()) : ''}</p><h1>Pet insurance for dogs &amp; cats</h1><p class="lead" style="margin-top:6px">Protect your pet from big vet bills${insFrom() ? ', from ₹' + insFrom() + '/month' : ''}.</p><p class="muted">Share a few details and an insurance advisor will call you with plans that suit your pet. No obligation to buy.</p></div>
+  ${insPartner() || insFrom() ? `<div class="inspart" style="max-width:820px">
+    <div class="inspart-ic" aria-hidden="true">${IC.shield}</div>
+    <div class="inspart-t">${insPartner() ? `<p class="eyebrow">Our insurance partner</p><h2>${esc(insPartner())}</h2>` : ''}
+      <p class="muted small">Cover for illness, accidents and surgery for dogs and cats.</p></div>
+    ${insFrom() ? `<div class="inspart-price"><span class="small">Premium starting from</span><b>₹${insFrom()}<small>/month*</small></b></div>` : ''}
+  </div>${insFrom() ? '<p class="small muted" style="max-width:820px;margin-top:6px">*Indicative starting premium. Your actual premium depends on your pet\'s age, breed and the cover you choose.</p>' : ''}` : ''}
   <form class="card stack" data-form="ins" style="max-width:820px;margin-top:16px" novalidate>
     <input class="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
     <div class="f2">${db.insFields.map(insFieldHtml).join('')}</div>
@@ -830,7 +861,7 @@ function pageAccount() {
         ${myDetailsCard(d.profile)}
         <div class="card"><h3>My bookings</h3>${d.bookings.map(b => { const p = pkgObj(b.pkg); const cl = cityObj(b.city); return `<div class="mini"><div><b>${esc(pkgLabel(b))}</b> · ${esc(b.petType)}, ${esc(b.breed)}<div class="small muted">${fmtDate(b.date)}, ${esc(b.slot)} · ${esc(cityName(b.city))} · <span class="num">${esc(b.id)}</span></div>
           ${b.status === 'Cancelled' ? `<div class="small" style="color:var(--bad)">${esc(b.cancelReason || '')}</div>` : ''}${b.status === 'Completed' && cl && cl.reviewLink ? `<a class="small" href="${esc(cl.reviewLink)}" target="_blank" rel="noopener">Leave a review</a>` : ''}
-          ${b.complaintRef && !b.complaintClosed ? `<div class="small"><span class="pill warn">Complaint ${esc(b.complaintRef)} open</span></div>` : b.cmpLeft > 0 ? `<div><button class="linkbtn small" data-act="cmp-for" data-id="${esc(b.id)}">Not happy? Raise a complaint${redoCity(b.city) ? ' (free redo)' : ''}</button></div>` : ''}</div>
+          ${b.status === 'Completed' ? fbBlock(b) : ''}${b.complaintRef && !b.complaintClosed ? `<div class="small"><span class="pill warn">Complaint ${esc(b.complaintRef)} open</span></div>` : b.cmpLeft > 0 ? `<div><button class="linkbtn small" data-act="cmp-for" data-id="${esc(b.id)}">Not happy? Raise a complaint${redoCity(b.city) ? ' (free redo)' : ''}</button></div>` : ''}</div>
           <div style="text-align:right">${pill(b.status)}<div class="num"><b>${money(b.total)}</b></div>${b.ptsEarned && !b.ptsReversed ? `<div class="small plus">+${b.ptsEarned} pts</div>` : ''}${b.pointsUsed ? `<div class="small minus">−${b.pointsUsed} pts used</div>` : ''}<div style="margin-top:4px"><button class="linkbtn small" data-act="mb-open" data-id="${esc(b.id)}">${['Confirmed', 'Rescheduled'].includes(b.status) ? 'Manage' : 'Details'}</button>${b.status === 'Completed' || b.status === 'Cancelled' ? ` · <button class="linkbtn small" data-act="mb-again" data-id="${esc(b.id)}">Book again</button>` : ''}</div></div></div>`; }).join('') || '<p class="muted" style="margin-top:8px">No bookings yet.</p>'}</div>
         ${appPrompt()}
         <div class="card"><h3>My orders</h3>${d.orders.map(o => `<div class="mini"><div><a href="${esc(o.url)}"><b class="num">${esc(o.id)}</b></a> <span class="small muted">${esc(o.date)}</span><div class="small muted">${o.items.map(i => esc(i.name) + ' × ' + i.qty).join(', ')}</div></div>
@@ -865,11 +896,13 @@ function deskCard(b) {
     ${(b.priceLog || []).length ? `<p class="small"><b>Price changed</b> ${b.priceLog.map(l => `${money(l.from)} → ${money(l.to)} (${esc(l.reason)} · ${esc(l.by)})`).join('; ')}</p>` : ''}
     ${b.balanceDue ? `<p class="small" style="color:var(--warn)"><b>Balance due ${money(b.balanceDue)}</b> · collect the difference</p>` : ''}
     ${b.extraDiscount ? `<p class="small" style="color:var(--ok)"><b>Discount −${money(b.extraDiscount)}</b> (was ${money(b.totalBefore)}) · ${esc(b.discountReason || '')}${b.discountBy ? ' · by ' + esc(b.discountBy) : ''}</p>` : ''}
+    ${crmStrip(b)}
     <div class="row between deskacts">
       <div class="row">${appsBtn(b)}${open ? `<button class="btn sm" data-act="desk-complete" data-id="${esc(b.id)}">Mark complete</button><button class="btn ghost sm" data-act="desk-resched" data-id="${esc(b.id)}">Reschedule</button><button class="btn danger sm" data-act="desk-cancel" data-id="${esc(b.id)}">Cancel</button>` : ''}
         ${b.status === 'Completed' && b.redoLeft > 0 ? `<button class="btn ghost sm" data-act="desk-redo" data-id="${esc(b.id)}" title="Available for ${redoDays(b.redoLeft)} more">Redo service <span class="small muted">(${redoDays(b.redoLeft)} left)</span></button>` : ''}
         ${['Confirmed','Rescheduled','Completed'].includes(b.status) && !b.redo ? `<button class="btn ghost sm" data-act="desk-disc" data-id="${esc(b.id)}">${b.extraDiscount ? 'Edit discount' : 'Give discount'}</button>` : ''}
-        ${b.status !== 'Cancelled' && b.status !== 'Pending payment' ? `<button class="btn ghost sm" data-act="desk-edit" data-id="${esc(b.id)}">Change date / price</button>` : ''}
+        ${b.status !== 'Cancelled' && b.status !== 'Pending payment' ? `<button class="btn ghost sm" data-act="desk-edit" data-id="${esc(b.id)}">Edit booking</button>` : ''}
+        <button class="btn ghost sm" data-act="crm-call" data-t="booking" data-id="${esc(b.id)}">Log call</button><button class="btn ghost sm" data-act="crm-hist" data-t="booking" data-id="${esc(b.id)}">History</button>
         <button class="btn ghost sm" data-act="bk-view" data-id="${esc(b.id)}">Details</button></div>
       <div class="row">${b.status !== 'Cancelled' && b.status !== 'Pending payment' && !b.redo ? `<label class="small" for="pm-${esc(b.id)}"><b>Payment received</b></label><select id="pm-${esc(b.id)}" data-chg="pay-mode" data-id="${esc(b.id)}"><option value="">Not yet</option>${['Online','Cash'].map(m => `<option ${b.payMode === m ? 'selected' : ''}>${m}</option>`).join('')}</select>` : ''}
         ${b.status === 'Completed' ? (rv ? `<a class="btn honey sm" href="${esc(rv)}" target="_blank" rel="noopener" data-act="review" data-id="${esc(b.id)}">${b.reviewAt ? 'Send review link again' : 'Take review'}</a>` : `<button class="btn honey sm" data-act="review-missing" data-id="${esc(b.city)}">Take review</button>`) : ''}</div></div>
@@ -947,10 +980,31 @@ function discCalc() {
   const amt = Math.min(before, Math.round(pct ? before * Math.min(100, v) / 100 : v));
   $('#dd-new').textContent = amt ? `${money(before - amt)} (−${money(amt)})` : money(before);
 }
+const EDIT_KEYS = ['name','phone','email','address','pincode','mapLink','petName','petType','breed','gender','age','aggression','notes','pkg','customName'];
+function editDetailsFields(b) {
+  const pk = db.packages.filter(p => !p.pet || p.pet === 'Both' || p.pet === b.petType || true);
+  return `<div class="f2" style="margin-top:10px">
+    <div class="field"><label for="ed-name">Customer name</label><input id="ed-name" name="d_name" type="text" value="${esc(b.name || '')}"></div>
+    <div class="field"><label for="ed-phone">Mobile</label><input id="ed-phone" name="d_phone" type="tel" inputmode="numeric" value="${esc(b.phone || '')}"></div>
+    <div class="field"><label for="ed-email">Email</label><input id="ed-email" name="d_email" type="email" value="${esc(b.email || '')}"></div>
+    <div class="field"><label for="ed-pin">Pincode</label><input id="ed-pin" name="d_pincode" type="text" inputmode="numeric" maxlength="6" value="${esc(b.pincode || '')}"></div></div>
+    <div class="field"><label for="ed-addr">Address</label><textarea id="ed-addr" name="d_address" rows="2">${esc(b.address || '')}</textarea></div>
+    <div class="field"><label for="ed-map">Google Maps link</label><input id="ed-map" name="d_mapLink" type="url" value="${esc(b.mapLink || (typeof b.lat === 'number' ? `https://www.google.com/maps?q=${b.lat},${b.lng}` : ''))}"></div>
+    <div class="f2"><div class="field"><label for="ed-pn">Pet name</label><input id="ed-pn" name="d_petName" type="text" value="${esc(b.petName || '')}"></div>
+    <div class="field"><label for="ed-pt">Pet type</label><select id="ed-pt" name="d_petType">${['Dog','Cat'].map(t => `<option ${b.petType === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    <div class="field"><label for="ed-br">Breed</label><input id="ed-br" name="d_breed" type="text" list="ed-breeds" value="${esc(b.breed || '')}"><datalist id="ed-breeds">${[...(db.breeds.Dog || []), ...(db.breeds.Cat || [])].map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>
+    <div class="field"><label for="ed-g">Gender</label><select id="ed-g" name="d_gender">${['Male','Female'].map(t => `<option ${b.gender === t ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    <div class="field"><label for="ed-age">Age</label><input id="ed-age" name="d_age" type="text" value="${esc(b.age || '')}"></div>
+    <div class="field"><label for="ed-ag">Temperament</label><select id="ed-ag" name="d_aggression">${AGGRESSION.map(t => `<option ${b.aggression === t ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+    ${b.custom ? `<div class="field"><label for="ed-cn">Service name</label><input id="ed-cn" name="d_customName" type="text" value="${esc(b.pkgName || '')}"></div>` : `<div class="field"><label for="ed-pk">Package</label><select id="ed-pk" name="d_pkg">${pk.map(p => `<option value="${esc(p.id)}" ${b.pkg === p.id ? 'selected' : ''}>${esc(p.name)}${p.pet ? ' · ' + esc(p.pet) : ''}</option>`).join('')}</select><span class="small muted">Changing the package does not change the price. Set the price below if needed.</span></div>`}</div>
+    <div class="field"><label for="ed-notes">Booking note</label><textarea id="ed-notes" name="d_notes" rows="2" placeholder="Anything the groomer should know">${esc(b.notes || '')}</textarea></div>`;
+}
 function editModal(b) {
   const open = ['Confirmed', 'Rescheduled'].includes(b.status);
-  openModal(`<form class="stack" data-form="desk-edit" data-id="${esc(b.id)}" novalidate><div class="row between"><h3>Change date or price</h3><button type="button" class="x" data-act="close" aria-label="Close">×</button></div>
+  openModal(`<form class="stack" data-form="desk-edit" data-id="${esc(b.id)}" novalidate><div class="row between"><h3>Edit booking</h3><button type="button" class="x" data-act="close" aria-label="Close">×</button></div>
     <p class="muted">${esc(b.id)} · ${esc(b.name)} · ${esc(pkgLabel(b))} · now ${fmtDate(b.date)}, ${esc(b.slot)} · ${money(b.total)}</p>
+    <details class="editsec" open><summary><b>Customer, pet &amp; package</b></summary>${editDetailsFields(b)}</details>
+    <h4 class="edith">Date, time &amp; price</h4>
     <div class="f2"><div class="field"><label for="de-d">Date</label><input id="de-d" name="date" type="date" value="${esc(b.date)}" data-chg="edit-slots"></div>
     <div class="field"><label for="de-s">Time</label><select id="de-s" name="start"><option value="">Loading…</option></select></div></div>
     <div class="f2"><div class="field"><label for="de-p">Price (₹)</label><input id="de-p" name="price" type="number" min="0" step="1" inputmode="numeric" value="${esc(b.total)}"><span class="small muted">Raise or lower the amount the customer pays.${b.extraDiscount ? ' This replaces the current discount.' : ''}</span></div>
@@ -1308,6 +1362,7 @@ const ADMIN = {
     return `<h2>Settings</h2>
     <form class="card stack" data-form="settings">
       <h3>Tracking pixels</h3><p class="small muted">Added at the end of the &lt;head&gt; on every page of the website. Leave empty to switch it off.</p>
+      <div class="field" style="max-width:420px"><label for="s-meta">Meta (Facebook) Pixel / dataset ID</label><input id="s-meta" name="metaPixel" type="text" inputmode="numeric" value="${esc(s.metaPixel || '')}" placeholder="e.g. 276985547779419" autocomplete="off"><span class="small muted">Sends PageView, booking (Schedule), add to cart, checkout and purchase events.</span></div>
       <div class="field" style="max-width:420px"><label for="s-snap">Snap Pixel ID</label><input id="s-snap" name="snapPixel" type="text" value="${esc(s.snapPixel || '')}" placeholder="e.g. 9e5ce34c-f910-4a26-af7e-74c2ba8a2ac8" autocomplete="off"></div>
       <h3>Booking alerts</h3><p class="small muted">Every new booking, walk request and insurance enquiry is sent to this email and WhatsApp number.</p>
       <div class="f2"><div class="field"><label for="s-ne">Alert email</label><input id="s-ne" name="notifyEmail" type="email" value="${esc(s.notifyEmail)}"></div>
@@ -1622,7 +1677,9 @@ document.addEventListener('submit', async e => {
       const body = {action: 'edit', reason: fd.reason || '', notify: !!fd.notify};
       if (fd.date && fd.start && (fd.date !== b.date || fd.start !== b.start || fd.customTime)) { body.date = fd.date; body.start = fd.start; if (fd.customTime) body.customTime = 1; }
       if (fd.price !== '' && Number(fd.price) !== Number(b.total)) body.price = fd.price;
-      if (!body.date && body.price === undefined) { $('#m-err').textContent = 'Change the date, time or price first.'; break; }
+      const det = {}; EDIT_KEYS.forEach(k => { if (('d_' + k) in fd) { const nv = String(fd['d_' + k]).trim(); const ov = String((k === 'customName' ? b.pkgName : k === 'mapLink' ? (b.mapLink || (typeof b.lat === 'number' ? `https://www.google.com/maps?q=${b.lat},${b.lng}` : '')) : b[k]) ?? '').trim(); if (nv !== ov) det[k] = nv; } });
+      if (Object.keys(det).length) body.details = det;
+      if (!body.date && body.price === undefined && !body.details) { $('#m-err').textContent = 'Nothing has changed yet.'; break; }
       if (body.price !== undefined && String(fd.reason || '').trim().length < 3) { $('#m-err').textContent = 'Write the reason for the price change.'; break; }
       busy(true); await deskAct(f.dataset.id, body, 'Booking updated'); busy(false); break; }
     case 'desk-resched': if (!fd.start) { $('#m-err').textContent = 'Choose a new time.'; break; } busy(true); await deskAct(f.dataset.id, Object.assign({action: 'reschedule'}, fd), 'Rescheduled to ' + fmtDate(fd.date)); busy(false); break;
@@ -1634,7 +1691,7 @@ document.addEventListener('submit', async e => {
     case 'me-delete': { if (String(fd.confirm || '').trim().toUpperCase() !== 'DELETE') { $('#del-err').textContent = 'Type DELETE to confirm.'; break; } const r = await send('me/delete', {confirm: 'DELETE'}, '#del-err'); if (r) { alert('Your account has been deleted.'); location.hash = 'home'; location.reload(); } break; }
     case 'client-save': { const ph = f.dataset.phone || String(fd.phone || '').replace(/\D/g, '').slice(-10); if (!/^[6-9]\d{9}$/.test(ph)) { $('#m-err').textContent = 'Enter a valid 10-digit mobile.'; break; } const body = {name: fd.name, email: fd.email, altPhone: fd.altPhone, address: fd.address, pincode: fd.pincode, city: fd.city, notes: fd.notes, pets: readPets(fd, 'pet_')}; const r = await send('clients/' + ph, body, '#m-err'); if (r) { closeLayer(); drop('clients'); rerenderKeep(); toast('Customer details saved'); } break; }
     case 'desk-disc': { if (!(Number(fd.value) > 0)) { $('#m-err').textContent = 'Enter the discount.'; break; } if (String(fd.reason || '').trim().length < 3) { $('#m-err').textContent = 'Write the reason for this discount.'; break; } busy(true); await deskAct(f.dataset.id, {action: 'discount', kind: fd.kind, value: fd.value, reason: fd.reason}, 'Discount saved'); busy(false); break; }
-    case 'desk-add': { if (!fd.start) { $('#m-err').textContent = 'Choose a date and time.'; break; } const r = await send('desk/bookings', fd, '#m-err'); if (r) { closeLayer(); S.deskFilter = r.past ? 'all' : 'upcoming'; drop('desk'); drop('dash'); rerenderKeep(); toast(r.past && !fd.notifyPast ? `Booking ${r.booking.id} saved (past date, customer not messaged).` : `Booking ${r.booking.id} saved. Customer notified.`); } break; }
+    case 'desk-add': { if (!fd.start) { $('#m-err').textContent = 'Choose a date and time.'; break; } const r = await send('desk/bookings', fd, '#m-err'); if (r) { closeLayer(); S.deskFilter = r.past ? 'all' : 'upcoming'; drop('desk'); drop('dash'); rerenderKeep(); toast(r.past && !fd.notifyPast ? `Booking ${r.booking.id} saved (past date, customer not messaged).` : `Booking ${r.booking.id} saved. Customer notified.`); if (S.bookLead) { const lid = S.bookLead; S.bookLead = null; api('desk/leads', {method: 'POST', body: {id: lid, markBooked: 1, bookingRef: r.booking.id}}).then(() => { crmDrop(); rerenderKeep(); toast(`Lead ${lid} marked as booked (${r.booking.id})`); }).catch(() => {}); } } break; }
     /* admin: config */
     case 'pkg': { const prices = Object.fromEntries(db.cities.map(c => [c.id, Number(fd.price) || 0])); const mrp = Object.fromEntries(db.cities.map(c => [c.id, Number(fd.mrp) || 0])); db.packages.push({id: 'pk' + Date.now().toString(36), name: fd.name, pet: fd.pet, duration: fd.duration || '', items: (fd.items || '').split('\n').map(s => s.trim()).filter(Boolean), prices, mrp}); cfg('Package added. Adjust city prices in the table.'); break; }
     case 'city': { const cid = fd.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); if (!cid || db.cities.some(c => c.id === cid)) { toast('That city is already listed'); break; } db.cities.push({id: cid, name: fd.name.trim(), service: true, walking: false, reviewLink: ''}); db.packages.forEach(p => { const vals = Object.values(p.prices).map(Number).filter(Boolean); p.prices[cid] = vals.length ? Math.min(...vals) : 0; if (p.mrp && !Array.isArray(p.mrp)) { const mv = Object.values(p.mrp).map(Number).filter(Boolean); p.mrp[cid] = mv.length ? Math.min(...mv) : 0; } }); cfg('City added. Check its prices in Packages.'); break; }
@@ -1649,6 +1706,7 @@ document.addEventListener('submit', async e => {
       s.maxDaysAhead = Number(fd.maxDaysAhead) || 45; s.slotStep = Math.max(15, Number(fd.slotStep) || 30); s.bufferMins = Math.max(0, Number(fd.bufferMins) || 0); s.leadMins = Math.max(0, Number(fd.leadMins) || 0);
       s.redoCities = db.cities.filter(c => fd['redo_' + c.id] !== undefined).map(c => c.id);
       s.snapPixel = String(fd.snapPixel || '').trim();
+      s.metaPixel = String(fd.metaPixel || '').replace(/\D/g, '');
       s.waTemplates = {}; Object.keys(fd).filter(x => x.startsWith('tpl_')).forEach(x => { if (fd[x].trim()) s.waTemplates[x.slice(4)] = fd[x].trim(); });
       saveConfig('Settings saved', true); break; }
     case 'bp-import': {
@@ -2182,9 +2240,9 @@ function clientsView() {
       ${all ? `<div class="field"><label for="cl-city">City</label><select id="cl-city" data-chg="cl-f" data-k="city"><option value="all">All cities</option>${db.cities.map(c => `<option value="${esc(c.id)}" ${S.cl.city === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>` : ''}
       <div class="field"><label for="cl-sort">Sort</label><select id="cl-sort" data-chg="cl-f" data-k="sort">${[['last','Last booking'],['name','Name'],['spent','Total spent']].map(([k, l]) => `<option value="${k}" ${S.cl.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <button class="btn honey sm" data-act="cl-new">Add customer</button></div></div>
-    ${view(clKey(), () => api('clients', {q: S.cl}), d => `<p class="small muted">${d.total} customer${d.total === 1 ? '' : 's'}${S.cl.q ? ' found' : ''}. Tap a customer to see and edit their details.</p>
-      <div class="tablewrap"><table class="clickrows"><thead><tr><th>Customer</th><th>City</th><th>Pets</th><th class="r">Bookings</th><th class="r">Spent</th><th>Last booking</th></tr></thead><tbody>
-      ${d.list.map(c => `<tr data-act="cl-open" data-id="${esc(c.phone)}" tabindex="0"><td><b>${esc(c.name || '—')}</b>${c.registered ? ' <span class="pill ok">Account</span>' : ''}<div class="small num">${esc(c.phone)}</div><div class="small muted">${esc(c.email || '')}</div></td><td>${esc(cityName(c.city) || '—')}</td><td class="small">${(c.pets || []).map(p => esc([p.name, p.breed].filter(Boolean).join(' · '))).join('<br>') || '—'}</td><td class="r num">${c.bookings}</td><td class="r num">${money(c.spent)}</td><td class="num small">${c.last ? fmtDate(c.last) : '—'}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No customers match.</td></tr>'}</tbody></table></div>
+    ${view(clKey(), () => api('clients', {q: S.cl}), d => (S.clList = d.list, '') + `<p class="small muted">${d.total} customer${d.total === 1 ? '' : 's'}${S.cl.q ? ' found' : ''}. Tap a customer to see and edit their details.</p>
+      <div class="tablewrap"><table class="clickrows"><thead><tr><th>Customer</th><th>City</th><th>Pets</th><th class="r">Bookings</th><th class="r">Spent</th><th>Last booking</th><th>Calls</th></tr></thead><tbody>
+      ${d.list.map(c => `<tr data-act="cl-open" data-id="${esc(c.phone)}" tabindex="0"><td><b>${esc(c.name || '—')}</b>${c.registered ? ' <span class="pill ok">Account</span>' : ''}<div class="small num">${esc(c.phone)}</div><div class="small muted">${esc(c.email || '')}</div></td><td>${esc(cityName(c.city) || '—')}</td><td class="small">${(c.pets || []).map(p => esc([p.name, p.breed].filter(Boolean).join(' · '))).join('<br>') || '—'}</td><td class="r num">${c.bookings}</td><td class="r num">${money(c.spent)}</td><td class="num small">${c.last ? fmtDate(c.last) : '—'}</td><td class="crmcell">${custCrmCell(c)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No customers match.</td></tr>'}</tbody></table></div>
       ${d.pages > 1 ? `<div class="row" style="justify-content:center">${d.page > 1 ? `<button class="btn ghost sm" data-act="cl-page" data-v="${d.page - 1}">‹ Previous</button>` : ''}<span class="small muted">Page ${d.page} of ${d.pages}</span>${d.page < d.pages ? `<button class="btn ghost sm" data-act="cl-page" data-v="${d.page + 1}">Next ›</button>` : ''}</div>` : ''}`)}`;
 }
 function pageClients() {
@@ -2364,9 +2422,9 @@ const evFrom = e => { const ps = (e.passes || []).map(p => Number(p.price)).filt
 function eventCard(e) {
   const d = evDay(e);
   return `<article class="evcard"><button class="evimg" data-act="ev-open" data-id="${esc(e.id)}" aria-label="${esc(e.title)}">${e.img ? `<img src="${esc(e.img)}" alt="" loading="lazy">` : PAW}<span class="evdate"><b>${d.d}</b>${esc(d.m)}</span></button>
-    <div class="body stack" style="gap:6px"><div class="row" style="gap:6px"><span class="tag">${esc(cityName(e.city))}</span>${e.soldOut ? '<span class="pill bad">Sold out</span>' : !e.open ? '<span class="pill neu">Sales closed</span>' : ''}</div>
+    <div class="body stack" style="gap:6px"><div class="row" style="gap:6px"><span class="tag">${esc(cityName(e.city))}</span>${e.soldOut ? '<span class="pill bad">Sold out</span>' : e.soon ? '<span class="pill ok">Coming soon</span>' : !e.open ? '<span class="pill neu">Sales closed</span>' : ''}</div>
     <h3 style="font-size:1.1rem">${esc(e.title)}</h3><p class="small muted">${esc(e.when)} · ${esc(e.venue)}</p>
-    <div class="row between" style="margin-top:auto"><b>${evFrom(e)}</b><button class="btn sm" data-act="ev-open" data-id="${esc(e.id)}">${e.open && !e.soldOut ? 'Get passes' : 'View'}</button></div></div></article>`;
+    <div class="row between" style="margin-top:auto"><b>${evFrom(e)}</b><button class="btn sm" data-act="ev-open" data-id="${esc(e.id)}">${e.open && !e.soldOut ? 'Get passes' : 'View'}</button></div>${e.soon ? `<p class="small" style="color:var(--ok)">Tickets live ${esc(e.opensAt)}</p>` : ''}</div></article>`;
 }
 function pageEvents() {
   return `<div class="wrap" style="padding-bottom:56px">${view('events', () => api('events'), d => {
@@ -2391,9 +2449,11 @@ function eventDetail(e) {
       <div class="evmeta"><div><b>When</b><span>${esc(e.when)}</span></div><div><b>Where</b><span>${esc(e.venue)}${e.address ? '<br>' + esc(e.address) : ''}${e.map ? `<br><a href="${esc(e.map)}" target="_blank" rel="noopener">Open in Maps</a>` : ''}</span></div></div>
       ${e.desc ? `<div class="prose">${esc(e.desc).split(/\n{2,}/).map(x => `<p>${x.replace(/\n/g, '<br>')}</p>`).join('')}</div>` : ''}
     </div>
-    <form class="card stack evbuy" data-form="ev-buy" data-id="${esc(e.id)}" novalidate><h3>${can ? 'Get your passes' : e.soldOut ? 'Sold out' : 'Pass sales are closed'}</h3>
-      ${(e.passes || []).map(p => { const q = Number(S.evQty[p.id]) || 0, out = p.left === 0; const lim = Math.min(p.max, p.left === null ? p.max : p.left);
-        return `<div class="passrow"><div><b>${esc(p.name)}</b>${p.desc ? `<div class="small muted">${esc(p.desc)}</div>` : ''}<div class="small"><b>${p.price > 0 ? money(p.price) : 'Free'}</b>${p.left !== null && p.left <= 20 && p.left > 0 ? ` · <span style="color:var(--bad)">only ${p.left} left</span>` : ''}${out ? ' · <span class="muted">Sold out</span>' : ''}</div></div>
+    <form class="card stack evbuy" data-form="ev-buy" data-id="${esc(e.id)}" novalidate><h3>${can ? 'Get your passes' : e.soldOut ? 'Sold out' : e.soon ? 'Tickets coming soon' : 'Pass sales are closed'}</h3>
+      ${e.soon ? `<p class="note">Tickets go live on <b>${esc(e.opensAt)}</b>. Come back then to book.</p>` : ''}
+      ${(e.passes || []).map(p => { const q = Number(S.evQty[p.id]) || 0, st = p.state || (p.left === 0 ? 'out' : 'on'), out = st !== 'on'; const lim = Math.min(p.max, p.left === null ? p.max : p.left);
+        const tag = st === 'out' ? 'Sold out' : st === 'ended' ? 'Closed' : st === 'later' ? 'Opens after ' + esc(p.after) : '';
+        return `<div class="passrow"><div><b>${esc(p.name)}</b>${p.desc ? `<div class="small muted">${esc(p.desc)}</div>` : ''}<div class="small"><b>${p.price > 0 ? money(p.price) : 'Free'}</b>${st === 'on' && p.left !== null && p.left <= 20 && p.left > 0 ? ` · <span style="color:var(--bad)">only ${p.left} left</span>` : ''}${tag ? ' · <span class="muted">' + tag + '</span>' : ''}${st === 'on' && p.until ? ` · <span class="muted">till ${esc(p.until)}</span>` : ''}</div></div>
         ${can && !out ? `<div class="stepper"><button type="button" data-act="ev-q" data-id="${esc(p.id)}" data-v="-1" aria-label="One less ${esc(p.name)}" ${q ? '' : 'disabled'}>−</button><span class="num" aria-live="polite">${q}</span><button type="button" data-act="ev-q" data-id="${esc(p.id)}" data-v="1" data-max="${lim}" aria-label="One more ${esc(p.name)}" ${q >= lim ? 'disabled' : ''}>+</button></div>` : ''}</div>`; }).join('')}
       ${can ? `<div class="f2">
         <div class="field"><label for="ev-name">Your name <span class="req">*</span></label><input id="ev-name" name="name" type="text" autocomplete="name" value="${esc(pr.name || u.name || '')}"></div>
@@ -2457,8 +2517,10 @@ function evForm(e) {
     <div class="field"><label for="ef-desc">About the event (what happens, what to bring, rules)</label><textarea id="ef-desc" name="desc" rows="5">${esc(e.desc || '')}</textarea></div>
     <div class="f3"><div class="field"><label for="ef-imgf">Poster or photo</label><input id="ef-imgf" type="file" accept="image/*" data-chg="ef-upload"><input type="hidden" name="img" id="ef-img" value="${esc(e.img || '')}">${e.img ? `<img src="${esc(e.img)}" alt="" style="max-width:160px;border-radius:10px;margin-top:6px">` : ''}</div>
       <div class="field"><label for="ef-status">Status</label><select id="ef-status" name="status">${Object.entries(EVST).map(([k, v]) => `<option value="${k}" ${e.status === k ? 'selected' : ''}>${v[0]}</option>`).join('')}</select><span class="small muted">Draft is hidden. On sale shows on the website.</span></div>
-      <div class="field"><label for="ef-sales">Stop selling after (optional)</label><input id="ef-sales" name="salesEnd" type="date" value="${esc(e.salesEnd || '')}"></div></div>
-    <h4>Pass types</h4><p class="small muted">Quantity is the total available (0 = no limit). "Max per order" limits how many one person can buy.</p>
+      <div class="field"><label for="ef-sales">Stop selling after (optional)</label><input id="ef-sales" name="salesEnd" type="date" value="${esc(e.salesEnd || '')}"></div>
+      <div class="field"><label for="ef-sstart">Tickets go live at (optional)</label><input id="ef-sstart" name="salesStart" type="datetime-local" value="${esc(e.salesStart || '')}"><span class="small muted">Before this, the event shows as "Coming soon".</span></div>
+      <div class="field"><label for="ef-cap">Total people allowed (0 = no limit)</label><input id="ef-cap" name="cap" type="number" min="0" value="${esc(e.cap || 0)}"></div></div>
+    <h4>Pass types</h4><p class="small muted">Quantity is the total available (0 = no limit). "Max per order" limits how many one person can buy. "People per pass" is for group passes. "Sell until" closes a pass (e.g. Early Bird); "Opens after" keeps a pass hidden until another one closes or sells out.</p>
     <div id="ef-passes" class="stack" style="gap:8px">${(e.passes || []).map((p, i) => passRowEdit(p, i)).join('')}</div>
     <div><button type="button" class="btn ghost sm" data-act="ef-addpass">+ Add pass type</button></div>
     <div class="err" id="ef-err" role="alert"></div><div class="row"><button class="btn" type="submit">${e.id ? 'Save changes' : 'Create event'}</button></div></form>`;
@@ -2467,7 +2529,10 @@ function passRowEdit(p, i) {
   return `<div class="f3 passedit" data-i="${i}"><input type="hidden" name="p_id_${i}" value="${esc(p.id || '')}">
     <div class="field"><label>Pass name</label><input name="p_name_${i}" type="text" value="${esc(p.name || '')}" placeholder="e.g. Pet + 1 parent"></div>
     <div class="field"><label>What's included</label><input name="p_desc_${i}" type="text" value="${esc(p.desc || '')}" placeholder="optional"></div>
-    <div class="row" style="flex-wrap:nowrap;align-items:end"><div class="field"><label>Price ₹</label><input name="p_price_${i}" type="number" min="0" value="${esc(p.price ?? '')}"></div><div class="field"><label>Quantity</label><input name="p_qty_${i}" type="number" min="0" value="${esc(p.qty ?? 0)}"></div><div class="field"><label>Max per order</label><input name="p_max_${i}" type="number" min="1" max="50" value="${esc(p.max ?? 10)}"></div><button type="button" class="btn ghost sm" data-act="ef-delpass" aria-label="Remove pass type">✕</button></div></div>`;
+    <div class="row" style="flex-wrap:nowrap;align-items:end"><div class="field"><label>Price ₹</label><input name="p_price_${i}" type="number" min="0" value="${esc(p.price ?? '')}"></div><div class="field"><label>Quantity</label><input name="p_qty_${i}" type="number" min="0" value="${esc(p.qty ?? 0)}"></div><div class="field"><label>Max per order</label><input name="p_max_${i}" type="number" min="1" max="50" value="${esc(p.max ?? 10)}"></div><button type="button" class="btn ghost sm" data-act="ef-delpass" aria-label="Remove pass type">✕</button></div>
+    <div class="field"><label>People per pass</label><input name="p_people_${i}" type="number" min="1" max="50" value="${esc(p.people ?? 1)}"></div>
+    <div class="field"><label>Sell until (optional)</label><input name="p_until_${i}" type="datetime-local" value="${esc(p.until || '')}"></div>
+    <div class="field"><label>Opens after (pass name, optional)</label><input name="p_after_${i}" type="text" value="${esc(p.afterName || '')}" placeholder="e.g. Early Bird"></div></div>`;
 }
 Object.assign(ADMIN, {
   events() {
@@ -2476,7 +2541,7 @@ Object.assign(ADMIN, {
     <p class="muted">Create an event, add pass types and set it to <b>On sale</b>. It appears under <b>Events</b> on the website, customers pay online, and their pass ID arrives on WhatsApp. Send invites from <button class="linkbtn" data-act="tab" data-v="broadcast">WhatsApp broadcast</button>.</p>
     ${S.evEdit ? evForm(S.evEdit === 'new' ? null : S.evEdit) : ''}
     ${view('aevents', () => api('admin/events'), d => d.events.length ? `<div class="tablewrap"><table><thead><tr><th>Event</th><th>City</th><th>Date</th><th>Status</th><th>Passes sold</th><th>People</th><th>Collected</th><th></th></tr></thead><tbody>
-      ${d.events.map(e => { const cap = e.passes.reduce((a, p) => a + (Number(p.qty) || 0), 0), st = EVST[e.status] || EVST.draft;
+      ${d.events.map(e => { const cap = Number(e.cap) || e.passes.reduce((a, p) => a + (Number(p.qty) || 0) * (Number(p.people) || 1), 0), st = EVST[e.status] || EVST.draft;
         return `<tr><td><b>${esc(e.title)}</b><div class="small muted">${esc(e.venue || '')}</div></td><td>${esc(cityName(e.city))}</td><td class="num">${fmtDate(e.date)}${e.start ? '<div class="small muted">' + esc(e.start) + '</div>' : ''}</td><td>${pill(st[0]).replace(/class="pill \w+"/, `class="pill ${st[1]}"`)}</td>
         <td class="num">${e.orders} order${e.orders === 1 ? '' : 's'}<div class="small muted">${e.passes.map(p => `${esc(p.name)}: ${e.sold[p.id] || 0}${p.qty ? '/' + p.qty : ''}`).join('<br>')}</div></td><td class="num">${e.people}${cap ? ' / ' + cap : ''}<div class="small muted">${e.checked} checked in</div></td><td class="num">${money(e.revenue)}</td>
         <td><div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn ghost sm" data-act="ev-edit" data-id="${esc(e.id)}">Edit</button><button class="btn ghost sm" data-act="ev-att" data-id="${esc(e.id)}">Passes</button><button class="btn ghost sm" data-act="ev-copy" data-v="${esc(e.link)}">Copy link</button>${e.orders ? '' : delBtn('ev-del', e.id)}</div></td></tr>`; }).join('')}</tbody></table></div>` : '<div class="card muted">No events yet. Click <b>New event</b> to add the first one.</div>')}`;
@@ -2506,10 +2571,10 @@ function attendeesView(id, admin) {
   return view('att:' + id, () => api('admin/events/' + id + '/passes'), d => {
     const q = S.gateQ.toLowerCase().replace(/\s/g, '');
     const list = d.list.filter(p => !q || (p.id + p.phone + p.name).toLowerCase().replace(/\s/g, '').includes(q));
-    const people = d.list.filter(p => p.status === 'Paid').reduce((a, p) => a + p.items.reduce((x, i) => x + i.qty, 0), 0), inn = d.list.reduce((a, p) => a + (p.checked || 0), 0);
+    const people = d.list.filter(p => p.status === 'Paid').reduce((a, p) => a + p.items.reduce((x, i) => x + i.qty * (i.ppl || 1), 0), 0), inn = d.list.reduce((a, p) => a + (p.checked || 0), 0);
     return `${admin ? '<button class="linkbtn" data-act="ev-attback">← All events</button>' : ''}<div class="row between"><div><h2>${esc(d.event.title)}</h2><p class="muted">${fmtDate(d.event.date)} · ${esc(cityName(d.event.city))} · <b class="num">${inn}</b> of <b class="num">${people}</b> people checked in</p></div>${admin ? `<button class="btn ghost sm" data-act="ev-csv" data-id="${esc(id)}">Download CSV</button>` : ''}</div>
     <div class="field" style="max-width:360px"><label for="gate-q">Find a pass (pass ID, phone or name)</label><input id="gate-q" type="search" value="${esc(S.gateQ)}" autocomplete="off" placeholder="EP-…"></div>
-    <div class="tablewrap"><table><thead><tr><th>Pass ID</th><th>Name</th><th>Passes</th><th>Paid</th><th>Entry</th></tr></thead><tbody>${list.map(p => { const n = p.items.reduce((x, i) => x + i.qty, 0);
+    <div class="tablewrap"><table><thead><tr><th>Pass ID</th><th>Name</th><th>Passes</th><th>Paid</th><th>Entry</th></tr></thead><tbody>${list.map(p => { const n = p.items.reduce((x, i) => x + i.qty * (i.ppl || 1), 0);
       return `<tr><td class="num"><b>${esc(p.id)}</b>${p.status !== 'Paid' ? ' ' + pill(p.status) : ''}</td><td>${esc(p.name)}<div class="small"><a href="tel:${esc(p.phone)}">${esc(p.phone)}</a></div></td><td class="small">${p.items.map(i => i.qty + ' × ' + esc(i.name)).join('<br>')}</td><td class="num">${money(p.total)}<div class="small muted">${esc(p.payMode || '')}</div></td>
       <td>${p.status !== 'Paid' ? '—' : (p.checked || 0) >= n ? `<span class="pill ok">In (${p.checked})</span><div class="small muted">${esc(p.inAt || '')}</div>` : `<button class="btn sm" data-act="pass-in" data-id="${esc(p.id)}" data-v="${n}">Check in ${n > 1 ? n + ' people' : ''}</button>${p.checked ? `<div class="small muted">${p.checked} already in</div>` : ''}`}${admin && p.status === 'Paid' ? `<div style="margin-top:6px">${delBtn('pass-cancel', p.id, 'Cancel pass')}</div>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="5" class="muted">${d.list.length ? 'No pass matches.' : 'No passes sold yet.'}</td></tr>`}</tbody></table></div>`;
   });
@@ -2531,7 +2596,7 @@ teamClick = async function (a, t, id, v) {
     case 'ev-q': { const lim = Number(t.dataset.max) || 50; S.evQty[id] = Math.max(0, Math.min(lim, (Number(S.evQty[id]) || 0) + Number(v))); rerenderKeep(); return true; }
     case 'ev-new': S.evEdit = 'new'; rerenderKeep(); return true;
     case 'ev-cancel': S.evEdit = null; rerenderKeep(); return true;
-    case 'ev-edit': { const d = C.aevents && C.aevents.data; S.evEdit = d ? JSON.parse(JSON.stringify(d.events.find(e => e.id === id))) : null; render(); window.scrollTo(0, 0); return true; }
+    case 'ev-edit': { const d = C.aevents && C.aevents.data; S.evEdit = d ? JSON.parse(JSON.stringify(d.events.find(e => e.id === id))) : null; if (S.evEdit) S.evEdit.passes.forEach(p => { const o = S.evEdit.passes.find(x => x.id === p.after); p.afterName = o ? o.name : ''; }); render(); window.scrollTo(0, 0); return true; }
     case 'ev-att': S.evView = id; S.gateQ = ''; rerenderKeep(); return true;
     case 'ev-attback': S.evView = ''; drop('aevents'); rerenderKeep(); return true;
     case 'ev-copy': try { await navigator.clipboard.writeText(v); toast('Link copied: share it on Instagram or WhatsApp'); } catch (err) { toast(v); } return true;
@@ -2560,8 +2625,8 @@ teamSubmit = async function (k, f, fd, send) {
   if (k === 'ev-buy') { await buyPasses(f); return true; }
   if (k === 'ev-save') {
     const passes = [];
-    Object.keys(fd).filter(x => x.startsWith('p_name_')).forEach(x => { const i = x.slice(7); passes.push({id: fd['p_id_' + i], name: fd['p_name_' + i], desc: fd['p_desc_' + i], price: fd['p_price_' + i], qty: fd['p_qty_' + i], max: fd['p_max_' + i]}); });
-    const body = {id: f.dataset.id, title: fd.title, city: fd.city, date: fd.date, start: fd.start, end: fd.end, venue: fd.venue, address: fd.address, map: fd.map, desc: fd.desc, img: fd.img, status: fd.status, salesEnd: fd.salesEnd, passes};
+    Object.keys(fd).filter(x => x.startsWith('p_name_')).forEach(x => { const i = x.slice(7); passes.push({id: fd['p_id_' + i], name: fd['p_name_' + i], desc: fd['p_desc_' + i], price: fd['p_price_' + i], qty: fd['p_qty_' + i], max: fd['p_max_' + i], people: fd['p_people_' + i], until: fd['p_until_' + i], after: fd['p_after_' + i]}); });
+    const body = {id: f.dataset.id, title: fd.title, city: fd.city, date: fd.date, start: fd.start, end: fd.end, venue: fd.venue, address: fd.address, map: fd.map, desc: fd.desc, img: fd.img, status: fd.status, salesEnd: fd.salesEnd, salesStart: fd.salesStart, cap: fd.cap, passes};
     const r = await send('admin/events', body, '#ef-err');
     if (r) { S.evEdit = null; drop('aevents'); drop('events'); rerenderKeep(); toast(body.status === 'live' ? 'Saved. The event is on sale on the website.' : 'Event saved'); }
     return true;
@@ -2687,7 +2752,7 @@ const TPLST = {APPROVED: ['Approved', 'ok'], PENDING: ['Waiting for Meta', 'warn
 const _settingsTpl = ADMIN.settings;
 ADMIN.settings = () => _settingsTpl() + `<div class="card stack" id="wa-tpl"><h3>WhatsApp templates for new messages</h3><p class="small muted">Submit these templates to Meta with one click. Each message switches to its new template automatically once Meta approves it (usually within a few hours). Until then the current template keeps working.</p>
   <div class="row" style="align-items:end"><div class="field"><label for="tpl-waba">WhatsApp Business Account ID (owns your sending number)</label><input id="tpl-waba" type="text" inputmode="numeric" placeholder="e.g. 1589142088782765" style="max-width:240px"></div><button class="btn ghost sm" data-act="tpl-waba">Save</button></div>
-  ${view('watpl', () => api('admin/wa/templates'), d => `<div class="tablewrap"><table><thead><tr><th>Message</th><th>Template</th><th>Status</th><th>In use</th></tr></thead><tbody>${Object.entries(d.templates).map(([k, t]) => { const st = TPLST[t.status] || [t.status, 'neu']; return `<tr><td>${esc(((B.waEvents || {})[k] || {}).label || k)}</td><td class="num">${esc(t.name)}<div class="small muted">${esc(t.category)}</div></td><td><span class="pill ${st[1]}">${esc(st[0])}</span>${t.reason && t.reason !== 'NONE' ? `<div class="small" style="color:var(--bad)">${esc(t.reason)}</div>` : ''}</td><td>${t.inUse ? '<span class="pill ok">Yes</span>' : '<span class="small muted">Not yet</span>'}</td></tr>`; }).join('')}</tbody></table></div>
+  ${view('watpl', () => api('admin/wa/templates'), d => `<div class="tablewrap"><table><thead><tr><th>Message</th><th>Template</th><th>Status</th><th>In use</th></tr></thead><tbody>${Object.entries(d.templates).map(([k, t]) => { const st = TPLST[t.status] || [t.status, 'neu']; return `<tr><td>${esc(((B.waEvents || {})[k] || {}).label || ({groomer_assigned: 'Groomer assigned (to customer)', groomer_on_way: 'Groomer on the way (to customer)', groom_end_code: 'Grooming started: end code (to customer)', job_alert_admin: 'Booking needs the desk (to your alert number)'})[k] || k)}</td><td class="num">${esc(t.name)}<div class="small muted">${esc(t.category)}</div></td><td><span class="pill ${st[1]}">${esc(st[0])}</span>${t.reason && t.reason !== 'NONE' ? `<div class="small" style="color:var(--bad)">${esc(t.reason)}</div>` : ''}</td><td>${t.inUse ? '<span class="pill ok">Yes</span>' : '<span class="small muted">Not yet</span>'}</td></tr>`; }).join('')}</tbody></table></div>
   ${Object.values(d.templates).some(t => t.status === 'NOT_SUBMITTED' || t.status === 'REJECTED') ? '<div><button class="btn sm" data-act="tpl-submit">Submit to Meta for approval</button></div>' : ''}
   <div class="row" style="align-items:end"><div class="field"><label for="tpl-ph">Send each template as a test to</label><input id="tpl-ph" type="tel" placeholder="10-digit mobile" style="max-width:180px"></div><button class="btn ghost sm" data-act="tpl-test">Send test</button></div>`)}</div>`;
 const _teamClickTpl = teamClick;
@@ -3016,7 +3081,7 @@ teamSubmit = async function (k, f, fd, send) {
 const APPS_ON = !!(B.apps && B.apps.on);
 const JOB_TEXT = {searching: 'Finding groomer', offered: 'Waiting for chosen groomer', assigned: 'assigned', on_the_way: 'on the way', arrived: 'arrived', in_progress: 'grooming now', needs_staff: 'No groomer yet', released: 'Released', completed: 'completed', cancelled: 'cancelled'};
 function appsJob(b) {
-  if (!APPS_ON) return '';
+  if (!APPS_ON || (b.groomerId && !(b.job && b.job.flag))) return ''; // our own groomer has it: their line is on the card
   const open = OPEN.includes(b.status), j = b.job || null;
   if (!j && !open) return '';
   const st = j ? j.status : 'searching', p = j && j.partner;
@@ -3031,12 +3096,12 @@ function appsJob(b) {
     ${j && j.at ? `<span class="small muted">${esc(j.at)}</span>` : ''}</div>`;
 }
 function appsBtn(b) {
-  if (!APPS_ON || !OPEN.includes(b.status)) return '';
+  if (!APPS_ON || !OPEN.includes(b.status) || (b.groomerId && !(b.job && b.job.partner))) return '';
   const j = b.job || {}, st = j.status || 'searching';
   // The groomer stopped a job the customer asked to stop: the desk enters the value of the work done and closes it.
   if (j.flag && /stopped the job/i.test(j.flag) && j.id && ['arrived', 'in_progress'].includes(st)) return `<button class="btn sm" data-act="apps-close-stopped" data-id="${esc(b.id)}" data-v="${esc(j.id)}">Close stopped job</button>`;
   if (['on_the_way', 'arrived', 'in_progress'].includes(st)) return '';
-  return `<button class="btn ${st === 'needs_staff' ? '' : 'ghost'} sm" data-act="apps-assign" data-id="${esc(b.id)}">${j.partner ? 'Change groomer' : 'Assign groomer'}</button>`;
+  return `<button class="btn ${st === 'needs_staff' ? '' : 'ghost'} sm" data-act="apps-assign" data-id="${esc(b.id)}">${j.partner ? 'Change groomer' : 'Assign app partner'}</button>`;
 }
 async function appsAssignModal(ref) {
   openModal(`<div class="row between"><h3>Groomer for ${esc(ref)}</h3><button class="x" data-act="close" aria-label="Close">×</button></div><div id="apps-list" class="stack"><p class="muted">Loading groomers…</p></div>`);
@@ -3633,6 +3698,7 @@ function mbMoneyHtml(m) {
 
 function mbRatingHtml(L, b) {
   if (!L) return '';
+  if (!L.review && b.feedback) return ''; // already rated from My bookings
   if (L.review) return `<div class="mb-rated"><span class="mb-starsrow" aria-label="${L.review.rating} out of 5">${'★'.repeat(L.review.rating)}${'☆'.repeat(5 - L.review.rating)}</span> <span class="small">You rated this groom${L.partner ? ' (' + esc(L.partner.name) + ')' : ''}. Thank you!</span></div>`;
   if (!L.canReview) return '';
   const cl = cityObj(b.city);
@@ -3657,7 +3723,7 @@ function mbCardHtml() {
   return `<div class="row between"><div><p class="eyebrow">Booking ${esc(b.id)}</p><h3 style="margin:0">${esc(pkgLabel(b))}</h3></div><button class="x" data-act="close" aria-label="Close">×</button></div>
     <p class="muted">${esc(b.petName ? b.petName + ' · ' : '')}${esc(b.breed || b.petType || '')} · ${fmtDate(b.date)}, ${esc(b.slot)}</p>
     <div class="mb-stage ${cancelled ? 'bad' : stage === 'completed' || b.status === 'Completed' ? 'ok' : ''}"><b>${esc(headline)}</b>${eta}</div>
-    ${partner ? `<div class="mb-partner">${partner.photo ? `<img src="${esc(partner.photo)}" alt="" width="52" height="52">` : `<span class="mb-ph">${esc((partner.name || '?').charAt(0))}</span>`}<div><b>${esc(partner.name || 'Your groomer')}</b><div class="small muted">${partner.reviews ? `★ ${Number(partner.rating).toFixed(1)} · ${partner.reviews} review${partner.reviews === 1 ? '' : 's'}` : 'New groomer'}${partner.jobs ? ` · ${partner.jobs} grooms` : ''}</div></div></div>` : (L && !cancelled && b.status !== 'Completed' ? '<p class="small muted">Your groomer\'s name and photo appear here once someone accepts the booking.</p>' : '')}
+    ${partner ? `<div class="mb-partner">${partner.photo ? `<img src="${esc(partner.photo)}" alt="" width="52" height="52">` : `<span class="mb-ph">${esc((partner.name || '?').charAt(0))}</span>`}<div><b>${esc(partner.name || 'Your groomer')}</b><div class="small muted">${partner.reviews ? `★ ${Number(partner.rating).toFixed(1)} · ${partner.reviews} review${partner.reviews === 1 ? '' : 's'}` : b.groomerName ? 'Wag &amp; Tails groomer' : 'New groomer'}${partner.jobs ? ` · ${partner.jobs} grooms` : ''}</div></div></div>` : (L && !cancelled && b.status !== 'Completed' ? '<p class="small muted">Your groomer\'s name and photo appear here once someone accepts the booking.</p>' : '')}
     ${codes}${track}${steps}${mbMoneyHtml(L && L.money)}
     ${b.status === 'Completed' || (L && L.review) ? mbRatingHtml(L, b) : ''}${google}
     ${!L ? '<p class="small muted">Live details are not available for this booking.</p>' : ''}
@@ -3805,8 +3871,518 @@ PAGES.account = () => _pageAccountMb();
 const _pageBookedMb = PAGES.booked;
 PAGES.booked = () => _pageBookedMb() + (S.lastBooking ? `<div class="wrap" style="max-width:760px;padding-block:0 56px">${appPrompt()}</div>` : '');
 
+/* ---------- CRM: feedback, calls, history, leads, call reminders (v1.17) ---------- */
+const OUTCOMES = ['Answered','No answer','Busy','Switched off','Call back later','Interested','Not interested','Booked','Wrong number'];
+const LEAD_ST = ['New','Contacted','Interested','Follow-up','Booked','Not interested','Lost'];
+const AD_SRC = ['Facebook Ads','Instagram Ads','Google Ads','Google Search / Maps','WhatsApp','Website','Referral','Walk-in','Justdial','Event','Other'];
+const LEAD_PILL = {New: 'warn', Contacted: 'neu', Interested: 'ok', 'Follow-up': 'warn', Booked: 'ok', 'Not interested': 'bad', Lost: 'bad'};
+const stars = n => `<span class="stars" aria-label="${n} out of 5">${[1, 2, 3, 4, 5].map(i => `<span class="${i <= n ? 'on' : ''}">★</span>`).join('')}</span>`;
+const dtLabel = v => { if (!v) return ''; const d = new Date(v.replace(' ', 'T')); return isNaN(d) ? v : d.toLocaleString('en-IN', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}); };
+const dtLocal = d => { const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`; };
+const crmDrop = () => Object.keys(C).filter(k => /^(desk|rem|leads|clients|crmh|dash)/.test(k)).forEach(k => delete C[k]);
+const isDue = v => v && v.replace(' ', 'T') <= dtLocal(new Date());
+/* customer: feedback on completed bookings */
+function fbBlock(b) {
+  const f = b.feedback;
+  return f ? `<div class="small fbdone">${stars(f.rating)} ${f.remark ? `<span class="muted">“${esc(f.remark.length > 80 ? f.remark.slice(0, 80) + '…' : f.remark)}”</span>` : ''} <button class="linkbtn small" data-act="fb-open" data-id="${esc(b.id)}">Edit</button></div>`
+    : `<div><button class="btn honey sm" data-act="fb-open" data-id="${esc(b.id)}">Rate this groom</button></div>`;
+}
+function fbModal(b) {
+  const f = b.feedback || {rating: 0, remark: ''};
+  openModal(`<form class="stack" data-form="fb-save" data-id="${esc(b.id)}" novalidate><div class="row between"><h3>How was the groom?</h3><button type="button" class="x" data-act="close" aria-label="Close">×</button></div>
+    <p class="muted">${esc(pkgLabel(b))} · ${fmtDate(b.date)} · <span class="num">${esc(b.id)}</span></p>
+    <div class="starpick" role="radiogroup" aria-label="Rating">${[5, 4, 3, 2, 1].map(i => `<label><input type="radio" name="rating" value="${i}" ${f.rating === i ? 'checked' : ''}><span aria-hidden="true">★</span><span class="sr">${i} star${i > 1 ? 's' : ''}</span></label>`).join('')}</div>
+    <div class="field"><label for="fb-r">Your feedback</label><textarea id="fb-r" name="remark" maxlength="1000" placeholder="What did you like? What can we do better?">${esc(f.remark || '')}</textarea></div>
+    <div class="err" id="m-err" role="alert"></div>
+    <div class="row"><button class="btn" type="submit">Send feedback</button><button type="button" class="btn ghost" data-act="close">Cancel</button>${b.cmpLeft > 0 && !(b.complaintRef && !b.complaintClosed) ? `<span style="flex:1"></span><button type="button" class="btn ghost sm" data-act="cmp-for" data-id="${esc(b.id)}">Not happy? Raise a complaint</button>` : ''}</div></form>`);
+}
+/* desk: CRM strip on booking cards */
+function crmStrip(b) {
+  const parts = [];
+  if (b.feedback) parts.push(`<span><b>Feedback</b> ${stars(b.feedback.rating)}${b.feedback.remark ? ' “' + esc(b.feedback.remark) + '”' : ''}</span>`);
+  if (b.lastCalled) parts.push(`<span><b>Last called</b> ${esc(b.lastCalled)}${b.lastOutcome ? ' · ' + esc(b.lastOutcome) : ''}${b.lastRemark ? ' · “' + esc(b.lastRemark) + '”' : ''}${b.lastCallBy ? ' · ' + esc(b.lastCallBy) : ''}</span>`);
+  if (b.nextCall) parts.push(`<span class="${isDue(b.nextCall) ? 'due' : ''}"><b>Call again</b> ${esc(dtLabel(b.nextCall))}${b.nextCallNote ? ' · ' + esc(b.nextCallNote) : ''}</span>`);
+  return parts.length ? `<div class="crmstrip small">${parts.join('')}</div>` : '';
+}
+/* call log modal (booking / lead / customer) */
+function callModal(o) {
+  const tm = new Date(); tm.setDate(tm.getDate() + 1); tm.setHours(11, 0, 0, 0);
+  const quick = [['In 1 hour', 1 / 24], ['Tomorrow 11 AM', 'tm'], ['In 3 days', 3], ['In a week', 7]];
+  openModal(`<form class="stack" data-form="crm-call" data-t="${esc(o.target)}" data-id="${esc(o.ref)}" novalidate><div class="row between"><h3>Log a call</h3><button type="button" class="x" data-act="close" aria-label="Close">×</button></div>
+    <p class="muted">${esc(o.title)} · ${esc(o.name || '')} · <a class="num" href="tel:${esc(o.phone)}">${esc(o.phone)}</a> · <a href="https://wa.me/91${esc(o.phone)}" target="_blank" rel="noopener">WhatsApp</a>${o.lastCalled ? `<br>Last called ${esc(o.lastCalled)}${o.lastRemark ? ': “' + esc(o.lastRemark) + '”' : ''}` : ''}</p>
+    <div class="field"><label>How did the call go?</label><div class="chips">${OUTCOMES.map(x => `<label class="chipr"><input type="radio" name="outcome" value="${esc(x)}"><span>${esc(x)}</span></label>`).join('')}</div></div>
+    <div class="field"><label for="cc-r">Remark</label><textarea id="cc-r" name="remark" maxlength="1000" placeholder="What did the customer say?"></textarea></div>
+    ${o.target === 'lead' ? `<div class="field"><label for="cc-ls">Lead status</label><select id="cc-ls" name="leadStatus"><option value="">Keep as ${esc(o.status || 'New')}</option>${LEAD_ST.map(x => `<option>${x}</option>`).join('')}</select></div>` : ''}
+    <div class="field"><label for="cc-n">Call again on (reminder)</label><div class="row" style="gap:6px;flex-wrap:wrap"><input id="cc-n" name="next" type="datetime-local" value="${esc(o.nextCall ? o.nextCall.replace(' ', 'T') : '')}" style="max-width:240px">${quick.map(([l, d]) => `<button type="button" class="btn ghost sm" data-act="crm-q" data-v="${d === 'tm' ? dtLocal(tm) : dtLocal(new Date(Date.now() + d * 864e5))}">${l}</button>`).join('')}<button type="button" class="btn ghost sm" data-act="crm-q" data-v="">No reminder</button></div><span class="small muted">The reminder shows in Customers → Call reminders and on the booking desk.</span></div>
+    <div class="err" id="m-err" role="alert"></div><div class="row"><button class="btn" type="submit">Save call</button><button type="button" class="btn ghost" data-act="close">Cancel</button></div></form>`);
+}
+function custCrmCell(c) {
+  const info = [c.lastCalled ? `<div class="small"><b>Last called</b> ${esc(c.lastCalled)}${c.lastOutcome ? ' · ' + esc(c.lastOutcome) : ''}</div>` : '', c.nextCall ? `<div class="small ${isDue(c.nextCall) ? 'due' : ''}"><b>Call again</b> ${esc(dtLabel(c.nextCall))}${c.nextCallNote ? ' · ' + esc(c.nextCallNote) : ''}</div>` : ''].join('');
+  return `${info}<div class="crmbtns"><button class="btn sm" data-act="crm-call" data-t="customer" data-id="${esc(c.phone)}">Log call</button><button class="btn ghost sm" data-act="crm-hist" data-t="customer" data-id="${esc(c.phone)}">History</button><button class="btn ghost sm" data-act="crm-rem" data-t="customer" data-id="${esc(c.phone)}">${c.nextCall ? 'Reminder ✓' : 'Reminder'}</button></div>`;
+}
+function remModal(o) {
+  const tm = new Date(); tm.setDate(tm.getDate() + 1); tm.setHours(11, 0, 0, 0);
+  const quick = [['In 1 hour', dtLocal(new Date(Date.now() + 36e5))], ['Tomorrow 11 AM', dtLocal(tm)], ['In 3 days', dtLocal(new Date(Date.now() + 3 * 864e5))], ['In a week', dtLocal(new Date(Date.now() + 7 * 864e5))], ['In a month', dtLocal(new Date(Date.now() + 30 * 864e5))]];
+  openModal(`<form class="stack" data-form="crm-rem" data-t="${esc(o.target)}" data-id="${esc(o.ref)}" novalidate><div class="row between"><h3>Call reminder</h3><button type="button" class="x" data-act="close" aria-label="Close">×</button></div>
+    <p class="muted">${esc(o.name || 'Customer')} · <a class="num" href="tel:${esc(o.phone)}">${esc(o.phone)}</a>${o.nextCall ? `<br>Current reminder: <b>${esc(dtLabel(o.nextCall))}</b>${o.note ? ' · ' + esc(o.note) : ''}` : ''}</p>
+    <div class="field"><label for="cr-n">Call on</label><input id="cr-n" name="next" type="datetime-local" value="${esc(o.nextCall ? o.nextCall.replace(' ', 'T') : dtLocal(tm))}" style="max-width:240px"><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">${quick.map(([l, v]) => `<button type="button" class="btn ghost sm" data-act="crm-q2" data-v="${v}">${l}</button>`).join('')}</div></div>
+    <div class="field"><label for="cr-r">Reason (optional)</label><input id="cr-r" name="remark" type="text" maxlength="200" placeholder="e.g. Due for next groom, ask about cat bath"></div>
+    <div class="err" id="m-err" role="alert"></div><div class="row"><button class="btn" type="submit">Set reminder</button>${o.nextCall ? '<button type="button" class="btn ghost" data-act="crm-remclear">Remove reminder</button>' : ''}<button type="button" class="btn ghost" data-act="close">Cancel</button></div></form>`);
+}
+async function histModal(target, ref, title) {
+  openModal(`<div class="stack"><div class="row between"><h3>${esc(title)}</h3><button type="button" class="x" data-act="close" aria-label="Close">×</button></div><div id="crmh"><p class="loading">Loading…</p></div></div>`);
+  try {
+    const d = await api('desk/history', {q: {target, ref}});
+    const el = $('#crmh'); if (!el) return;
+    const c = d.crm || {};
+    el.innerHTML = `<div class="crmsum small">${c.lastCalled ? `<span><b>Last called</b> ${esc(c.lastCalled)}${c.lastOutcome ? ' · ' + esc(c.lastOutcome) : ''}</span>` : '<span class="muted">Not called yet</span>'}${c.nextCall ? `<span class="${isDue(c.nextCall) ? 'due' : ''}"><b>Next call</b> ${esc(dtLabel(c.nextCall))}</span>` : ''}<span><b>Calls</b> ${d.calls.length}</span></div>
+      ${d.notes ? `<p class="note small"><b>Team note on this customer:</b> ${esc(d.notes)}</p>` : ''}
+      <h4 class="edith">Call remarks</h4>${d.calls.length ? `<div class="stack" style="gap:0">${d.calls.map(x => `<div class="mini"><div><b>${esc(x.outcome || 'Call')}</b>${x.remark ? ' · ' + esc(x.remark) : ''}<div class="small muted">${esc(x.at)} · ${esc(x.by)}${x.next ? ' · call again ' + esc(x.next) : ''}${x.here ? '' : ' · on ' + esc(x.ref)}</div></div></div>`).join('')}</div>` : '<p class="muted small">No calls logged yet.</p>'}
+      ${d.changes.length ? `<h4 class="edith">Changes to this booking</h4><div class="stack" style="gap:0">${d.changes.map(x => `<div class="mini"><div>${esc(x.what)}<div class="small muted">${esc(x.at)} · ${esc(x.by)}</div></div></div>`).join('')}</div>` : ''}
+      <h4 class="edith">Booking history (${d.bookings.length})</h4>${d.bookings.length ? `<div class="tablewrap"><table><thead><tr><th>Date</th><th>Package</th><th>Pet</th><th class="r">Price</th><th>Status</th><th>Rating</th></tr></thead><tbody>${d.bookings.map(x => `<tr><td class="num small">${fmtDate(x.date)}<div class="muted">${esc(x.id)}</div></td><td>${esc(pkgLabel(x))}</td><td class="small">${esc(x.pet)}</td><td class="r num">${money(x.total)}${x.payMode ? `<div class="small muted">${esc(x.payMode)}</div>` : ''}</td><td>${pill(x.status)}</td><td>${x.rating ? stars(x.rating) : '<span class="muted small">—</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">No bookings yet.</p>'}
+      <div class="row"><button class="btn sm" data-act="crm-call" data-t="${esc(target)}" data-id="${esc(ref)}">Log a call</button><button class="btn ghost sm" data-act="close">Close</button></div>`;
+  } catch (e) { const el = $('#crmh'); if (el) el.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+async function crmTarget(target, ref) {
+  if (target === 'booking') { const b = findBooking(ref); if (b) return {target, ref, title: 'Booking ' + b.id, name: b.name, phone: b.phone, lastCalled: b.lastCalled, lastRemark: b.lastRemark, nextCall: b.nextCall}; }
+  if (target === 'lead') { const l = (S.leadList || []).find(x => x.id === ref) || ((await api('desk/leads', {q: {status: 'all', q: ref}})).list || [])[0]; if (l) return {target, ref, title: 'Lead ' + l.id, name: l.name, phone: l.phone, lastCalled: l.lastCalled, lastRemark: l.lastRemark, nextCall: l.nextCall, status: l.status}; }
+  if (target === 'customer') { const c = (S.clList || []).find(x => x.phone === ref); const r = (S.remList || []).find(x => x.ref === ref) || {}; return c ? {target, ref, title: 'Customer', name: c.name, phone: ref, lastCalled: c.lastCalled, lastRemark: c.lastRemark, nextCall: c.nextCall, note: c.nextCallNote} : {target, ref, title: 'Customer', name: r.name || '', phone: ref, lastCalled: r.lastCalled, lastRemark: r.lastRemark, nextCall: r.next, note: r.note}; }
+  if (target === 'booking') { const r = (S.remList || []).find(x => x.ref === ref) || {}; return {target, ref, title: 'Booking ' + ref, name: r.name, phone: r.phone, lastCalled: r.lastCalled, lastRemark: r.lastRemark, nextCall: r.next}; }
+  return null;
+}
+/* leads */
+S.ld = {status: 'open', source: '', city: 'all', q: ''};
+function leadsView() {
+  const l = S.ld, all = role === 'admin' || (B.user && B.user.city === 'all');
+  return `<div class="card filters"><div class="row" style="align-items:end">
+    <div class="field" style="flex:1;min-width:200px"><label for="ld-q">Search</label><input id="ld-q" type="search" value="${esc(l.q)}" placeholder="Name, mobile, pet, ad tag" data-chg="ld-f" data-k="q"></div>
+    <div class="field"><label for="ld-st">Status</label><select id="ld-st" data-chg="ld-f" data-k="status"><option value="open" ${l.status === 'open' ? 'selected' : ''}>Open leads</option><option value="all" ${l.status === 'all' ? 'selected' : ''}>All leads</option>${LEAD_ST.map(x => `<option ${l.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+    <div class="field"><label for="ld-src">Ad source</label><select id="ld-src" data-chg="ld-f" data-k="source"><option value="">All sources</option>${AD_SRC.map(x => `<option ${l.source === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
+    ${all ? `<div class="field"><label for="ld-city">City</label><select id="ld-city" data-chg="ld-f" data-k="city"><option value="all">All cities</option>${db.cities.map(c => `<option value="${esc(c.id)}" ${l.city === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>` : ''}
+    <button class="btn honey sm" data-act="ld-new">+ Add lead</button>${role === 'admin' ? '<button class="btn ghost sm" data-act="ld-csv">Download (CSV)</button>' : ''}</div></div>
+  ${view('leads:' + JSON.stringify(l), () => api('desk/leads', {q: l}), d => { S.leadList = d.list; return `<div class="row" style="gap:6px;flex-wrap:wrap">${LEAD_ST.map(x => `<span class="pill ${LEAD_PILL[x]}">${x} ${d.counts[x] || 0}</span>`).join('')}</div>
+    ${d.list.length ? `<div class="stack">${d.list.map(leadCard).join('')}</div>` : '<div class="card muted">No leads here yet. Add one with “Add lead”.</div>'}`; })}`;
+}
+function leadCard(x) {
+  const pets = (x.pets || []).map(p => [p.name, p.breed || p.type, p.age].filter(Boolean).join(' · ')).join('; ');
+  return `<div class="card leadcard"><div class="row between" style="align-items:start"><div><b>${esc(x.name || 'No name')}</b> <span class="pill ${LEAD_PILL[x.status] || 'neu'}">${esc(x.status || 'New')}</span>${x.customer ? ` <span class="pill ok">Existing customer · ${x.customer} booking${x.customer > 1 ? 's' : ''}</span>` : ''}
+      <div class="small"><a class="num" href="tel:${esc(x.phone)}">${esc(x.phone)}</a>${x.altPhone ? ' / <span class="num">' + esc(x.altPhone) + '</span>' : ''} · ${esc(cityName(x.city) || '—')}${x.area ? ', ' + esc(x.area) : ''}</div>
+      <div class="small muted">${esc(x.id)} · added ${esc(x.created || '')}${x.addedBy ? ' by ' + esc(x.addedBy) : ''}</div></div>
+    <div style="text-align:right"><span class="pill neu">${esc(x.source || 'Other')}</span>${x.adTag ? `<div class="small muted">Tag: ${esc(x.adTag)}</div>` : ''}</div></div>
+    ${pets || x.interest ? `<div class="small">${pets ? '<b>Pets:</b> ' + esc(pets) : ''}${pets && x.interest ? ' · ' : ''}${x.interest ? '<b>Wants:</b> ' + esc(x.interest) : ''}</div>` : ''}
+    ${x.notes ? `<div class="small muted">Note: ${esc(x.notes)}</div>` : ''}
+    ${crmStrip(x)}
+    <div class="row" style="gap:6px"><button class="btn sm" data-act="crm-call" data-t="lead" data-id="${esc(x.id)}">Log call</button><button class="btn ghost sm" data-act="crm-hist" data-t="lead" data-id="${esc(x.id)}">History</button><button class="btn ghost sm" data-act="ld-edit" data-id="${esc(x.id)}">Edit details</button>
+      <a class="btn ghost sm" href="https://wa.me/91${esc(x.phone)}" target="_blank" rel="noopener">WhatsApp</a>${x.status !== 'Booked' ? `<button class="btn honey sm" data-act="ld-book" data-id="${esc(x.id)}">Book grooming</button>` : (x.bookingRef ? `<span class="small muted">Booked: ${esc(x.bookingRef)}</span>` : '')}</div></div>`;
+}
+function leadModal(x) {
+  x = x || {status: 'New', source: 'Facebook Ads', city: role === 'staff' && B.user.city !== 'all' ? B.user.city : '', pets: []};
+  const isNew = !x.id, tm = new Date(); tm.setDate(tm.getDate() + 1); tm.setHours(11, 0, 0, 0);
+  openModal(`<form class="stack" data-form="lead-save" data-id="${esc(x.id || '')}" novalidate><div class="row between"><h3>${isNew ? 'Add a new lead' : 'Lead ' + esc(x.id)}</h3><button type="button" class="x" data-act="close" aria-label="Close">×</button></div>
+    <h4 class="edith">Contact</h4><div class="f2">
+      <div class="field"><label for="lf-n">Name</label><input id="lf-n" name="name" type="text" value="${esc(x.name || '')}"></div>
+      <div class="field"><label for="lf-p">Mobile *</label><input id="lf-p" name="phone" type="tel" inputmode="numeric" value="${esc(x.phone || '')}" placeholder="10-digit mobile"></div>
+      <div class="field"><label for="lf-a">Other phone</label><input id="lf-a" name="altPhone" type="tel" value="${esc(x.altPhone || '')}"></div>
+      <div class="field"><label for="lf-e">Email</label><input id="lf-e" name="email" type="email" value="${esc(x.email || '')}"></div>
+      <div class="field"><label for="lf-c">City</label><select id="lf-c" name="city" ${role === 'staff' && B.user.city !== 'all' ? 'disabled' : ''}><option value="">—</option>${db.cities.map(c => `<option value="${esc(c.id)}" ${x.city === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="lf-ar">Area / locality</label><input id="lf-ar" name="area" type="text" value="${esc(x.area || '')}" placeholder="e.g. Baner, Wakad"></div>
+      <div class="field"><label for="lf-pin">Pincode</label><input id="lf-pin" name="pincode" type="text" inputmode="numeric" maxlength="6" value="${esc(x.pincode || '')}"></div>
+      <div class="field"><label for="lf-map">Google Maps link</label><input id="lf-map" name="mapLink" type="url" value="${esc(x.mapLink || '')}"></div></div>
+    <div class="field"><label for="lf-ad">Address</label><textarea id="lf-ad" name="address" rows="2">${esc(x.address || '')}</textarea></div>
+    <h4 class="edith">Pets</h4>${petRows(x.pets || [], 'pet_')}
+    <h4 class="edith">Enquiry</h4><div class="f2">
+      <div class="field"><label for="lf-i">Interested in</label><input id="lf-i" name="interest" type="text" list="lf-pk" value="${esc(x.interest || '')}" placeholder="e.g. Full Groom, Bath only"><datalist id="lf-pk">${db.packages.map(p => `<option value="${esc(p.name)}">`).join('')}</datalist></div>
+      <div class="field"><label for="lf-b">Budget</label><input id="lf-b" name="budget" type="text" value="${esc(x.budget || '')}" placeholder="e.g. ₹1,000 – ₹1,500"></div>
+      <div class="field"><label for="lf-s">Ad source</label><select id="lf-s" name="source">${AD_SRC.map(s => `<option ${x.source === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+      <div class="field"><label for="lf-t">Ad tag / campaign</label><input id="lf-t" name="adTag" type="text" value="${esc(x.adTag || '')}" placeholder="e.g. Pune Diwali reel, FB-Dec-Groom50"></div>
+      <div class="field"><label for="lf-st">Status</label><select id="lf-st" name="status">${LEAD_ST.map(s => `<option ${x.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+      <div class="field"><label for="lf-nc">Call again on (reminder)</label><input id="lf-nc" name="nextCall" type="datetime-local" value="${esc(x.nextCall ? x.nextCall.replace(' ', 'T') : (isNew ? dtLocal(tm) : ''))}"></div></div>
+    <div class="field"><label for="lf-no">Notes</label><textarea id="lf-no" name="notes" rows="2" placeholder="Anything useful for the next call">${esc(x.notes || '')}</textarea></div>
+    ${isNew ? `<div class="f2"><div class="field"><label for="lf-o">First call</label><select id="lf-o" name="firstOutcome"><option value="">Not called yet</option>${OUTCOMES.map(o => `<option>${o}</option>`).join('')}</select></div><div class="field"><label for="lf-r">First call remark</label><input id="lf-r" name="firstRemark" type="text" placeholder="What did they say?"></div></div>` : `<p class="small muted">${x.callCount ? x.callCount + ' call' + (x.callCount > 1 ? 's' : '') + ' logged' : 'No calls logged yet'}${x.editedBy ? ` · last edited by ${esc(x.editedBy)}, ${esc(x.editedAt)}` : ''}. Use “Log call” on the lead to add a call remark.</p>`}
+    <div class="err" id="m-err" role="alert"></div><div class="row"><button class="btn" type="submit">${isNew ? 'Add lead' : 'Save lead'}</button><button type="button" class="btn ghost" data-act="close">Cancel</button>${!isNew && role === 'admin' ? `<span style="flex:1"></span><button type="button" class="btn ghost sm" data-act="ld-del" data-id="${esc(x.id)}" style="color:var(--bad)">Delete lead</button>` : ''}</div></form>`);
+}
+/* call reminders */
+function remindersView() {
+  return view('rem', () => api('desk/reminders'), d => {
+    S.remList = [...d.overdue, ...d.today, ...d.upcoming];
+    const grp = (title, list, cls) => `<h3 class="${cls}">${title} <span class="muted small">(${list.length})</span></h3>${list.length ? `<div class="stack">${list.map(remRow).join('')}</div>` : '<p class="muted small">Nothing here.</p>'}`;
+    return `<p class="small muted">Every “call again” reminder set on bookings, customers and leads. Log the call to clear it or set the next one.</p>${grp('Overdue', d.overdue, 'bad')}${grp('Today', d.today, '')}${grp('Upcoming', d.upcoming, '')}`;
+  });
+}
+function remRow(x) {
+  return `<div class="card remrow"><div class="row between" style="align-items:start"><div><b>${esc(x.name || 'No name')}</b> <span class="small muted">${esc(x.title)} · ${esc(x.sub)}</span>
+      <div class="small"><a class="num" href="tel:${esc(x.phone)}">${esc(x.phone)}</a> · ${esc(cityName(x.city) || '—')}${x.lastCalled ? ` · last called ${esc(x.lastCalled)}${x.lastRemark ? ': “' + esc(x.lastRemark) + '”' : ''}` : ''}</div></div>
+    <div style="text-align:right"><b class="num ${x.late || x.next < dtLocal(new Date()).replace('T', ' ') ? 'due' : ''}">${esc(dtLabel(x.next))}</b>${x.note ? `<div class="small">${esc(x.note)}</div>` : ''}</div></div>
+    <div class="row" style="gap:6px"><a class="btn sm" href="tel:${esc(x.phone)}">Call</a><button class="btn ghost sm" data-act="crm-call" data-t="${esc(x.target)}" data-id="${esc(x.ref)}">Log call</button><button class="btn ghost sm" data-act="crm-hist" data-t="${esc(x.target)}" data-id="${esc(x.ref)}">History</button><a class="btn ghost sm" href="https://wa.me/91${esc(x.phone)}" target="_blank" rel="noopener">WhatsApp</a><button class="btn ghost sm" data-act="crm-open" data-t="${esc(x.target)}" data-id="${esc(x.ref)}">Open</button></div></div>`;
+}
+/* customers area tabs */
+S.clTab = S.clTab || 'customers';
+const _clientsViewCrm = clientsView;
+clientsView = function () {
+  const rc = C.rem && C.rem.data ? C.rem.data.counts : null;
+  const tabs = [['customers', 'Customers'], ['leads', 'New leads'], ['calls', 'Call reminders' + (rc && (rc.overdue + rc.today) ? ` (${rc.overdue + rc.today})` : '')]];
+  return `<div class="row" style="gap:8px">${tabs.map(([k, l]) => `<button class="btn sm ${S.clTab === k ? '' : 'ghost'}" data-act="cl-tab" data-v="${k}">${l}</button>`).join('')}</div>` + (S.clTab === 'leads' ? leadsView() : S.clTab === 'calls' ? remindersView() : _clientsViewCrm());
+};
+TABS.splice(TABS.findIndex(t => t[0] === 'customers') + 1, 0, ['leads', 'New leads'], ['calls', 'Call reminders']);
+ADMIN.leads = () => `<h2>New leads</h2><p class="muted">Enquiries from ads, calls and walk-ins. Booking staff can add and call leads too from <b>Customers → New leads</b>.</p>${leadsView()}`;
+ADMIN.calls = () => `<h2>Call reminders</h2>${remindersView()}`;
+/* booking desk: reminders banner */
+const _pageStaffCrm = pageStaff;
+pageStaff = function () {
+  const html = _pageStaffCrm();
+  if (role !== 'staff' && role !== 'admin') return html;
+  const banner = view('rem', () => api('desk/reminders'), d => { S.remList = [...d.overdue, ...d.today, ...d.upcoming]; const n = d.counts.overdue + d.counts.today; return n ? `<div class="note row between" style="margin-top:14px"><span><b>📞 ${n} call${n > 1 ? 's' : ''} due</b>${d.counts.overdue ? ` · ${d.counts.overdue} overdue` : ''}</span><button class="btn sm" data-act="crm-goto-calls">Open call list</button></div>` : ''; });
+  return html.replace('<div class="kpis"', banner + '<div class="kpis"');
+};
+PAGES.staff = pageStaff;
+/* customer modal: calls + history */
+const _openClientCrm = openClient;
+openClient = async function (phone, isNew) {
+  await _openClientCrm(phone, isNew);
+  if (isNew || !phone) return;
+  const f = document.querySelector('form[data-form="client-save"]'); if (!f) return;
+  f.querySelector('h3').insertAdjacentHTML('afterend', `<div class="row" style="gap:6px;margin-left:auto;margin-right:8px"><button type="button" class="btn ghost sm" data-act="crm-call" data-t="customer" data-id="${esc(phone)}">Log call</button><button type="button" class="btn ghost sm" data-act="crm-hist" data-t="customer" data-id="${esc(phone)}">Calls &amp; history</button></div>`);
+};
+/* add booking from a lead */
+const _addBookingCrm = addBookingModal;
+addBookingModal = function () { S.bookLead = null; return _addBookingCrm.apply(this, arguments); };
+function bookFromLead(x) {
+  addBookingModal(); S.bookLead = x.id;
+  const p = (x.pets || [])[0] || {};
+  setTimeout(() => { if (typeof deskFill === 'function') deskFill({name: x.name, phone: x.phone, email: x.email, address: [x.address, x.area].filter(Boolean).join(', '), pincode: x.pincode, city: x.city, mapLink: x.mapLink, pets: x.pets || [], bookings: 0, notes: x.notes}, true); const n = $('#da-known'); if (n) n.innerHTML = `<b>From lead ${esc(x.id)}</b> · ${esc(x.source || '')}${x.adTag ? ' · ' + esc(x.adTag) : ''}. The lead is marked as booked when you save.`; }, 50);
+}
+/* events */
+document.addEventListener('click', async e => {
+  const t = e.target.closest && e.target.closest('[data-act]'); if (!t) return;
+  const a = t.dataset.act; if (!/^(crm-|ld-|fb-|cl-tab)/.test(a)) return;
+  e.preventDefault(); e.stopPropagation();
+  const id = t.dataset.id, v = t.dataset.v, tg = t.dataset.t;
+  try {
+    if (a === 'cl-tab') { S.clTab = v; rerenderKeep(); }
+    else if (a === 'fb-open') { const b = ((C.me && C.me.data && C.me.data.bookings) || []).find(x => x.id === id); if (b) fbModal(b); }
+    else if (a === 'crm-call') { const o = await crmTarget(tg, id); if (o) callModal(o); else toast('Not found'); }
+    else if (a === 'crm-hist') { const o = await crmTarget(tg, id); histModal(tg, id, o ? (o.name ? o.name + ' · ' : '') + o.title : 'History'); }
+    else if (a === 'crm-q') { const i = $('#cc-n'); if (i) i.value = v; }
+    else if (a === 'crm-q2') { const i = $('#cr-n'); if (i) i.value = v; }
+    else if (a === 'crm-rem') { const o = await crmTarget(tg, id); if (o) remModal(o); }
+    else if (a === 'crm-remclear') { const f = t.closest('form'); await api('desk/calls', {method: 'POST', body: {target: f.dataset.t, ref: f.dataset.id, reminderOnly: 1, clearNext: 1, next: ''}}); closeLayer(); crmDrop(); rerenderKeep(); toast('Reminder removed'); }
+    else if (a === 'crm-goto-calls') { S.clTab = 'calls'; if (role === 'admin') { S.adminTab = 'calls'; go('admin'); } else go('clients'); }
+    else if (a === 'crm-open') {
+      if (tg === 'customer') openClient(id, false);
+      else if (tg === 'lead') { const l = (await api('desk/leads', {q: {status: 'all', q: id}})).list[0]; if (l) leadModal(l); }
+      else { S.deskFilter = 'all'; S.deskQ = id; closeLayer(); go('staff'); }
+    }
+    else if (a === 'ld-new') leadModal(null);
+    else if (a === 'ld-edit') { const l = (S.leadList || []).find(x => x.id === id); if (l) leadModal(l); }
+    else if (a === 'ld-book') { const l = (S.leadList || []).find(x => x.id === id); if (l) bookFromLead(l); }
+    else if (a === 'ld-csv') { t.disabled = true; await dlCsv('desk/leads/csv', Object.assign({}, S.ld, {status: S.ld.status === 'open' ? 'all' : S.ld.status})); t.disabled = false; }
+    else if (a === 'ld-del') { if (!armDel(t)) return; await api('desk/leads', {method: 'POST', body: {id, delete: 1}}); closeLayer(); crmDrop(); rerenderKeep(); toast('Lead deleted'); }
+  } catch (err) { toast(err.message); }
+}, true);
+let ldTimer = null;
+document.addEventListener('input', e => { const t = e.target; if (t.dataset && t.dataset.chg === 'ld-f' && t.dataset.k === 'q') { clearTimeout(ldTimer); ldTimer = setTimeout(() => { S.ld.q = t.value; rerenderKeep(); }, 350); } });
+document.addEventListener('change', e => { const t = e.target; if (t.dataset && t.dataset.chg === 'ld-f' && t.dataset.k !== 'q') { S.ld[t.dataset.k] = t.value; rerenderKeep(); } });
+document.addEventListener('submit', async e => {
+  const f = e.target; if (!f.matches || !f.matches('form[data-form="crm-call"],form[data-form="lead-save"],form[data-form="fb-save"],form[data-form="crm-rem"]')) return;
+  e.preventDefault(); e.stopPropagation();
+  const fd = Object.fromEntries(new FormData(f).entries()), err = $('#m-err'), btn = f.querySelector('button[type=submit]');
+  err.textContent = ''; btn.disabled = true;
+  try {
+    if (f.dataset.form === 'fb-save') {
+      if (!fd.rating) throw new Error('Tap the stars to rate the groom.');
+      await api('me/bookings/' + encodeURIComponent(f.dataset.id) + '/feedback', {method: 'POST', body: {rating: Number(fd.rating), remark: fd.remark || ''}});
+      closeLayer(); drop('me'); rerenderKeep(); toast('Thank you for your feedback!');
+    } else if (f.dataset.form === 'crm-rem') {
+      if (!fd.next) throw new Error('Pick the date and time to call.');
+      await api('desk/calls', {method: 'POST', body: {target: f.dataset.t, ref: f.dataset.id, reminderOnly: 1, next: fd.next, remark: fd.remark || ''}});
+      closeLayer(); crmDrop(); rerenderKeep(); toast('Reminder set for ' + dtLabel(fd.next.replace('T', ' ')));
+    } else if (f.dataset.form === 'crm-call') {
+      if (!fd.outcome && String(fd.remark || '').trim().length < 2) throw new Error('Pick how the call went or write a remark.');
+      await api('desk/calls', {method: 'POST', body: {target: f.dataset.t, ref: f.dataset.id, outcome: fd.outcome || '', remark: fd.remark || '', next: fd.next || '', leadStatus: fd.leadStatus || ''}});
+      closeLayer(); crmDrop(); rerenderKeep(); toast(fd.next ? 'Call saved. Reminder set for ' + dtLabel(fd.next.replace('T', ' ')) : 'Call saved');
+    } else {
+      const ph = String(fd.phone || '').replace(/\D/g, '').slice(-10);
+      if (!/^[6-9]\d{9}$/.test(ph)) throw new Error('Enter a valid 10-digit mobile number.');
+      const body = Object.assign({}, fd, {id: f.dataset.id, phone: ph, pets: readPets(fd, 'pet_')});
+      if (role === 'staff' && B.user.city !== 'all') body.city = B.user.city;
+      Object.keys(body).filter(k => k.startsWith('pet_')).forEach(k => delete body[k]);
+      const r = await api('desk/leads', {method: 'POST', body});
+      closeLayer(); crmDrop(); S.clTab = 'leads'; rerenderKeep(); toast(f.dataset.id ? 'Lead saved' : `Lead ${r.lead.id} added`);
+    }
+  } catch (x) { err.textContent = x.message; btn.disabled = false; }
+}, true);
+
+/* ---------- v1.19: Google profiles, Instagram reels, groomers & assignment ---------- */
+const GLOGO = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M45 24.5c0-1.6-.1-3.1-.4-4.5H24v8.5h11.8c-.5 2.8-2.1 5.1-4.4 6.7v5.5h7.1c4.2-3.8 6.5-9.5 6.5-16.2z"/><path fill="#34A853" d="M24 46c5.9 0 10.9-2 14.5-5.3l-7.1-5.5c-2 1.3-4.5 2.1-7.4 2.1-5.7 0-10.5-3.8-12.2-9H4.5v5.7C8.1 41.1 15.5 46 24 46z"/><path fill="#FBBC05" d="M11.8 28.3c-.4-1.3-.7-2.8-.7-4.3s.3-3 .7-4.3V14H4.5C3 17 2 20.4 2 24s1 7 2.5 10l7.3-5.7z"/><path fill="#EA4335" d="M24 10.7c3.2 0 6.1 1.1 8.4 3.3l6.3-6.3C34.9 4.2 29.9 2 24 2 15.5 2 8.1 6.9 4.5 14l7.3 5.7c1.7-5.2 6.5-9 12.2-9z"/></svg>';
+const IGLOGO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor"/></svg>';
+function gmbSection() {
+  const all = db.cities.filter(c => c.gmbLink);
+  if (!all.length) return '';
+  const cur = all.find(c => c.id === S.city), others = all.filter(c => c !== cur);
+  const rating = c => Number(c.gmbRating) ? `<div class="gmb-rate"><b class="num">${Number(c.gmbRating).toFixed(1)}</b>${stars(Math.round(Number(c.gmbRating)))}${Number(c.gmbReviews) ? `<span class="small muted">${Number(c.gmbReviews)} Google reviews</span>` : ''}</div>` : '';
+  const card = c => `<div class="gmb-card"><div class="gmb-g">${GLOGO}</div><div class="gmb-t"><p class="eyebrow">Our Google profile</p><h3>Wag &amp; Tails Home Pet Groomers · ${esc(c.name)}</h3>${rating(c)}</div>
+    <div class="row gmb-btns"><a class="btn" href="${esc(c.gmbLink)}" target="_blank" rel="noopener">See us on Google</a>${c.reviewLink ? `<a class="btn ghost" href="${esc(c.reviewLink)}" target="_blank" rel="noopener">Write a review</a>` : ''}</div></div>`;
+  return `<section class="block" style="padding-top:0"><div class="wrap">
+    <div class="sechead"><div><p class="eyebrow">Reviews on Google</p><h2>${cur ? 'Loved by pet parents in ' + esc(cur.name) : 'Find us on Google in your city'}</h2></div></div>
+    ${cur ? card(cur) : ''}
+    ${others.length ? `<div class="gmb-others"><span class="small muted">${cur ? 'Our other cities on Google:' : 'Choose your city:'}</span>${others.map(c => `<a class="chipl" href="${esc(c.gmbLink)}" target="_blank" rel="noopener">${GLOGO}${esc(c.name)}${Number(c.gmbRating) ? ` <b class="num">${Number(c.gmbRating).toFixed(1)}★</b>` : ''}</a>`).join('')}</div>` : ''}
+  </div></section>`;
+}
+const igCode = u => { const m = String(u || '').match(/instagram\.com\/(?:[\w.]+\/)?(reels?|p|tv)\/([\w-]+)/i); return m ? m[2] : ''; };
+function igSection() {
+  const h = String((db.settings || {}).igHandle || '').replace(/^@/, '');
+  if (!h) return '';
+  const codes = ((db.settings || {}).igReels || []).map(igCode).filter(Boolean).slice(0, 6);
+  const url = 'https://www.instagram.com/' + encodeURIComponent(h) + '/';
+  return `<section class="block" style="padding-top:0"><div class="wrap">
+    <div class="sechead"><div><p class="eyebrow">On Instagram</p><h2>Fresh from the grooming table</h2></div><a class="btn ig-btn" href="${url}" target="_blank" rel="noopener">${IGLOGO}Follow @${esc(h)}</a></div>
+    ${codes.length ? `<div class="reels">${codes.map(c => `<div class="reel"><iframe src="https://www.instagram.com/reel/${esc(c)}/embed" loading="lazy" allowtransparency="true" allow="encrypted-media; picture-in-picture" title="Instagram reel"></iframe></div>`).join('')}</div>` : ''}
+    <a class="ig-follow" href="${url}" target="_blank" rel="noopener"><span class="ig-ic">${IGLOGO}</span><span><b>Follow us on Instagram</b><span class="small">@${esc(h)} · grooming transformations, tips &amp; happy pets</span></span><span class="btn sm">Follow</span></a>
+  </div></section>`;
+}
+
+/* groomers */
+const grKm = g => g.km == null ? '' : g.km < 1 ? Math.round(g.km * 1000) + ' m away' : g.km + ' km away';
+function groomersView() {
+  S.gr = S.gr || {city: '', q: ''};
+  const scoped = role === 'staff' && B.user.city !== 'all';
+  return view('groomers', () => api('desk/groomers'), d => {
+    S.grList = d.list;
+    const q = S.gr.q.toLowerCase();
+    const list = d.list.filter(g => (!S.gr.city || g.city === S.gr.city) && (!q || (g.name + ' ' + g.phone + ' ' + (g.address || '') + ' ' + (g.pincode || '')).toLowerCase().includes(q)));
+    return `<div class="row" style="gap:10px;align-items:end;flex-wrap:wrap">
+      <div class="field" style="flex:1;min-width:200px"><label for="gr-q">Search</label><input id="gr-q" type="search" data-chg="gr-f" data-k="q" value="${esc(S.gr.q)}" placeholder="Name, phone, area or pincode"></div>
+      ${scoped ? '' : `<div class="field"><label for="gr-c">City</label><select id="gr-c" data-chg="gr-f" data-k="city"><option value="">All cities</option>${db.cities.filter(c => c.service).map(c => `<option value="${esc(c.id)}" ${S.gr.city === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>`}
+      <button class="btn" data-act="gr-new">+ Add groomer</button></div>
+    ${list.length ? `<div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>Groomer</th><th>City &amp; area</th><th>Works within</th><th>Aadhaar</th><th>Upcoming jobs</th><th>Status</th><th></th></tr></thead><tbody>
+      ${list.map(g => `<tr><td><b>${esc(g.name)}</b><div class="small"><a class="num" href="tel:${esc(g.phone)}">${esc(g.phone)}</a> · <a href="https://wa.me/91${esc(g.phone)}" target="_blank" rel="noopener">WhatsApp</a></div></td>
+        <td class="small"><b>${esc(cityName(g.city))}</b><br>${esc(g.address || '')}${g.pincode ? ' · ' + esc(g.pincode) : ''}${g.mapLink ? `<br><a href="${esc(g.mapLink)}" target="_blank" rel="noopener">Map</a>` : ''}</td>
+        <td class="small num">${esc(g.radius)} km${g.lat == null ? '<br><span class="pill warn">Location not found</span>' : ''}</td>
+        <td class="small num">${esc(g.aadhaarMasked || '—')}</td><td class="num">${g.upcoming || 0}</td><td>${pill(g.status || 'Active')}</td>
+        <td><button class="btn ghost sm" data-act="gr-edit" data-id="${esc(g.id)}">Edit</button></td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="card muted" style="margin-top:12px">${d.list.length ? 'No groomer matches.' : 'No groomers yet. Add each groomer with their home location and how far they travel, so the desk gets suggestions when assigning bookings.'}</div>`}`;
+  });
+}
+function pageGroomers() {
+  if (role !== 'staff' && role !== 'admin') return pageLogin();
+  return `<div class="wrap" style="padding-block:28px 56px"><p class="eyebrow">Operations</p><h1 style="margin-bottom:6px">Groomers</h1><p class="muted" style="margin-bottom:16px">Groomer profiles are used to suggest the nearest free groomer when you assign a booking.</p><div class="stack">${groomersView()}</div></div>`;
+}
+PAGES.groomers = pageGroomers;
+ADMIN.groomers = () => `<h2>Groomers</h2><p class="muted">Add each groomer with their home location (Google Maps link) and how far they travel. On the booking desk, <b>Assign groomer</b> suggests groomers whose area covers the booking, nearest first, and sends the groomer a WhatsApp lead with only the customer's first name, area, breed and price.</p>${groomersView()}`;
+TABS.splice(TABS.findIndex(t => t[0] === 'staff') + 1, 0, ['groomers', 'Groomers']);
+const _navItemsG = navItems;
+navItems = function () { const it = _navItemsG(); if (role === 'staff') it.splice(1, 0, ['groomers', 'Groomers']); return it; };
+function groomerModal(g) {
+  g = g || {radius: 8, city: role === 'staff' && B.user.city !== 'all' ? B.user.city : (S.gr && S.gr.city) || ''};
+  const scoped = role === 'staff' && B.user.city !== 'all';
+  openModal(`<form class="stack" data-form="gr-save" data-id="${esc(g.id || '')}" novalidate><div class="row between"><h3>${g.id ? 'Edit groomer' : 'Add groomer'}</h3><button type="button" class="x" data-act="close" aria-label="Close">×</button></div>
+    <div class="f2"><div class="field"><label for="gr-n">Name <span class="req">*</span></label><input id="gr-n" name="name" type="text" value="${esc(g.name || '')}" required></div>
+      <div class="field"><label for="gr-p">Phone number <span class="req">*</span></label><input id="gr-p" name="phone" type="tel" inputmode="numeric" maxlength="13" value="${esc(g.phone || '')}" placeholder="10-digit mobile (WhatsApp)" required></div>
+      <div class="field"><label for="gr-a">Aadhaar number</label><input id="gr-a" name="aadhaar" type="text" inputmode="numeric" maxlength="14" value="${esc(g.aadhaar || '')}" placeholder="${g.aadhaarMasked && g.aadhaar === undefined ? 'Saved (' + esc(g.aadhaarMasked) + '). Leave blank to keep' : '12 digits'}" autocomplete="off"></div>
+      <div class="field"><label for="gr-c2">City <span class="req">*</span></label>${scoped ? `<input type="text" value="${esc(cityName(g.city))}" disabled><input type="hidden" name="city" value="${esc(g.city)}">` : `<select id="gr-c2" name="city" required><option value="">Choose</option>${db.cities.filter(c => c.service).map(c => `<option value="${esc(c.id)}" ${g.city === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>`}</div></div>
+    <div class="field"><label for="gr-ad">Address</label><textarea id="gr-ad" name="address" rows="2" placeholder="House, street, area">${esc(g.address || '')}</textarea></div>
+    <div class="f2"><div class="field"><label for="gr-pc">Pincode</label><input id="gr-pc" name="pincode" type="text" inputmode="numeric" maxlength="6" value="${esc(g.pincode || '')}"></div>
+      <div class="field"><label for="gr-r">Works within (km) <span class="req">*</span></label><input id="gr-r" name="radius" type="number" min="1" max="100" step="0.5" value="${esc(g.radius || 8)}"><span class="small muted">How far from home the groomer will travel for a booking.</span></div></div>
+    <div class="field"><label for="gr-m">Home location: Google Maps link</label><input id="gr-m" name="mapLink" type="url" value="${esc(g.mapLink || '')}" placeholder="https://maps.app.goo.gl/…"><span class="small muted">In Google Maps, long-press the groomer's home → Share → Copy link. Needed to work out distance to bookings.${g.id ? (g.lat != null ? ' <b style="color:var(--ok)">Location found ✓</b>' : ' <b style="color:var(--warn)">Location not found yet</b>') : ''}</span></div>
+    <div class="field"><label for="gr-no">Notes</label><input id="gr-no" name="notes" type="text" value="${esc(g.notes || '')}" placeholder="e.g. Good with cats, has a bike"></div>
+    <label class="small"><input type="checkbox" name="inactive" ${g.status === 'Inactive' ? 'checked' : ''}> Inactive (on leave or left), so not suggested for bookings</label>
+    <div class="err" id="m-err" role="alert"></div>
+    <div class="row"><button class="btn" type="submit">${g.id ? 'Save' : 'Add groomer'}</button><button type="button" class="btn ghost" data-act="close">Cancel</button>${g.id && role === 'admin' ? `<span style="flex:1"></span><button type="button" class="btn ghost" data-act="gr-del" data-id="${esc(g.id)}" style="color:var(--bad)">Delete groomer</button>` : ''}</div></form>`);
+}
+async function assignModal(id) {
+  openModal('<div class="loading">Finding groomers…</div>');
+  let d;
+  try { d = await api('desk/groomers/suggest', {q: {ref: id}}); } catch (err) { closeLayer(); toast(err.message); return; }
+  const b = findBooking(id) || {};
+  S.asg = {id, msg: d.message};
+  const row = g => `<div class="asg-row ${g.inRange && g.active && !g.clash ? 'best' : ''}">
+    <div class="asg-t"><b>${esc(g.name)}</b>${d.booking.groomerId === g.id ? ' <span class="pill ok">Assigned</span>' : ''}
+      <div class="small"><a class="num" href="tel:${esc(g.phone)}">${esc(g.phone)}</a>${g.km != null ? ` · ${grKm(g)} · covers ${esc(g.radius)} km` : g.located ? '' : ' · <span class="muted">home location not set</span>'}${g.samePin ? ' · same pincode' : ''}</div>
+      <div class="row" style="gap:6px;margin-top:4px">${!g.active ? '<span class="pill neu">Inactive</span>' : ''}${g.inRange ? '<span class="pill ok">In range</span>' : (g.km != null ? '<span class="pill warn">Outside range</span>' : '')}${g.clash ? '<span class="pill bad">Busy at this time</span>' : ''}${g.dayJobs.length ? `<span class="small muted">Same day: ${esc(g.dayJobs.join(', '))}</span>` : ''}</div></div>
+    <button class="btn sm ${d.booking.groomerId === g.id ? 'ghost' : ''}" data-act="gr-assign" data-id="${esc(g.id)}">${d.booking.groomerId === g.id ? 'Send again' : 'Assign'}</button></div>`;
+  openModal(`<div class="stack"><div class="row between"><h3>Assign groomer · ${esc(id)}</h3><button type="button" class="x" data-act="close" aria-label="Close">×</button></div>
+    <p class="small muted">${b.date ? fmtDate(b.date) + ' · ' + esc(b.slot) + ' · ' : ''}${esc(cityName(b.city))} · ${esc(b.address || '')}${b.pincode ? ', ' + esc(b.pincode) : ''}</p>
+    ${d.booking.located ? '' : '<div class="note small">This booking has no map pin, so distances can\'t be worked out. Groomers with the same pincode are marked <b>In range</b>. Add the customer\'s location in <b>Edit booking</b> for better suggestions.</div>'}
+    ${d.list.length ? `<div class="asg-list">${d.list.map(row).join('')}</div>` : `<div class="card muted">No groomers in ${esc(cityName(b.city))} yet. <button class="linkbtn" data-act="gr-new">Add a groomer</button></div>`}
+    <label class="small"><input type="checkbox" id="asg-wa" checked> Send the groomer a WhatsApp lead</label>
+    <details class="small"><summary>What the groomer receives</summary><pre class="tpl">${esc(d.message)}</pre></details>
+    <div class="row">${d.booking.groomerId ? '<button class="btn ghost sm" data-act="gr-unassign" style="color:var(--bad)">Remove groomer</button>' : ''}<span style="flex:1"></span><button class="btn ghost" data-act="close">Close</button></div></div>`);
+}
+const _deskCardG = deskCard;
+deskCard = function (b) {
+  let h = _deskCardG(b);
+  const open = ['Confirmed', 'Rescheduled'].includes(b.status);
+  const line = b.groomerName ? `<div class="grline small"><b>Groomer:</b> ${esc(b.groomerName)} · <a class="num" href="tel:${esc(b.groomerPhone || '')}">${esc(b.groomerPhone || '')}</a>${b.groomerMsg ? ' · WhatsApp lead sent ' + esc(b.groomerMsg) : ''}${b.assignedBy ? ' · by ' + esc(b.assignedBy) : ''}</div>` : (open && !APPS_ON ? '<div class="grline small none"><b>No groomer assigned yet</b></div>' : '');
+  h = h.replace('<div class="row between deskacts">', line + '<div class="row between deskacts">');
+  // An app partner has the booking: no second groomer can be added.
+  if (open && (b.groomerName || !(APPS_ON && b.job && b.job.partner))) h = h.replace(`<button class="btn ghost sm" data-act="crm-call" data-t="booking" data-id="${esc(b.id)}">`, `<button class="btn ${b.groomerName || APPS_ON ? 'ghost ' : 'honey '}sm" data-act="gr-pick" data-id="${esc(b.id)}">${b.groomerName ? 'Change groomer' : APPS_ON ? 'Assign WhatsApp groomer' : 'Assign groomer'}</button><button class="btn ghost sm" data-act="crm-call" data-t="booking" data-id="${esc(b.id)}">`);
+  return h;
+};
+document.addEventListener('click', async e => {
+  const t = e.target.closest && e.target.closest('[data-act]'); if (!t) return;
+  const a = t.dataset.act; if (!/^gr-/.test(a)) return;
+  e.preventDefault(); e.stopPropagation();
+  const id = t.dataset.id;
+  try {
+    if (a === 'gr-new') groomerModal(null);
+    else if (a === 'gr-edit') groomerModal((S.grList || []).find(g => g.id === id));
+    else if (a === 'gr-del') { if (!armDel(t)) return; await api('desk/groomers', {method: 'POST', body: {id, delete: 1}}); closeLayer(); drop('groomers'); rerenderKeep(); toast('Groomer deleted'); }
+    else if (a === 'gr-pick') assignModal(id);
+    else if (a === 'gr-assign' || a === 'gr-unassign') {
+      const wa = $('#asg-wa'), notify = a === 'gr-assign' && (!wa || wa.checked);
+      t.disabled = true;
+      const r = await api('desk/groomers/assign', {method: 'POST', body: {ref: S.asg.id, groomerId: a === 'gr-assign' ? id : '', notify: notify ? 1 : 0}});
+      crmDrop(); drop('groomers');
+      if (a === 'gr-unassign') { closeLayer(); rerenderKeep(); toast('Groomer removed'); return; }
+      const bk = r.booking;
+      openModal(`<div class="stack"><div class="row between"><h3>Assigned to ${esc(bk.groomerName)}</h3><button type="button" class="x" data-act="close" aria-label="Close">×</button></div>
+        <p class="muted">${r.sent ? 'The WhatsApp lead has been sent to the groomer. If it doesn\'t reach them, send it from your phone:' : 'No WhatsApp sent. You can send the lead from your phone:'}</p>
+        <pre class="tpl">${esc(r.message)}</pre>
+        <div class="row"><a class="btn" href="https://wa.me/91${esc(bk.groomerPhone)}?text=${encodeURIComponent(r.message)}" target="_blank" rel="noopener">Open WhatsApp</a><a class="btn ghost" href="tel:${esc(bk.groomerPhone)}">Call ${esc(bk.groomerName)}</a><span style="flex:1"></span><button class="btn ghost" data-act="close">Done</button></div></div>`);
+      rerenderKeep();
+    }
+  } catch (err) { toast(err.message); t.disabled = false; }
+}, true);
+let grTimer = null;
+document.addEventListener('input', e => { const t = e.target; if (t.dataset && t.dataset.chg === 'gr-f' && t.dataset.k === 'q') { clearTimeout(grTimer); grTimer = setTimeout(() => { S.gr.q = t.value; rerenderKeep(); }, 300); } });
+document.addEventListener('change', e => {
+  const t = e.target, k = t.dataset && t.dataset.chg; if (!k) return;
+  if (k === 'gr-f' && t.dataset.k !== 'q') { S.gr[t.dataset.k] = t.value; rerenderKeep(); }
+  else if (/^city-gmb/.test(k)) { const c = cityObj(t.dataset.id); if (!c) return; const f = {'city-gmb': 'gmbLink', 'city-gmbr': 'gmbRating', 'city-gmbn': 'gmbReviews'}[k]; c[f] = f === 'gmbLink' ? t.value.trim() : (Number(t.value) || 0); saveConfig('Google profile saved'); }
+});
+document.addEventListener('submit', async e => {
+  const f = e.target; if (!f.matches || !f.matches('form[data-form="gr-save"]')) return;
+  e.preventDefault(); e.stopPropagation();
+  const fd = Object.fromEntries(new FormData(f).entries()), err = $('#m-err'), btn = f.querySelector('button[type=submit]');
+  err.textContent = ''; btn.disabled = true;
+  try {
+    const ph = String(fd.phone || '').replace(/\D/g, '').slice(-10);
+    if (!/^[6-9]\d{9}$/.test(ph)) throw new Error('Enter a valid 10-digit mobile number.');
+    const aad = String(fd.aadhaar || '').replace(/\D/g, '');
+    if (aad && aad.length !== 12) throw new Error('Aadhaar number must be 12 digits.');
+    const r = await api('desk/groomers', {method: 'POST', body: Object.assign({}, fd, {id: f.dataset.id, phone: ph, aadhaar: aad, inactive: fd.inactive ? 1 : 0})});
+    closeLayer(); drop('groomers'); rerenderKeep();
+    toast((f.dataset.id ? 'Groomer saved' : 'Groomer added') + (fd.mapLink && !r.located ? '. Could not read the location from that link; try a different Google Maps link.' : ''));
+  } catch (x) { err.textContent = x.message; btn.disabled = false; }
+}, true);
+/* admin: Google profile columns in Cities, website settings */
+const _citiesG = ADMIN.cities;
+ADMIN.cities = function () {
+  const h = _citiesG();
+  return h.replace('</table></div>', `</table></div>
+    <h3>Google profile on the home page</h3><p class="small muted">Customers see the Google profile of the city they chose, with your rating, and links to your other cities. Rating and review count are typed in here (Google doesn't share them without a paid API).</p>
+    <div class="tablewrap"><table><thead><tr><th>City</th><th>Google profile link</th><th>Rating</th><th>Reviews</th></tr></thead><tbody>
+    ${db.cities.map(c => `<tr><td><b>${esc(c.name)}</b></td><td style="min-width:280px"><input type="url" value="${esc(c.gmbLink || '')}" data-chg="city-gmb" data-id="${esc(c.id)}" placeholder="https://maps.app.goo.gl/… or https://g.page/…" aria-label="Google profile for ${esc(c.name)}"></td>
+      <td><input type="number" min="0" max="5" step="0.1" class="num" style="width:80px" value="${esc(c.gmbRating || '')}" data-chg="city-gmbr" data-id="${esc(c.id)}" aria-label="Rating in ${esc(c.name)}"></td>
+      <td><input type="number" min="0" class="num" style="width:90px" value="${esc(c.gmbReviews || '')}" data-chg="city-gmbn" data-id="${esc(c.id)}" aria-label="Review count in ${esc(c.name)}"></td></tr>`).join('')}</tbody></table></div>`);
+};
+const _settingsG = ADMIN.settings;
+ADMIN.settings = function () {
+  const s = db.settings, h = _settingsG();
+  return h.replace('<h3>Shipping panel</h3>', `<h3>Website: booking, insurance &amp; Instagram</h3><div class="f2">
+      <div class="field" style="grid-column:1/-1"><span class="lbl"><b>Same-day booking</b> on the website is allowed in these cities</span><div class="row" style="gap:14px;flex-wrap:wrap">${db.cities.map(c => `<label class="small"><input type="checkbox" name="sameday_${esc(c.id)}" ${(s.sameDayCities || []).includes(c.id) ? 'checked' : ''}> ${esc(c.name)}</label>`).join('')}</div><span class="small muted">In other cities today's slots show as Booked. The booking desk can still add same-day bookings anywhere.</span></div>
+      <div class="field"><label for="s-ip">Insurance partner name</label><input id="s-ip" name="insPartner" type="text" value="${esc(s.insPartner || '')}" placeholder="Bajaj Insurance"></div>
+      <div class="field"><label for="s-if">Premium starting from (₹ per month)</label><input id="s-if" name="insFrom" type="number" min="0" value="${esc(s.insFrom || '')}"><span class="small muted">Leave blank to hide the price.</span></div>
+      <div class="field"><label for="s-ig">Instagram handle</label><input id="s-ig" name="igHandle" type="text" value="${esc(s.igHandle || '')}" placeholder="wag_and_tails"></div>
+      <div class="field" style="grid-column:1/-1"><label for="s-igr">Instagram reels on the home page (one link per line, 3 or more)</label><textarea id="s-igr" name="igReels" rows="4" placeholder="https://www.instagram.com/reel/…">${esc((s.igReels || []).join('\n'))}</textarea><span class="small muted">Open a reel on Instagram → ⋯ → Copy link, and paste it here. Up to 6 are shown.</span></div></div>
+      <h3>Shipping panel</h3>`);
+};
+document.addEventListener('submit', e => {
+  const f = e.target; if (!f.matches || !f.matches('form[data-form="settings"]')) return;
+  const fd = new FormData(f), s = db.settings;
+  s.sameDayCities = db.cities.filter(c => fd.has('sameday_' + c.id)).map(c => c.id);
+  s.insPartner = String(fd.get('insPartner') || '').trim();
+  s.insFrom = Number(fd.get('insFrom')) || 0;
+  s.igHandle = String(fd.get('igHandle') || '').trim().replace(/^@/, '').replace(/^https?:\/\/(www\.)?instagram\.com\//, '').replace(/\/.*$/, '');
+  s.igReels = String(fd.get('igReels') || '').split(/\s+/).map(x => x.trim()).filter(x => igCode(x)).map(x => x.split('?')[0]);
+}, true);
+
+
+/* ---------- v1.20: SEO landing pages (city pages, city chooser, insurance) ---------- */
+const SEO = B.seo || {}, LAND = SEO.landing || {};
+const SEOTOP = document.getElementById('wt-seo-top'), SEOBOT = document.getElementById('wt-seo-bot');
+if (SEOTOP) SEOTOP.remove(); if (SEOBOT) SEOBOT.remove();
+const cityUrl = id => (SEO.cityUrls || {})[id] || '';
+const appBase = () => String(B.home || '/').split('#')[0];
+const LOCAL = {city: ['book', 'booked', 'thanks', 'login'], cities: ['cities', 'login'], insurance: ['insurance', 'thanks', 'login']};
+const LDEF = {city: 'book', cities: 'cities', insurance: 'insurance'};
+const isLocal = v => LAND.type && (LOCAL[LAND.type] || []).includes(v);
+function leaveTo(v) {
+  if (v === 'book' && !LAND.type) { const u = S.city && S.city !== 'other' && cityUrl(S.city); location.href = (SEO.chooser || (u || appBase())) + location.search; return; }
+  if (v === 'insurance' && SEO.insurance && LAND.type !== 'insurance') { location.href = SEO.insurance; return; }
+  if (v === 'book' && LAND.type && LAND.type !== 'city') { location.href = SEO.chooser || appBase() + '#book'; return; }
+  location.href = appBase() + '#' + v;
+}
+if (LAND.type === 'city' && cityObj(LAND.city)) { S.city = LAND.city; ls('wt_city', LAND.city); }
+const _goSeo = go;
+go = function (v) {
+  if (LAND.type) { if (!isLocal(v)) { leaveTo(v); return; } return _goSeo(v); }
+  if (v === 'book' || (v === 'insurance' && SEO.insurance)) { leaveTo(v); return; }
+  return _goSeo(v);
+};
+const _fromHashSeo = fromHash;
+fromHash = function () {
+  const h = location.hash.slice(1);
+  if (LAND.type) {
+    if (h && !isLocal(h) && h !== LDEF[LAND.type]) { leaveTo(h); S.view = LDEF[LAND.type]; return; }
+    S.view = h && isLocal(h) ? h : LDEF[LAND.type];
+    if (S.view === 'book' && !isService()) S.view = 'book';
+    return;
+  }
+  if ((h === 'book' || (h === 'insurance' && SEO.insurance)) && role !== 'admin' && role !== 'staff') { leaveTo(h); S.view = 'home'; return; }
+  _fromHashSeo();
+};
+/* booking from a city page: ?pkg=<id> preselects the package */
+if (LAND.type === 'city') {
+  const q = new URLSearchParams(location.search), pk = q.get('pkg');
+  if (pk && pkgObj(pk)) { BK = newDraft(); BK.pkg = pk; const o = pkgObj(pk); if (o && o.pet !== 'Both') BK.petType = o.pet; BK.step = 2; }
+}
+/* city chooser */
+function pageCities() {
+  const cs = db.cities.filter(c => c.service);
+  const from = c => { const v = db.packages.map(p => Number((p.prices || {})[c.id]) || 0).filter(Boolean); return v.length ? Math.min(...v) : 0; };
+  const saved = S.city && S.city !== 'other' && cityObj(S.city);
+  return `<div class="wrap" style="padding-bottom:32px"><div id="seo-top-slot"></div>
+    ${saved && cityUrl(saved.id) ? `<a class="citycard mine" href="${esc(cityUrl(saved.id))}"><span><small>Your city</small><b>${esc(saved.name)}</b>${from(saved) ? `<span class="small">Packages from ${money(from(saved))}</span>` : ''}</span><span class="btn sm">See packages</span></a>` : ''}
+    <div class="citygrid">${cs.map(c => `<a class="citycard" href="${esc(cityUrl(c.id) || '#')}" data-city="${esc(c.id)}"><span><b>${esc(c.name)}</b><span class="small">Home pet grooming${from(c) ? ' · from ' + money(from(c)) : ''}</span></span>${IC.chev}</a>`).join('')}</div>
+    <p class="small muted" style="margin-top:14px">City not listed? We don't groom there yet, but our <a href="${esc(appBase())}#shop">pet shop</a> delivers across India${SEO.insurance ? ` and you can get <a href="${esc(SEO.insurance)}">pet insurance</a>` : ''}.</p></div>`;
+}
+PAGES.cities = pageCities;
+document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('a.citycard[data-city]'); if (a) { ls('wt_city', a.dataset.city); } }, true);
+/* changing city on a landing page opens that city's page */
+document.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('[data-act="setcity"]'); if (!t) return;
+  const u = cityUrl(t.dataset.v);
+  if (u && (LAND.type === 'city' || LAND.type === 'cities' || S.view === 'book')) { e.preventDefault(); e.stopPropagation(); ls('wt_city', t.dataset.v); location.href = u; }
+}, true);
+document.addEventListener('change', e => {
+  const t = e.target; if (LAND.type !== 'city' || !t.matches || !t.matches('select[data-bk="city"]')) return;
+  const u = cityUrl(t.value); if (u) { e.stopPropagation(); ls('wt_city', t.value); location.href = u; }
+}, true);
+/* keep the server-rendered SEO content on screen */
+function placeSeo() {
+  const main = document.querySelector('#app > main'); if (!main) return;
+  const view = S.view, home = !LAND.type && view === 'home';
+  if (SEOTOP && LAND.type && view === LDEF[LAND.type]) {
+    const slot = main.querySelector('#seo-top-slot'), ph = main.querySelector('.pagehead');
+    if (slot) slot.replaceWith(SEOTOP); else if (ph) ph.replaceWith(SEOTOP); else main.prepend(SEOTOP);
+  }
+  if (SEOBOT && ((LAND.type && view === LDEF[LAND.type]) || home)) main.appendChild(SEOBOT);
+}
+const _renderSeo = render;
+render = function () { _renderSeo(); placeSeo(); };
+
+
+/* admin: areas shown on each city page */
+const _citiesSeo = ADMIN.cities;
+ADMIN.cities = function () {
+  const h = _citiesSeo(), areas = (SEO.areas || {});
+  return h + `<h3 style="margin-top:22px">City pages for Google</h3><p class="small muted">Each city has its own page, e.g. ${db.cities.filter(c => c.service).slice(0, 1).map(c => cityUrl(c.id) ? `<a href="${esc(cityUrl(c.id))}" target="_blank" rel="noopener">${esc(cityUrl(c.id))}</a>` : '').join('')}. It lists every area below as "Home Pet Grooming in &lt;area&gt;, &lt;city&gt;". Keep only areas you really serve, one per line.</p>
+    <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px">${db.cities.filter(c => c.service).map(c => `<div class="field"><label for="ar-${esc(c.id)}">${esc(c.name)}${cityUrl(c.id) ? ` · <a class="small" href="${esc(cityUrl(c.id))}" target="_blank" rel="noopener">view page</a>` : ''}</label><textarea id="ar-${esc(c.id)}" rows="6" data-chg="city-areas" data-id="${esc(c.id)}">${esc(c.areas || (areas[c.id] || []).join('\n'))}</textarea></div>`).join('')}</div>`;
+};
+document.addEventListener('change', e => { const t = e.target; if (t.dataset && t.dataset.chg === 'city-areas') { const c = cityObj(t.dataset.id); if (!c) return; c.areas = t.value.split(/\n+/).map(x => x.trim()).filter(Boolean).join('\n'); saveConfig('Areas saved'); } });
+
 /* ---------- boot ---------- */
 fromHash();
 render();
-if (!S.city && role !== 'admin' && role !== 'staff' && S.view !== 'login') cityGate(true);
 })();

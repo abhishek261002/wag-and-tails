@@ -151,7 +151,7 @@ export class StaffService {
     if (!(partner.petSpecies as string[]).includes(booking.petSpecies)) throw new UnprocessableEntityException(`This partner does not take ${booking.petSpecies}s`);
     // Same conditional-update guard as a partner claiming, so staff and a partner cannot both win.
     const claimed = await this.prisma.booking.updateMany({
-      where: { id: bookingId, partnerId: null, status: { in: ['needs_partner', 'confirmed', 'searching_partner'] } },
+      where: { id: bookingId, partnerId: null, deskGroomer: null, status: { in: ['needs_partner', 'confirmed', 'searching_partner'] } },
       data: {
         partnerId,
         status: (booking.type === 'walking' ? 'accepted' : 'assigned') as BookingStatus,

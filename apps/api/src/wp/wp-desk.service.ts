@@ -119,6 +119,7 @@ export class WpDeskService {
       throw new ConflictException(`A partner cannot be changed now (the job is ${b.status.replace(/_/g, ' ')}).`);
     }
     if (b.partnerId === partnerId) return { ok: true, unchanged: true };
+    if (b.deskGroomer) throw new ConflictException(`${b.deskGroomer} has this booking. Remove them first, then choose a partner.`);
     const p = await this.prisma.partnerProfile.findUnique({ where: { userId: partnerId } });
     if (!p || p.status !== 'approved') throw new BadRequestException('This partner is not approved');
     if (!p.modes.includes(b.type) || !(p.petSpecies as string[]).includes(b.petSpecies)) throw new BadRequestException(`This partner does not take ${b.petSpecies} ${b.type} jobs`);
@@ -128,7 +129,7 @@ export class WpDeskService {
     }
     const startOtp = String(Math.floor(1000 + Math.random() * 9000));
     const res = await this.prisma.booking.updateMany({
-      where: { id: b.id, partnerId: null, status: { in: ['needs_partner', 'confirmed'] } },
+      where: { id: b.id, partnerId: null, deskGroomer: null, status: { in: ['needs_partner', 'confirmed'] } },
       data: {
         partnerId, status: 'assigned', startOtp, assignmentMode: 'any', requestedPartnerId: null, requestExpiresAt: null, requestOutcome: null,
         staffFlag: null, staffFlagNote: null, staffFlagAt: null, reconfirmBy: null, lateFlaggedAt: null,
@@ -147,6 +148,15 @@ export class WpDeskService {
     await this.jobs.tellPartner(partnerId, b.id, 'job:assigned', 'Job assigned to you',
       `The desk gave you ${b.petName}'s grooming${b.scheduledAt ? ' on ' + b.scheduledAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : ''}. Open the app to see it.`);
     await this.jobs.jobChanged(b.id, { transition: true });
+    return { ok: true };
+  }
+
+  /** The desk gives the booking to (or takes it from) one of the website's own groomers. Refused if a partner has it. */
+  async deskGroomer(ref: string, name: string | null) {
+    const b = await this.bookingByRef(ref);
+    if (!(await this.jobs.setDeskGroomer(b.id, name))) {
+      throw new ConflictException('A partner in the app already has this booking. Remove them first, then assign your groomer.');
+    }
     return { ok: true };
   }
 

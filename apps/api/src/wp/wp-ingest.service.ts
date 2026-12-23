@@ -67,10 +67,15 @@ export interface PluginBooking {
   customNote?: string;
   cancelReason?: string;
   closedBy?: string;
+  /** One of the website's own groomers (not an app partner), set on the booking desk. */
+  groomerId?: string;
+  groomerName?: string;
   job?: { id?: string; status?: string; partner?: { id?: string } | null } | null;
   [k: string]: unknown;
 }
 
+/** The website's own groomer on this booking, if the desk chose one. */
+const deskGroomerOf = (rec: PluginBooking) => (rec.groomerId ? String(rec.groomerName || 'Groomer').trim().slice(0, 80) : null);
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 /** Everything the website took off a booking: coupon, reward points and any discount the desk gave. */
 export const websiteDiscounts = (rec: { discount?: unknown; ptsDiscount?: unknown; extraDiscount?: unknown }) =>
@@ -262,6 +267,7 @@ export class WpIngestService {
           wpStatus: rec.status ?? null,
           trackToken: randomBytes(12).toString('base64url'),
           escalateAt: escalationDeadline(now, scheduledAt),
+          deskGroomer: deskGroomerOf(rec),
           ...(pick.partnerId ? { assignmentMode: 'specific' as const, requestedPartnerId: pick.partnerId } : {}),
           statusHistory: { create: { status: 'needs_partner', changedBy: customerId, note: `From the ${rec.source ?? 'website'} (${rec.id})${pick.note ? '. ' + pick.note : ''}` } },
         },
@@ -405,6 +411,31 @@ export class WpIngestService {
       changes.push('address');
     }
 
+    // "Edit booking" on the desk can correct the package, the pet or the customer's number. Only an edit made there counts:
+    // the app and the website may simply word the same package or pet differently.
+    if (Array.isArray(rec['detailLog']) && rec['detailLog'].length) {
+      const pkgName = String(rec.pkgName ?? '').trim();
+      if (pkgName && pkgName !== b.packageName) {
+        const pkg = rec.pkg ? await this.prisma.groomingPackage.findUnique({ where: { wpId: rec.pkg }, select: { id: true } }) : null;
+        data.packageName = pkgName;
+        data.package = pkg ? { connect: { id: pkg.id } } : { disconnect: true };
+        changes.push('package');
+      }
+      const breed = String(rec.breed ?? '').trim();
+      if (breed && breed !== b.petBreed) { data.petBreed = breed; changes.push('pet details'); }
+      const petName = String(rec.petName ?? '').trim();
+      if (petName && petName !== b.petName) { data.petName = petName; changes.push('pet name'); }
+      const phone = toAppPhone(rec.phone);
+      if (phone && b.wpSource !== 'App') {
+        const customerId = await this.ensureCustomer(phone, rec.name ?? '', rec.email ?? '', '');
+        if (customerId !== b.customerId) {
+          data.customer = { connect: { id: customerId } };
+          data.pet = { connect: { id: (await this.ensurePet(customerId, rec)).id } };
+          changes.push('customer number');
+        }
+      }
+    }
+
     const timeChanged = changes.includes('time');
     if (timeChanged && b.partnerId && ['assigned', 'accepted'].includes(b.status)) {
       // The partner must confirm the new time within 2 hours, otherwise the job is offered again (B5).
@@ -416,6 +447,18 @@ export class WpIngestService {
       data.escalatedAt = null;
     }
     await this.prisma.booking.update({ where: { id: b.id }, data });
+
+    // The desk's own groomer. The desk asks us first, so a clash is rare; if one happens anyway the desk is told.
+    // Taken off only when the desk's log says so: an older copy of the booking, read just before the desk's change was
+    // saved, must not offer the job to partners again.
+    const own = deskGroomerOf(rec);
+    const log = Array.isArray(rec['groomerLog']) ? (rec['groomerLog'] as { what?: string }[]) : [];
+    const released = !own && /^Removed/.test(String(log[log.length - 1]?.what ?? ''));
+    if (own !== b.deskGroomer && (own || released) && !(await this.jobs.setDeskGroomer(b.id, own)) && b.partnerId && b.staffFlag !== 'two_groomers') {
+      await this.jobs.flag(b.id, 'two_groomers', own);
+    } else if (!own && b.staffFlag === 'two_groomers') {
+      await this.jobs.flag(b.id, null);
+    }
 
     if (changes.length) {
       await this.prisma.bookingStatusHistory.create({ data: { bookingId: b.id, status: b.status, changedBy: b.customerId, note: `Changed on the desk: ${changes.join(', ')}` } });

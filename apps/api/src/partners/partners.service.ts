@@ -366,7 +366,7 @@ export class PartnersService {
       const { WalkingService } = await import('../walking/walking.service.js');
       return this.moduleRef.get(WalkingService, { strict: false }).acceptWalkRequest(bookingId, partnerId) as any;
     }
-    if (!booking || booking.status !== 'needs_partner' || booking.partnerId) {
+    if (!booking || booking.status !== 'needs_partner' || booking.partnerId || booking.deskGroomer) {
       throw new ConflictException({ code: 'JOB_TAKEN', message: 'This job is no longer available' });
     }
     if (!partner.modes.includes(booking.type)) {

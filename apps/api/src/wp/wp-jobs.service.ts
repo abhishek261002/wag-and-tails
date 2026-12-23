@@ -184,7 +184,7 @@ export class WpJobsService {
   /** Nobody accepted in time: red card and desk alert. */
   async escalate(now = new Date()) {
     const due = await this.prisma.booking.findMany({
-      where: { status: 'needs_partner', partnerId: null, escalatedAt: null, escalateAt: { lte: now } },
+      where: { status: 'needs_partner', partnerId: null, deskGroomer: null, escalatedAt: null, escalateAt: { lte: now } },
       select: { id: true },
       take: 100,
     });
@@ -202,7 +202,7 @@ export class WpJobsService {
   async directRequestFallback(now = new Date()) {
     const stuck = await this.prisma.booking.findMany({
       where: {
-        status: 'needs_partner', partnerId: null, assignmentMode: 'specific',
+        status: 'needs_partner', partnerId: null, deskGroomer: null, assignmentMode: 'specific',
         OR: [{ requestOutcome: { not: null } }, { requestExpiresAt: { lte: now } }],
       },
       select: { id: true, customerId: true, petName: true, wpRef: true, wpSource: true },
@@ -355,6 +355,48 @@ export class WpJobsService {
     } catch (e) {
       this.logger.error(`announce(${bookingId}) failed: ${(e as Error).message}`);
     }
+  }
+
+  /**
+   * The desk gave the booking to one of the website's own groomers (told on WhatsApp), or took them off again.
+   * One conditional update decides it, so a partner accepting in the app at the same moment and the desk can never both
+   * get the job. Returns false when a partner already has it. Doing the same thing twice changes nothing.
+   */
+  async setDeskGroomer(bookingId: string, groomer: string | null): Promise<boolean> {
+    const b = await this.prisma.booking.findUnique({ where: { id: bookingId } });
+    if (!b) return false;
+    const name = groomer?.trim().slice(0, 80) || null;
+    if (b.deskGroomer === name) return true;
+    if (name) {
+      const res = await this.prisma.booking.updateMany({
+        where: { id: b.id, partnerId: null, status: { in: ['needs_partner', 'confirmed'] } },
+        data: {
+          deskGroomer: name, assignmentMode: 'any', requestedPartnerId: null, requestExpiresAt: null, requestOutcome: null,
+          withdrawChoice: null, withdrawChoiceBy: null, staffFlag: null, staffFlagNote: null, staffFlagAt: null,
+        },
+      });
+      if (!res.count) return false;
+      await this.prisma.bookingStatusHistory.create({ data: { bookingId: b.id, status: b.status, changedBy: b.customerId, note: `The desk gave this to ${name}` } });
+      await this.notifications.sendPush(b.customerId, {
+        title: 'Your groomer is confirmed',
+        body: `${name} will groom ${b.petName}${b.scheduledAt ? ' on ' + b.scheduledAt.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium', timeStyle: 'short' }) : ''}.`,
+        data: { type: 'booking:dispatch_changed', bookingId: b.id },
+      }).catch(() => {});
+    } else {
+      // Offered to partners again, with a fresh time limit before the desk is alerted.
+      const res = await this.prisma.booking.updateMany({
+        where: { id: b.id, deskGroomer: b.deskGroomer },
+        data: { deskGroomer: null, escalatedAt: null, escalateAt: this.escalationFor(new Date(), b.scheduledAt) },
+      });
+      if (!res.count) return true;
+      if (b.status === 'needs_partner' && !b.partnerId) {
+        await this.prisma.bookingStatusHistory.create({ data: { bookingId: b.id, status: b.status, changedBy: b.customerId, note: `The desk took ${b.deskGroomer} off this booking` } });
+        await this.announce(b.id);
+      }
+    }
+    this.realtime.emitToBooking(b.id, 'booking:dispatch_changed', { bookingId: b.id, state: name ? 'assigned' : 'open' });
+    void this.jobChanged(b.id);
+    return true;
   }
 
   /** Realtime event + push to one partner about one of their jobs. */

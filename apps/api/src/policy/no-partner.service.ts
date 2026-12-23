@@ -102,7 +102,7 @@ export class NoPartnerService {
   async grooming(now = new Date()) {
     const r = appRules();
     const open = await this.prisma.booking.findMany({
-      where: { type: 'grooming', status: { in: ['confirmed', 'needs_partner'] }, partnerId: null, scheduledAt: { not: null } },
+      where: { type: 'grooming', status: { in: ['confirmed', 'needs_partner'] }, partnerId: null, deskGroomer: null, scheduledAt: { not: null } },
       select: { id: true, customerId: true, petName: true, scheduledAt: true, createdAt: true, noPartnerWarnedAt: true, noPartnerCallFlagAt: true, withdrawChoice: true },
       take: 200,
     });
@@ -134,7 +134,7 @@ export class NoPartnerService {
   /** The customer did not choose after the groomer withdrew: offer the job to everyone (the customer is told). */
   async withdrawalWaitEnded(now = new Date()) {
     const lapsed = await this.prisma.booking.findMany({
-      where: { withdrawChoice: 'pending', withdrawChoiceBy: { lte: now }, partnerId: null, status: 'needs_partner' },
+      where: { withdrawChoice: 'pending', withdrawChoiceBy: { lte: now }, partnerId: null, deskGroomer: null, status: 'needs_partner' },
       select: { id: true, customerId: true, petName: true },
       take: 100,
     });

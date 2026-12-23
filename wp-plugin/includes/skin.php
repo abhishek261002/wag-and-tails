@@ -17,7 +17,7 @@ function wt_skin_on() {
 	if ( $app && ( is_page( $app ) || ( is_front_page() && (int) get_option( 'page_on_front' ) === $app ) ) ) {
 		return false;
 	}
-	return true;
+	return (bool) apply_filters( 'wt_skin_on', true );
 }
 
 add_filter(
@@ -59,9 +59,13 @@ function wt_skin_links() {
 	}
 	$items[] = array( 'about', 'About Us' );
 	$items[] = array( 'contact', 'Contact Us' );
+	$direct = array(
+		'book'      => function_exists( 'wt_seo_url' ) ? wt_seo_url( 'chooser' ) : '',
+		'insurance' => function_exists( 'wt_seo_url' ) ? wt_seo_url( 'insurance' ) : '',
+	);
 	return array_map(
-		function ( $i ) use ( $app ) {
-			return array( $app . '#' . $i[0], $i[1], $i[0] );
+		function ( $i ) use ( $app, $direct ) {
+			return array( ! empty( $direct[ $i[0] ] ) ? $direct[ $i[0] ] : $app . '#' . $i[0], $i[1], $i[0] );
 		},
 		$items
 	);
@@ -170,6 +174,63 @@ add_action(
 	99
 );
 
+/* Meta Pixel: base code + PageView on every front-end page (Settings → Tracking pixels). */
+function wt_meta_pixel_id() {
+	$id = (string) ( wt_config()['settings']['metaPixel'] ?? '' );
+	return preg_match( '/^\d{8,20}$/', $id ) ? $id : '';
+}
+add_action(
+	'wp_head',
+	function () {
+		if ( is_admin() || ! ( $id = wt_meta_pixel_id() ) ) { // phpcs:ignore
+			return;
+		}
+		?>
+<!-- Meta Pixel Code -->
+<script>
+!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?
+n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;
+n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;
+t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,
+document,'script','https://connect.facebook.net/en_US/fbevents.js');
+fbq('init', '<?php echo esc_js( $id ); ?>');
+fbq('track', 'PageView');
+</script>
+<noscript><img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=<?php echo esc_attr( $id ); ?>&ev=PageView&noscript=1"></noscript>
+<!-- End Meta Pixel Code -->
+		<?php
+	},
+	PHP_INT_MAX - 1
+);
+/* Shop: InitiateCheckout on the checkout page, Purchase once on the order-received page. */
+add_action(
+	'wp_footer',
+	function () {
+		if ( ! wt_meta_pixel_id() || ! function_exists( 'is_checkout' ) || ! is_checkout() || is_order_received_page() ) {
+			return;
+		}
+		$total = WC()->cart ? (float) WC()->cart->get_total( 'edit' ) : 0;
+		echo "<script>window.fbq&&fbq('track','InitiateCheckout',{value:" . esc_js( round( $total, 2 ) ) . ",currency:'INR'});</script>"; // phpcs:ignore
+	},
+	99
+);
+add_action(
+	'woocommerce_thankyou',
+	function ( $order_id ) {
+		$o = $order_id ? wc_get_order( $order_id ) : null;
+		if ( ! $o || ! wt_meta_pixel_id() || $o->get_meta( '_wt_fbq_sent' ) ) {
+			return;
+		}
+		$o->update_meta_data( '_wt_fbq_sent', 1 );
+		$o->save();
+		$ids = array();
+		foreach ( $o->get_items() as $it ) {
+			$ids[] = (string) $it->get_product_id();
+		}
+		printf( "<script>window.fbq&&fbq('track','Purchase',{value:%s,currency:'INR',content_ids:%s,content_type:'product',num_items:%d},{eventID:'order-%d'});window.snaptr&&snaptr('track','PURCHASE',{price:%s,currency:'INR',transaction_id:'%d'});</script>", esc_js( round( (float) $o->get_total(), 2 ) ), wp_json_encode( $ids ), count( $ids ), (int) $order_id, esc_js( round( (float) $o->get_total(), 2 ) ), (int) $order_id ); // phpcs:ignore
+	}
+);
+
 /* Snap Pixel: printed last in <head> on every front-end page (Settings → Tracking pixels). */
 add_action(
 	'wp_head',
@@ -200,4 +261,14 @@ snaptr('track', 'PAGE_VIEW');
 		<?php
 	},
 	PHP_INT_MAX
+);
+
+/* Keep the site in its light brand colours even when a phone is in dark mode (stops browsers inverting it). */
+add_action(
+	'wp_head',
+	function () {
+		echo '<meta name="color-scheme" content="light only">' . "\n";
+		echo '<style>:root{color-scheme:light only}</style>' . "\n";
+	},
+	1
 );

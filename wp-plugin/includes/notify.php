@@ -33,8 +33,10 @@ function wt_wa_events() {
 		'complaint_resolved'   => array( 'label' => 'Complaint resolved (to customer)', 'vars' => array( 'Customer first name', 'Complaint ID', 'Resolution' ) ),
 		'job_application_admin' => array( 'label' => 'New job application (to your alert number, optional)', 'vars' => array( 'Job title', 'Applicant name', 'Applicant phone' ) ),
 		'complaint_admin'      => array( 'label' => 'New complaint (to your alert number, optional)', 'vars' => array( 'Customer name', 'Customer phone', 'Complaint ID', 'Topic', 'Booking ID' ) ),
+		'event_pass_admin' => array( 'label' => 'New event booking (to us)', 'vars' => array( 'Event', 'Date & time', 'Customer name', 'Phone', 'Passes', 'Amount', 'Booking number' ) ),
 		'event_pass'       => array( 'label' => 'Event pass confirmed (to customer)', 'vars' => array( 'Customer first name', 'Event', 'Date & time', 'Venue', 'Passes', 'Pass ID' ) ),
 		'event_invite'     => array( 'label' => 'Event invite (broadcast, Marketing template)', 'vars' => array( 'Customer first name', 'Event', 'City', 'Date & time', 'Venue', 'Pass price from', 'Event link' ) ),
+		'groomer_lead'     => array( 'label' => 'New grooming lead (to the assigned groomer)', 'vars' => array( 'Customer first name', 'Area & pincode', 'Breed', 'Price' ) ),
 		'broadcast'        => array( 'label' => 'Broadcast / update (Marketing template)', 'vars' => array( 'Customer first name', 'Your message', 'Link' ) ),
 	);
 }

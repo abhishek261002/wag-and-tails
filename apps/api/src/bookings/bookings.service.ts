@@ -277,7 +277,7 @@ export class BookingsService {
   async redispatch(bookingId: string, customerId: string, input: { assignmentMode?: unknown; requestedPartnerId?: unknown }) {
     const booking = await this.prisma.booking.findFirst({ where: { id: bookingId, customerId }, include: { address: true } });
     if (!booking) throw new NotFoundException('Booking not found');
-    if (!['needs_partner', 'searching_partner'].includes(booking.status) || booking.partnerId) {
+    if (!['needs_partner', 'searching_partner'].includes(booking.status) || booking.partnerId || booking.deskGroomer) {
       throw new BadRequestException('This booking already has a partner or is no longer looking for one');
     }
     const next = await this.resolveDispatch(input, {

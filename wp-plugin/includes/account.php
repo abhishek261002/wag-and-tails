@@ -37,7 +37,7 @@ function wt_api_me_booking( $in ) {
 	}
 	$live = wt_me_call( $b, 'GET', 'connector/customer/booking' );
 	return array(
-		'booking' => wt_booking_for_client( $b ),
+		'booking' => wt_booking_for_customer( $b ),
 		'live'    => is_wp_error( $live ) ? null : $live,
 		'cancelHours' => (float) ( function_exists( 'wt_apps_settings' ) ? wt_apps_settings()['cancelHours'] : 3 ),
 	);
@@ -86,10 +86,12 @@ function wt_api_me_booking_review( $in ) {
 	if ( ! is_wp_error( $out ) ) {
 		// The website's own review record, so the desk's "Leave a review" nudge stops for this booking.
 		$fresh = wt_rec_get( 'booking', $b['id'] );
-		if ( $fresh && empty( $fresh['reviewAt'] ) ) {
-			$fresh['reviewAt'] = wt_now_label();
-			$fresh['reviewBy'] = 'Customer (website)';
-			wt_rec_save( 'booking', $fresh, true );
+		if ( $fresh ) {
+			if ( empty( $fresh['reviewAt'] ) ) {
+				$fresh['reviewAt'] = wt_now_label();
+				$fresh['reviewBy'] = 'Customer (website)';
+			}
+			wt_feedback_store( $fresh, $rating, mb_substr( sanitize_textarea_field( (string) ( $in['comment'] ?? '' ) ), 0, 500 ) );
 		}
 	}
 	return $out;

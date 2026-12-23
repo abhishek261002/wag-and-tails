@@ -45,7 +45,7 @@ function when(b: any): string {
 
 function partnerLine(b: any): string {
   const p = b.partner?.user?.profile;
-  const name = [p?.firstName, p?.lastName].filter(Boolean).join(' ');
+  const name = [p?.firstName, p?.lastName].filter(Boolean).join(' ') || b.deskGroomer;
   const code = `#${String(b.id).slice(-8).toUpperCase()}`;
   return name ? `${name} · ${code}` : code;
 }
@@ -198,7 +198,7 @@ export default function BookingsScreen() {
         }
         ListFooterComponent={loadingMore ? <ActivityIndicator style={{ marginVertical: spacing[4] }} color={colors.brandBrown} /> : null}
         renderItem={({ item: b }) => {
-          const pill = STATUS_PILL[b.status] ?? { label: String(b.status).replace(/_/g, ' '), tone: 'tan' as const };
+          const pill = (b.deskGroomer && b.status === 'needs_partner' ? STATUS_PILL['assigned'] : STATUS_PILL[b.status]) ?? { label: String(b.status).replace(/_/g, ' '), tone: 'tan' as const };
           const live = b.status === 'partner_on_the_way';
           const service = b.type === 'grooming' ? b.packageName ?? 'Grooming' : `${b.durationMinutes ?? 30} min walk`;
           return (

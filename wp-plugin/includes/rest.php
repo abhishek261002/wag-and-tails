@@ -318,7 +318,7 @@ function wt_api_me() {
 		),
 		'balance'  => wt_points_balance( $phone ),
 		'bookings' => $phone ? array_map(
-			'wt_booking_for_client',
+			'wt_booking_for_customer',
 			array_values(
 				array_filter(
 					wt_rec_list( 'booking', array( 'phone' => $phone ), 'skey DESC', 100 ),

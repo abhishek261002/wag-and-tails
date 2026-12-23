@@ -37,6 +37,8 @@ export function dispatchState(b: DispatchFields, now = new Date()): DispatchStat
 export function claimableBy(partnerId: string, now = new Date()): Prisma.BookingWhereInput {
   return {
     AND: [
+      // The desk gave it to a groomer who works outside the app.
+      { deskGroomer: null },
       {
         OR: [
           { assignmentMode: 'any' },

@@ -34,6 +34,8 @@ function wt_event_when( $e ) {
 		$t .= ', ' . wt_min_to_label( wt_hm_to_min( $e['start'] ) );
 		if ( ! empty( $e['end'] ) ) {
 			$t .= ' - ' . wt_min_to_label( wt_hm_to_min( $e['end'] ) );
+		} else {
+			$t .= ' onwards';
 		}
 	}
 	return $t;
@@ -55,6 +57,41 @@ function wt_pass_counts( $p ) {
 	return 'Paid' === $p['status'] || ( 'Pending payment' === $p['status'] && time() - (int) ( $p['ts'] ?? 0 ) < WT_PASS_HOLD );
 }
 
+/** Site-local "now" as YYYY-MM-DDTHH:MM, to compare with sale start / end times. */
+function wt_now_dt() {
+	return wp_date( 'Y-m-d\TH:i' );
+}
+
+function wt_ev_dt_label( $dt ) {
+	$d = date_create_immutable_from_format( 'Y-m-d\TH:i', $dt, wp_timezone() );
+	return $d ? wp_date( 'j M Y, g:i A', $d->getTimestamp() ) : $dt;
+}
+
+function wt_clean_dt( $v ) {
+	$v = str_replace( ' ', 'T', substr( sanitize_text_field( (string) $v ), 0, 16 ) );
+	return preg_match( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/', $v ) ? $v : '';
+}
+
+/** People one order item lets in (a "Group of 4" pass is 4 people). */
+function wt_item_people( $it ) {
+	return (int) $it['qty'] * max( 1, (int) ( $it['ppl'] ?? 1 ) );
+}
+
+function wt_order_people( $p ) {
+	return array_sum( array_map( 'wt_item_people', (array) $p['items'] ) );
+}
+
+/** People counted against the event's total capacity. */
+function wt_event_people_sold( $event_id ) {
+	$n = 0;
+	foreach ( wt_event_passes( $event_id ) as $p ) {
+		if ( wt_pass_counts( $p ) ) {
+			$n += wt_order_people( $p );
+		}
+	}
+	return $n;
+}
+
 /** Seats taken per pass type: [pass id => qty]. */
 function wt_event_sold( $event_id, $exclude_ref = '' ) {
 	$out = array();
@@ -71,20 +108,54 @@ function wt_event_sold( $event_id, $exclude_ref = '' ) {
 
 /** What customers may see about an event. */
 function wt_event_public( $e ) {
-	$sold   = wt_event_sold( $e['id'] );
-	$passes = array();
+	$sold     = wt_event_sold( $e['id'] );
+	$now      = wt_now_dt();
+	$cap      = (int) ( $e['cap'] ?? 0 );
+	$cap_left = $cap > 0 ? max( 0, $cap - wt_event_people_sold( $e['id'] ) ) : null;
+	$soon     = ! empty( $e['salesStart'] ) && $now < $e['salesStart'];
+	$passes   = array();
+	$byid     = array();
 	foreach ( (array) $e['passes'] as $p ) {
-		$left     = $p['qty'] > 0 ? max( 0, (int) $p['qty'] - (int) ( $sold[ $p['id'] ] ?? 0 ) ) : null;
-		$passes[] = array(
-			'id'    => $p['id'],
-			'name'  => $p['name'],
-			'desc'  => $p['desc'] ?? '',
-			'price' => (float) $p['price'],
-			'max'   => (int) ( $p['max'] ?? 10 ),
-			'left'  => $left,
+		$ppl  = max( 1, (int) ( $p['people'] ?? 1 ) );
+		$left = $p['qty'] > 0 ? max( 0, (int) $p['qty'] - (int) ( $sold[ $p['id'] ] ?? 0 ) ) : null;
+		if ( null !== $cap_left ) {
+			$fit  = intdiv( $cap_left, $ppl );
+			$left = null === $left ? $fit : min( $left, $fit );
+		}
+		$until = $p['until'] ?? '';
+		$state = ( $until && $now > $until ) ? 'ended' : ( 0 === $left ? 'out' : 'on' );
+		$row   = array(
+			'id'     => $p['id'],
+			'name'   => $p['name'],
+			'desc'   => $p['desc'] ?? '',
+			'price'  => (float) $p['price'],
+			'max'    => (int) ( $p['max'] ?? 10 ),
+			'people' => $ppl,
+			'left'   => $left,
+			'state'  => $state,
+			'until'  => $until ? wt_ev_dt_label( $until ) : '',
+			'after'  => '',
 		);
+		$byid[ $p['id'] ] = $row;
+		$passes[]         = $row;
 	}
-	$open = 'live' === $e['status'] && $e['date'] >= wt_today() && ( empty( $e['salesEnd'] ) || wt_today() <= $e['salesEnd'] );
+	// A pass that opens "after" another one waits until that pass has ended or sold out.
+	foreach ( (array) $e['passes'] as $i => $p ) {
+		$a = $p['after'] ?? '';
+		if ( $a && isset( $byid[ $a ] ) ) {
+			$passes[ $i ]['after'] = $byid[ $a ]['name'];
+			if ( 'on' === $byid[ $a ]['state'] && 'on' === $passes[ $i ]['state'] ) {
+				$passes[ $i ]['state'] = 'later';
+			}
+		}
+	}
+	$any_on = (bool) array_filter(
+		$passes,
+		function ( $p ) {
+			return 'on' === $p['state'];
+		}
+	);
+	$open   = 'live' === $e['status'] && ! $soon && $any_on && $e['date'] >= wt_today() && ( empty( $e['salesEnd'] ) || wt_today() <= $e['salesEnd'] );
 	return array(
 		'id'      => $e['id'],
 		'title'   => $e['title'],
@@ -100,12 +171,14 @@ function wt_event_public( $e ) {
 		'img'     => $e['img'] ?? '',
 		'passes'  => $passes,
 		'open'    => $open,
-		'soldOut' => $passes && ! array_filter(
+		'soon'    => 'live' === $e['status'] && $soon,
+		'opensAt' => $soon ? wt_ev_dt_label( $e['salesStart'] ) : '',
+		'soldOut' => 0 === $cap_left || ( $passes && ! array_filter(
 			$passes,
 			function ( $p ) {
-				return null === $p['left'] || $p['left'] > 0;
+				return 'out' !== $p['state'];
 			}
-		),
+		) ),
 		'link'    => wt_event_link( $e['id'] ),
 	);
 }
@@ -153,6 +226,9 @@ function wt_api_event_buy( $in ) {
 		return wt_err( 'This event is not available.', 'wt_404', 404 );
 	}
 	$pub = wt_event_public( $e );
+	if ( $pub['soon'] ) {
+		return wt_err( 'Tickets go on sale on ' . $pub['opensAt'] . '.' );
+	}
 	if ( ! $pub['open'] ) {
 		return wt_err( 'Passes for this event are no longer on sale.' );
 	}
@@ -176,17 +252,31 @@ function wt_api_event_buy( $in ) {
 		if ( ! $q ) {
 			continue;
 		}
+		if ( 'ended' === $p['state'] ) {
+			return wt_err( sprintf( '"%s" passes are no longer on sale.', $p['name'] ) );
+		}
+		if ( 'later' === $p['state'] ) {
+			return wt_err( sprintf( '"%s" passes open after %s closes.', $p['name'], $p['after'] ) );
+		}
 		if ( $q > $p['max'] ) {
 			return wt_err( sprintf( 'You can buy up to %d "%s" passes at a time.', $p['max'], $p['name'] ) );
 		}
 		if ( null !== $p['left'] && $q > $p['left'] ) {
 			return wt_err( $p['left'] ? sprintf( 'Only %d "%s" passes are left.', $p['left'], $p['name'] ) : sprintf( '"%s" passes are sold out.', $p['name'] ) );
 		}
-		$items[] = array( 'pass' => $p['id'], 'name' => $p['name'], 'price' => $p['price'], 'qty' => $q );
+		$items[] = array( 'pass' => $p['id'], 'name' => $p['name'], 'price' => $p['price'], 'qty' => $q, 'ppl' => $p['people'] );
 		$total  += $p['price'] * $q;
 	}
 	if ( ! $items ) {
 		return wt_err( 'Choose at least one pass.' );
+	}
+	$cap = (int) ( $e['cap'] ?? 0 );
+	if ( $cap > 0 ) {
+		$room = max( 0, $cap - wt_event_people_sold( $e['id'] ) );
+		$need = array_sum( array_map( 'wt_item_people', $items ) );
+		if ( $need > $room ) {
+			return wt_err( $room ? sprintf( 'Only %d more people can be booked for this event.', $room ) : 'This event is sold out.' );
+		}
 	}
 	if ( $total > 0 && ! wt_rzp_ready() ) {
 		return wt_err( 'Online payment is not set up yet. Please contact us to book passes.' );
@@ -280,12 +370,21 @@ function wt_pass_confirm( $rec, $mode, $pay_id ) {
 		array( wt_first( $rec['name'] ), $rec['title'], $when, $venue, $items, $rec['id'] ),
 		sprintf( 'Hi %s, your passes for %s are confirmed. %s at %s. Passes: %s. Pass ID: %s. Show this at the entry.', wt_first( $rec['name'] ), $rec['title'], $when, $venue, $items, $rec['id'] )
 	);
+	$map  = $e && ! empty( $e['map'] ) ? $e['map'] : '';
+	$paid = 'Free' === $mode ? 'Free' : wt_money( $rec['total'] ) . ' (' . strtolower( $mode ) . ')';
 	if ( ! empty( $rec['email'] ) ) {
 		wt_email(
 			$rec['email'],
 			'Your passes for ' . $rec['title'] . ' (' . $rec['id'] . ')',
-			"Hi {$rec['name']},\n\nYour passes are confirmed.\n\nEvent: {$rec['title']}\nWhen: {$when}\nWhere: {$venue}\nPasses: {$items}\nAmount paid: " . wt_money( $rec['total'] ) . "\nPass ID: {$rec['id']}\n\nShow this pass ID (or the WhatsApp message) at the entry. See you there!"
+			"Hi {$rec['name']},\n\nYour passes are confirmed.\n\nEvent: {$rec['title']}\nWhen: {$when}\nWhere: {$venue}" . ( $map ? "\nMap: {$map}" : '' ) . "\nPasses: {$items}\nAmount paid: " . wt_money( $rec['total'] ) . "\nPass ID: {$rec['id']}\n\nShow this pass ID (or the WhatsApp message) at the entry. See you there!"
 		);
+	}
+	// Tell the team as well: email and WhatsApp to the notification contacts in Settings.
+	$s     = wt_config()['settings'];
+	$admin = sprintf( "New event booking %s\n\nEvent: %s\nWhen: %s\nWhere: %s\nName: %s\nPhone: %s\nEmail: %s\nPasses: %s\nAmount: %s", $rec['id'], $rec['title'], $when, $venue, $rec['name'], $rec['phone'], $rec['email'] ?? '', $items, $paid );
+	wt_email( $s['notifyEmail'], 'New event booking ' . $rec['id'] . ' – ' . $rec['title'], $admin );
+	if ( ! empty( $s['notifyWhatsApp'] ) ) {
+		wt_whatsapp( $s['notifyWhatsApp'], 'event_pass_admin', array( $rec['title'], $when, $rec['name'], $rec['phone'], $items, $paid, $rec['id'] ), $admin );
 	}
 	return wt_pass_client( $rec );
 }
@@ -331,7 +430,7 @@ function wt_api_admin_events() {
 		$in      = 0;
 		foreach ( $paid as $p ) {
 			foreach ( (array) $p['items'] as $it ) {
-				$people += (int) $it['qty'];
+				$people += wt_item_people( $it );
 			}
 			$revenue += (float) $p['total'];
 			$in      += (int) ( $p['checked'] ?? 0 );
@@ -393,13 +492,26 @@ function wt_api_admin_event_save( $in ) {
 			continue;
 		}
 		$passes[] = array(
-			'id'    => ! empty( $p['id'] ) ? sanitize_key( $p['id'] ) : strtolower( wp_generate_password( 6, false ) ),
-			'name'  => $pn,
-			'desc'  => sanitize_text_field( $p['desc'] ?? '' ),
-			'price' => max( 0, round( (float) ( $p['price'] ?? 0 ), 2 ) ),
-			'qty'   => max( 0, (int) ( $p['qty'] ?? 0 ) ),
-			'max'   => min( 50, max( 1, (int) ( $p['max'] ?? 10 ) ) ),
+			'id'     => ! empty( $p['id'] ) ? sanitize_key( $p['id'] ) : strtolower( wp_generate_password( 6, false ) ),
+			'name'   => $pn,
+			'desc'   => sanitize_text_field( $p['desc'] ?? '' ),
+			'price'  => max( 0, round( (float) ( $p['price'] ?? 0 ), 2 ) ),
+			'qty'    => max( 0, (int) ( $p['qty'] ?? 0 ) ),
+			'max'    => min( 50, max( 1, (int) ( $p['max'] ?? 10 ) ) ),
+			'people' => min( 50, max( 1, (int) ( $p['people'] ?? 1 ) ) ),
+			'until'  => wt_clean_dt( $p['until'] ?? '' ),
+			'after'  => sanitize_text_field( $p['after'] ?? '' ),
 		);
+	}
+	// "Opens after" may be given as another pass's id or its name.
+	foreach ( $passes as $i => $p ) {
+		$want                  = $p['after'];
+		$passes[ $i ]['after'] = '';
+		foreach ( $passes as $o ) {
+			if ( $want && $o['id'] !== $p['id'] && ( $o['id'] === $want || 0 === strcasecmp( $o['name'], $want ) ) ) {
+				$passes[ $i ]['after'] = $o['id'];
+			}
+		}
 	}
 	if ( ! $passes ) {
 		return wt_err( 'Add at least one pass type, for example "Pet + 1 parent" at ₹499.' );
@@ -422,6 +534,8 @@ function wt_api_admin_event_save( $in ) {
 		'passes'   => $passes,
 		'status'   => $status,
 		'salesEnd' => preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) ( $in['salesEnd'] ?? '' ) ) ? $in['salesEnd'] : '',
+		'salesStart' => wt_clean_dt( $in['salesStart'] ?? '' ),
+		'cap'      => max( 0, (int) ( $in['cap'] ?? 0 ) ),
 	);
 	$found = false;
 	foreach ( $all as $i => $old ) {
@@ -455,7 +569,7 @@ function wt_api_event_attendees( $in ) {
 	if ( 'csv' === ( $in['format'] ?? '' ) ) {
 		$rows = array_map(
 			function ( $p ) {
-				$qty = array_sum( wp_list_pluck( (array) $p['items'], 'qty' ) );
+				$qty = wt_order_people( $p );
 				return array( $p['id'], $p['name'], $p['phone'], $p['email'] ?? '', wt_pass_items_label( $p ), $qty, $p['total'], $p['payMode'] ?? '', $p['payId'] ?? '', $p['status'], (int) ( $p['checked'] ?? 0 ), $p['paidAt'] ?? $p['created'] );
 			},
 			$list
@@ -475,7 +589,7 @@ function wt_api_pass_action( $in ) {
 		if ( 'Paid' !== $p['status'] ) {
 			return wt_err( 'This pass is ' . strtolower( $p['status'] ) . ', not valid for entry.' );
 		}
-		$people       = array_sum( wp_list_pluck( (array) $p['items'], 'qty' ) );
+		$people       = wt_order_people( $p );
 		$n            = max( 0, min( $people, (int) ( $in['count'] ?? $people ) ) );
 		$p['checked'] = $n;
 		$p['inAt']    = wt_now_label();

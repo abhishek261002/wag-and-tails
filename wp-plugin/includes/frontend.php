@@ -168,6 +168,7 @@ function wt_boot_data() {
 		'today'       => wt_today(),
 		'links'       => 'admin' === $role ? $links : array( 'lostPass' => wp_lostpassword_url() ),
 		'waEvents'    => 'admin' === $role ? wt_wa_events() : null,
+		'seo'         => function_exists( 'wt_seo_boot' ) ? wt_seo_boot( wt_seo_landing() ) : null,
 	);
 }
 
@@ -177,7 +178,10 @@ add_shortcode(
 		if ( ! wp_script_is( 'wt-app', 'enqueued' ) ) {
 			wt_enqueue_assets();
 		}
-		return '<div id="wt-root"><div id="app"><noscript>Please turn on JavaScript to book a groomer.</noscript></div><div id="layer"></div><div id="toast" class="toast" role="status" aria-live="polite" hidden></div></div>';
+		$ctx  = function_exists( 'wt_seo_context' ) ? wt_seo_context() : array( 'type' => '' );
+		$seo  = $ctx['type'] && function_exists( 'wt_seo_blocks' ) ? wt_seo_blocks( $ctx['type'], $ctx['city'] ?? '' ) : array( '', '' );
+		$init = ( $seo[0] ? '<div id="wt-seo-top">' . $seo[0] . '</div>' : '' ) . '<noscript><p>Please turn on JavaScript to book a groomer.</p></noscript>' . ( $seo[1] ? '<div id="wt-seo-bot">' . $seo[1] . '</div>' : '' );
+		return '<div id="wt-root"><div id="app">' . $init . '</div><div id="layer"></div><div id="toast" class="toast" role="status" aria-live="polite" hidden></div></div>';
 	}
 );
 

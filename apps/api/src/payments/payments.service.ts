@@ -199,6 +199,7 @@ export class PaymentsService {
   // announced to that partner only; everything else goes to eligible partners as before.
   async announceGrooming(bookingId: string) {
     const booking = await this.prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, include: { address: true } });
+    if (booking.deskGroomer) return; // the desk already gave it to a groomer outside the app
     if (booking.assignmentMode === 'specific') {
       await this.dispatch.openRequestWindow(bookingId);
       await this.dispatch.notifyRequestedPartner(bookingId);

@@ -80,6 +80,14 @@ export class WpConnectorController {
     return this.desk.unassign(String(body?.ref ?? ''), String(body?.by ?? 'desk').slice(0, 60), body?.reason === 'partner_withdrew' ? 'partner_withdrew' : undefined);
   }
 
+  /** The website's own groomer list: the desk gave the booking to one of them (or, with no name, took them off). */
+  @Post('desk/groomer')
+  @HttpCode(200)
+  deskGroomer(@Req() req: any, @Body() body: { ref?: string; name?: string }) {
+    checkSigned(req);
+    return this.desk.deskGroomer(String(body?.ref ?? ''), body?.name ? String(body.name) : null);
+  }
+
   @Get('desk/live')
   live(@Req() req: any, @Query('city') city?: string) {
     checkSigned(req);

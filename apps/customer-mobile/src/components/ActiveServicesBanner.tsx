@@ -45,7 +45,7 @@ function detail(b: any): string {
     case 'accepted':
     case 'assigned': return `${partner || 'A partner'} · ${when(b)}`;
     case 'needs_partner':
-    case 'searching_partner': return 'Looking for a partner near you';
+    case 'searching_partner': return b.deskGroomer ? `${b.deskGroomer} · ${when(b)}` : 'Looking for a partner near you';
     default: return when(b);
   }
 }
@@ -146,7 +146,7 @@ export function ActiveServicesBanner({ services, petPhotos }: Props) {
               </TouchableOpacity>
             );
           }
-          const st = STATUS[b.status] ?? { label: String(b.status).replace(/_/g, ' '), tone: 'wait' as const };
+          const st = (b.deskGroomer && b.status === 'needs_partner' ? { label: 'Groomer assigned', tone: 'work' as const } : STATUS[b.status]) ?? { label: String(b.status).replace(/_/g, ' '), tone: 'wait' as const };
           const service = b.type === 'grooming' ? b.packageName ?? 'Grooming' : `${b.durationMinutes ?? 30} min walk`;
           return (
             <TouchableOpacity

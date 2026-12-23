@@ -729,6 +729,9 @@ model Booking {
   staffFlagAt   DateTime? @map("staff_flag_at")
   reconfirmBy   DateTime? @map("reconfirm_by") // after a reschedule the partner must confirm the new time by then
   lateFlaggedAt DateTime? @map("late_flagged_at")
+  // The desk gave the job to a groomer outside the app (the website's own groomer list, told on WhatsApp). While this is set
+  // no partner is offered the job or can take it.
+  deskGroomer   String?   @map("desk_groomer")
   noShowPhoto   String?   @map("no_show_photo")
   // The three steps a partner completes at the door before reporting "customer not available".
   doorCalledAt     DateTime? @map("door_called_at")

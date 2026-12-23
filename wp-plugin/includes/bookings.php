@@ -308,7 +308,7 @@ function wt_confirm_booking( $rec, $pay_mode, $pay_id ) {
 	}
 	wt_rec_save( 'booking', $rec );
 	wt_notify_booking_new( $rec );
-	return array( 'booking' => wt_booking_for_client( $rec ) );
+	return array( 'booking' => wt_booking_for_customer( $rec ) );
 }
 
 function wt_verify_web_booking( $in ) {
@@ -323,7 +323,7 @@ function wt_verify_web_booking( $in ) {
 	// knowing a booking reference (it appears in emails and WhatsApp messages) reveals nothing.
 	$proven = $order && $order === ( $rec['rzpOrder'] ?? '' ) && wt_rzp_verify( $order, $pay, $sig );
 	if ( 'Pending payment' !== $rec['status'] ) {
-		return $proven ? array( 'booking' => wt_booking_for_client( $rec ) ) : array( 'booking' => array( 'id' => $rec['id'], 'status' => $rec['status'] ) );
+		return $proven ? array( 'booking' => wt_booking_for_customer( $rec ) ) : array( 'booking' => array( 'id' => $rec['id'], 'status' => $rec['status'] ) );
 	}
 	if ( ! $proven ) {
 		return wt_err( 'We could not confirm this payment. If money was deducted, contact us with your booking ID ' . $rec['id'] . '.' );
@@ -338,6 +338,15 @@ function wt_booking_for_client( $b ) {
 		$b['redoLeft'] = wt_redo_left( $b );
 	}
 	return apply_filters( 'wt_booking_for_client', $b );
+}
+
+/** Booking as the customer sees it: no team remarks, call notes or edit logs. */
+function wt_booking_for_customer( $b ) {
+	$b = wt_booking_for_client( $b );
+	foreach ( array( 'lastCalled', 'lastCallTs', 'lastRemark', 'lastOutcome', 'lastCallBy', 'callCount', 'nextCall', 'nextCallBy', 'detailLog', 'priceLog', 'priceReason', 'priceBy', 'discountReason', 'discountBy', 'closedBy', 'payBy', 'cancelledBy', 'reviewBy', 'redoBy', 'leadRef', 'groomerPhone', 'groomerLog', 'assignedBy', 'groomerMsg', 'groomerId' ) as $k ) {
+		unset( $b[ $k ] );
+	}
+	return $b;
 }
 
 /* ---------- booking desk ---------- */
@@ -824,8 +833,93 @@ Reason: %s", $first, $b['id'], wt_fmt_date( $b['date'] ), $b['slot'], $b['cancel
 					$changed[] = 'price';
 				}
 			}
+			if ( ! empty( $in['details'] ) && is_array( $in['details'] ) ) {
+				$d      = $in['details'];
+				$labels = array( 'name' => 'Name', 'phone' => 'Mobile', 'email' => 'Email', 'altPhone' => 'Other phone', 'address' => 'Address', 'pincode' => 'Pincode', 'mapLink' => 'Map location', 'petName' => 'Pet name', 'petType' => 'Pet type', 'breed' => 'Breed', 'gender' => 'Gender', 'age' => 'Age', 'aggression' => 'Temperament', 'notes' => 'Booking note', 'pkg' => 'Package', 'customName' => 'Service name' );
+				$clean  = array();
+				foreach ( $labels as $k => $l ) {
+					if ( ! array_key_exists( $k, $d ) ) {
+						continue;
+					}
+					$v = $d[ $k ];
+					switch ( $k ) {
+						case 'phone':
+						case 'altPhone':
+							$v = '' === trim( (string) $v ) ? '' : wt_phone( $v );
+							if ( 'phone' === $k && ! wt_valid_mobile( $v ) ) {
+								return wt_err( 'Enter a valid 10-digit mobile number.' );
+							}
+							break;
+						case 'email':
+							$v = sanitize_email( $v );
+							break;
+						case 'address':
+						case 'notes':
+							$v = mb_substr( sanitize_textarea_field( (string) $v ), 0, 'notes' === $k ? 500 : 400 );
+							break;
+						case 'mapLink':
+							$v = esc_url_raw( (string) $v );
+							break;
+						case 'petType':
+							$v = 'Cat' === $v ? 'Cat' : 'Dog';
+							break;
+						case 'gender':
+							$v = 'Female' === $v ? 'Female' : 'Male';
+							break;
+						case 'aggression':
+							$v = in_array( $v, WT_AGGRESSION, true ) ? $v : ( $b['aggression'] ?? WT_AGGRESSION[0] );
+							break;
+						case 'pkg':
+							$ok = '' === (string) $v || in_array( (string) $v, wp_list_pluck( wt_config()['packages'], 'id' ), true );
+							if ( ! $ok || ! empty( $b['custom'] ) ) {
+								continue 2;
+							}
+							break;
+						case 'customName':
+							if ( empty( $b['custom'] ) ) {
+								continue 2;
+							}
+							$v = mb_substr( sanitize_text_field( (string) $v ), 0, 80 );
+							break;
+						default:
+							$v = mb_substr( sanitize_text_field( (string) $v ), 0, 'pincode' === $k ? 6 : 80 );
+					}
+					if ( (string) ( $b[ $k ] ?? '' ) !== (string) $v ) {
+						$clean[ $k ] = $v;
+					}
+				}
+				if ( isset( $clean['name'] ) && mb_strlen( $clean['name'] ) < 2 ) {
+					return wt_err( 'Enter the customer name.' );
+				}
+				if ( $clean ) {
+					$from = array();
+					foreach ( $clean as $k => $v ) {
+						$from[ $k ] = $b[ $k ] ?? '';
+						$b[ $k ]    = $v;
+					}
+					if ( isset( $clean['pkg'] ) ) {
+						foreach ( wt_config()['packages'] as $pk ) {
+							if ( $pk['id'] === $clean['pkg'] ) {
+								$b['pkgName'] = $pk['name'];
+							}
+						}
+					}
+					if ( isset( $clean['customName'] ) ) {
+						$b['pkgName'] = $clean['customName'];
+					}
+					$b['detailLog']   = isset( $b['detailLog'] ) && is_array( $b['detailLog'] ) ? $b['detailLog'] : array();
+					$b['detailLog'][] = array(
+						'fields' => array_values( array_map( function ( $k ) use ( $labels ) { return $labels[ $k ]; }, array_keys( $clean ) ) ), // phpcs:ignore
+						'from'   => $from,
+						'reason' => $reason,
+						'by'     => $by,
+						'at'     => wt_now_label(),
+					);
+					$changed[] = 'details';
+				}
+			}
 			if ( ! $changed ) {
-				return wt_err( 'Nothing changed. Pick a new date/time or enter a new price.' );
+				return wt_err( 'Nothing changed.' );
 			}
 			break;
 

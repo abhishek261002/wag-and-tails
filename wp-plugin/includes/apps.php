@@ -141,6 +141,9 @@ function wt_api_apps_assign( $in ) {
 	if ( ! preg_match( '/^[0-9a-f\-]{36}$/i', $partner ) ) {
 		return wt_err( 'Choose a groomer.' );
 	}
+	if ( ! empty( $b['groomerId'] ) ) {
+		return wt_err( ( $b['groomerName'] ?? 'A groomer' ) . ' has this booking. Remove them first, then choose a partner.', 'wt_busy', 409 );
+	}
 	return wt_apps_call( 'POST', 'connector/desk/assign', array(), array( 'ref' => $b['id'], 'partnerId' => $partner, 'by' => wt_desk_name() ) );
 }
 
@@ -254,6 +257,9 @@ function wt_apps_desk_filter( $list, $filter ) {
 				$s = $j['status'] ?? '';
 				$f = (string) ( $j['flag'] ?? '' );
 				if ( 'nogroomer' === $filter ) {
+					if ( ! empty( $b['groomerId'] ) ) {
+						return false; // one of our own groomers (WhatsApp) has it
+					}
 					return in_array( $s, array( '', 'searching', 'offered', 'needs_staff', 'released' ), true );
 				}
 				if ( 'late' === $filter ) {

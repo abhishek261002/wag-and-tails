@@ -20,6 +20,7 @@ function headlineFor(booking: any): { title: string; line: string } {
   const walk = booking.type === 'walking';
   const who = walk ? 'walker' : 'groomer';
   const pet = booking.petName ?? 'your pet';
+  if (booking.deskGroomer && booking.status === 'needs_partner') return { title: 'Groomer assigned!', line: `${booking.deskGroomer} will groom ${pet}.` };
   switch (booking.status) {
     case 'assigned':
     case 'accepted':
@@ -136,7 +137,7 @@ export default function BookingConfirmedScreen() {
     ]);
   };
 
-  const isWaiting = booking && WAITING_STATUSES.has(booking.status);
+  const isWaiting = booking && WAITING_STATUSES.has(booking.status) && !booking.deskGroomer;
   const isTracking = booking && TRACKING_STATUSES.has(booking.status);
   // The partner is still driving to the door: draw the road and show the ETA. After arrival neither applies.
   const heading = !!booking && ['assigned', 'accepted', 'partner_on_the_way'].includes(booking.status);

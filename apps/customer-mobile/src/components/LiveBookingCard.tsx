@@ -21,7 +21,7 @@ const FINDING = new Set(['needs_partner', 'searching_partner']);
 function partnerName(b: any): string | null {
   const p = b.partner?.user?.profile;
   const name = [p?.firstName, p?.lastName].filter(Boolean).join(' ');
-  return name || null;
+  return name || b.deskGroomer || null;
 }
 
 function pill(b: any): { label: string; tone: 'orange' | 'brown' | 'green' } {
@@ -31,7 +31,7 @@ function pill(b: any): { label: string; tone: 'orange' | 'brown' | 'green' } {
     case 'in_progress': return { label: 'In progress', tone: 'green' };
     case 'assigned':
     case 'accepted': return { label: 'Partner assigned', tone: 'brown' };
-    default: return { label: 'Finding a partner', tone: 'brown' };
+    default: if (b.deskGroomer) return { label: 'Groomer assigned', tone: 'brown' }; return { label: 'Finding a partner', tone: 'brown' };
   }
 }
 
@@ -39,7 +39,7 @@ function pill(b: any): { label: string; tone: 'orange' | 'brown' | 'green' } {
 export function LiveBookingCard({ booking: b, arrivalAt, petPhoto, showEyebrow = true, onChanged }: Props) {
   const name = partnerName(b);
   const phone: string | undefined = b.partner?.user?.phone;
-  const finding = FINDING.has(b.status);
+  const finding = FINDING.has(b.status) && !b.deskGroomer;
   const onTheWay = b.status === 'partner_on_the_way';
   const service = b.type === 'grooming' ? (b.packageName ?? 'Grooming') : 'Dog walk';
   const p = pill(b);

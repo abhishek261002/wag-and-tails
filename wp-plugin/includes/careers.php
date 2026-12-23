@@ -292,7 +292,12 @@ function wt_app_rows( $in ) {
 	if ( in_array( $status, WT_APP_STATUSES, true ) ) {
 		$where['status'] = $status;
 	}
+	$jf = $where['job'] ?? '';
+	unset( $where['job'] );
 	$list = wt_rec_list( 'jobapp', $where, 'id DESC', 3000 );
+	if ( $jf ) {
+		$list = array_values( array_filter( $list, function ( $a ) use ( $jf ) { return ( $a['job'] ?? '' ) === $jf; } ) ); // phpcs:ignore
+	}
 	$q    = mb_strtolower( trim( sanitize_text_field( (string) ( $in['q'] ?? '' ) ) ) );
 	if ( '' !== $q ) {
 		$list = array_values(

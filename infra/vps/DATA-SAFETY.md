@@ -7,6 +7,7 @@ The client's website (WordPress + the "Wag & Tails" plugin) is live and holds re
 | Question | Answer |
 |---|---|
 | Does uploading the new plugin delete anything? | No. WordPress replaces the plugin's **files** only. The data lives in the database table `wp_wt_records` (and the options `wt_config`, `wt_db_ver`), which the update does not touch. |
+| Was the swap from the live version tested? | Yes, 23 Dec 2026, on a throwaway WordPress with sample data made by the live 1.21.1: 169 records, 31 logins, points and settings were identical after installing 1.26.0, after going back to 1.21.1, and after installing 1.26.0 again. The new version adds one page, "Delete your account". |
 | Does the plugin change the table? | One small, additive change on the first page load after the update: a new column `rev` (default 0) and one index. No row is changed or removed. (`WT_DB_VER` 1 → 2, `dbDelta`.) |
 | Does anything reach the backend straight after the upload? | No. The Connector is **off** until two lines (`WT_CONNECTOR_SECRET`, `WT_CONNECTOR_URL`) are added to `wp-config.php`. Until then the plugin behaves like the old version. |
 | Can the website lose data if the backend is down? | No. The website keeps its own records; the backend is only told about new events, and the backend keeps retrying writes for about half a day, and the plugin is the source of truth. Both sides keep working alone. |
@@ -42,7 +43,7 @@ Stored on the VPS, never in WordPress. The number is encrypted in the backend da
 2. Open the website home page once, then the plugin's admin page.
 3. Run the count query again. Same numbers? Open a few old bookings in the admin panel: details intact? Make a test booking on the booking page and cancel it. The site is now on the new plugin with the Connector still **off**.
 
-**E. Link the two sides.** Add the two `define` lines to `wp-config.php` (README step 9), add the two `WP_CONNECTOR_*` lines on the VPS and restart. Then `GET /api/v1/admin/wp/status` must show `lastError: null`.
+**E. Clear the apps' test data, then link the two sides.** First, on the VPS as root: `bash /opt/wag/app/infra/vps/clear-test-data.sh` (only while no real customer or partner uses the apps; it backs up first). Then: Add the two `define` lines to `wp-config.php` (README step 9), add the two `WP_CONNECTOR_*` lines on the VPS and restart. Then `GET /api/v1/admin/wp/status` must show `lastError: null`.
 
 **F. Smoke test with one real partner phone** (docs/deploy-wp-integration.md, section 6), then watch the first week.
 
@@ -51,7 +52,7 @@ Stored on the VPS, never in WordPress. The number is encrypted in the backend da
 | Problem | Fix | Data lost? |
 |---|---|---|
 | Link misbehaves | Remove the two `define` lines from `wp-config.php`. The plugin is back to old behaviour at once. Optional: comment the two `WP_CONNECTOR_*` lines on the VPS and `sudo systemctl restart wag-api`. | No |
-| New plugin shows an error | Upload the old 1.13.0 zip (Replace current). The extra `rev` column is harmless. | No |
+| New plugin shows an error | Upload the live site's previous zip, 1.21.1 (`wp_latest_plugin_fromclient/`, Replace current). The extra `rev` column is harmless. | No |
 | Records changed or missing (should not happen) | Restore the database export from rule 1 through phpMyAdmin → Import, or restore the Hostinger backup. | Only bookings made after the backup, which you re-enter from the Notifications log / payment dashboard |
 | Backend broken after an update | `bash /opt/wag/restore.sh /opt/wag/backups/db-<latest before the update>.dump` | Only data since that backup |
 

@@ -79,7 +79,7 @@ export default function BookingDetailScreen() {
   useFocusEffect(useCallback(() => { if (booking?.status === 'completed') load(); }, [booking?.status, load]));
 
   // While a partner is being found, keep the screen current (their answer or the request expiring).
-  const searching = booking && ['needs_partner', 'searching_partner'].includes(booking.status) && !booking.partnerId;
+  const searching = booking && ['needs_partner', 'searching_partner'].includes(booking.status) && !booking.partnerId && !booking.deskGroomer;
   useEffect(() => {
     if (!searching) return;
     const t = setInterval(load, 10_000);
@@ -193,6 +193,9 @@ export default function BookingDetailScreen() {
   }
 
   const isGrooming = booking.type === 'grooming';
+  // The team gave it to one of their own groomers, who is not in the app: it is arranged, not still being looked for.
+  const ownGroomer: string | null = booking.status === 'needs_partner' ? booking.deskGroomer ?? null : null;
+  const statusLabel = ownGroomer ? 'Groomer Assigned' : STATUS_LABELS[booking.status] ?? booking.status;
   const isCompleted = booking.status === 'completed';
   const isCancelled = booking.status === 'cancelled';
   const walkMinutes = booking.durationMinutes ?? 30;
@@ -224,12 +227,12 @@ export default function BookingDetailScreen() {
               <Icon name={isGrooming ? 'scissors' : 'route'} size={22} color={colors.marigoldDark} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.statusTitle}>{unpaidNow ? 'Waiting for payment' : (STATUS_LABELS[booking.status] ?? booking.status)}</Text>
+              <Text style={styles.statusTitle}>{unpaidNow ? 'Waiting for payment' : statusLabel}</Text>
               <Text style={styles.bookingId}>Booking #{booking.id.slice(-8).toUpperCase()}</Text>
             </View>
             <Badge
               variant={isCompleted ? 'success' : isCancelled ? 'error' : 'warning'}
-              label={STATUS_LABELS[booking.status] ?? booking.status}
+              label={statusLabel}
             />
           </View>
         </Card>
@@ -385,6 +388,14 @@ export default function BookingDetailScreen() {
             </View>
             <Text style={styles.careNoteBody}>{booking.petCareNotes}</Text>
           </View>
+        )}
+
+        {/* One of the team's own groomers: no app, so no tracking, codes or chat */}
+        {!!ownGroomer && (
+          <Section title="Your Groomer">
+            <Row label="Name" value={ownGroomer} />
+            <Text style={styles.bookingId}>Our team has arranged this groomer for you. For anything about the visit, contact our team.</Text>
+          </Section>
         )}
 
         {/* Partner info */}

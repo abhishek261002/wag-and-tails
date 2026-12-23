@@ -17,7 +17,7 @@ function wt_customer_erase( $phone ) {
 	if ( ! wt_valid_mobile( $phone ) ) {
 		return wt_err( 'Enter a valid 10-digit mobile number.' );
 	}
-	$refs = $wpdb->get_results( $wpdb->prepare( 'SELECT type, ref FROM ' . wt_table() . " WHERE phone = %s AND type IN ('cprof','customer','insurance')", $phone ), ARRAY_A ); // phpcs:ignore
+	$refs = $wpdb->get_results( $wpdb->prepare( 'SELECT type, ref FROM ' . wt_table() . " WHERE phone = %s AND type IN ('cprof','customer','insurance','lead','call')", $phone ), ARRAY_A ); // phpcs:ignore
 	foreach ( (array) $refs as $r ) {
 		wt_rec_delete( $r['type'], $r['ref'] );
 	}

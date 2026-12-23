@@ -51,7 +51,9 @@ export class WpAccountService {
   async detail(ref: string, phone: string) {
     const b = await this.mine(ref, phone);
     const svc = await this.bookings();
-    const stage = jobStatusFor(b);
+    // One of the website's own groomers (not in the app) has it: confirmed, but there is no live tracking or code.
+    const own = !b.partnerId && ['confirmed', 'needs_partner'].includes(b.status) ? b.deskGroomer : null;
+    const stage = own ? 'assigned' : jobStatusFor(b);
     const prof = b.partner?.user.profile;
     const shortName = prof ? `${prof.firstName}${prof.lastName ? ' ' + prof.lastName.charAt(0) + '.' : ''}`.trim() : null;
 
@@ -83,7 +85,7 @@ export class WpAccountService {
       scheduledAt: b.scheduledAt,
       partner: b.partner
         ? { name: shortName, photo: abs(b.partner.photoUrl ?? prof?.avatarUrl), rating: Number(b.partner.rating), reviews: b.partner.reviewCount, jobs: b.partner.completedJobs }
-        : null,
+        : b.deskGroomer ? { name: b.deskGroomer, photo: null, rating: 0, reviews: 0, jobs: 0 } : null,
       // Codes are shown only while they are needed, to the customer who owns the booking.
       startCode: b.partnerId && ['partner_on_the_way', 'arrived'].includes(b.status) ? b.startOtp : null,
       endCode: b.status === 'in_progress' ? b.endOtp : null,

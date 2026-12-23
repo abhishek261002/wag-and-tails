@@ -112,7 +112,13 @@ function wt_default_config() {
 			'waToken'        => '',
 			'waLang'         => 'en',
 			'redoCities'     => array( 'kanpur', 'lucknow' ),
+			'sameDayCities'  => array( 'kanpur', 'lucknow' ),
+			'insPartner'     => 'Bajaj Insurance',
+			'insFrom'        => 250,
+			'igHandle'       => 'wag_and_tails',
+			'igReels'        => array(),
 			'snapPixel'      => '9e5ce34c-f910-4a26-af7e-74c2ba8a2ac8',
+			'metaPixel'      => '276985547779419',
 			'waTemplates'    => array(),
 			'waAppSecret'    => '',
 			'webhookUrl'     => '',
@@ -221,6 +227,11 @@ function wt_client_config( $role ) {
 		'redoCities'     => array_values( (array) $s['redoCities'] ),
 		'appAndroidUrl'  => (string) ( $s['appAndroidUrl'] ?? '' ),
 		'appIosUrl'      => (string) ( $s['appIosUrl'] ?? '' ),
+		'sameDayCities'  => array_values( (array) $s['sameDayCities'] ),
+		'insPartner'     => (string) $s['insPartner'],
+		'insFrom'        => (float) $s['insFrom'],
+		'igHandle'       => (string) $s['igHandle'],
+		'igReels'        => array_values( (array) $s['igReels'] ),
 	);
 	if ( 'staff' === $role || 'admin' === $role ) {
 		$pub_settings['reviewMsg'] = $s['reviewMsg'];
@@ -268,10 +279,10 @@ function wt_clean_value( $v, $key = '' ) {
 		return $v;
 	}
 	$v = (string) $v;
-	if ( in_array( $key, array( 'img', 'reviewLink', 'webhookUrl', 'shipPanel', 'appAndroidUrl', 'appIosUrl' ), true ) ) {
+	if ( in_array( $key, array( 'img', 'reviewLink', 'webhookUrl', 'shipPanel', 'appAndroidUrl', 'appIosUrl', 'gmbLink', 'igReels' ), true ) ) {
 		return esc_url_raw( $v );
 	}
-	if ( in_array( $key, array( 'reviewMsg', 'desc', 'sub', 'options', 'address' ), true ) ) {
+	if ( in_array( $key, array( 'reviewMsg', 'desc', 'sub', 'options', 'address', 'areas' ), true ) ) {
 		return sanitize_textarea_field( $v );
 	}
 	return sanitize_text_field( $v );

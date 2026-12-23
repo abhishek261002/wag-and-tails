@@ -103,6 +103,8 @@ function wt_day_slots( $city_id, $date, $mins, $exclude_ref = '', $desk = false 
 			$existing[] = $span;
 		}
 	}
+	// Same-day online booking only in the listed cities; elsewhere today's slots show as booked.
+	$no_same_day = ! $desk && wt_today() === $date && ! in_array( $city_id, array_map( 'strtolower', (array) ( $cfg['settings']['sameDayCities'] ?? array() ) ), true );
 	$earliest = -1;
 	if ( ! $desk && wt_today() === $date ) {
 		$earliest = (int) wp_date( 'G' ) * 60 + (int) wp_date( 'i' ) + $st['lead'];
@@ -123,7 +125,7 @@ function wt_day_slots( $city_id, $date, $mins, $exclude_ref = '', $desk = false 
 		$out[] = array(
 			'start' => wt_min_to_hm( $s ),
 			'label' => wt_slot_label( $s, $mins ),
-			'free'  => $overlap < ( $blocks ? $capacity - wt_block_off( $blocks, $s, $mins ) : $capacity ),
+			'free'  => ! $no_same_day && $overlap < ( $blocks ? $capacity - wt_block_off( $blocks, $s, $mins ) : $capacity ),
 		);
 	}
 	return $out;
