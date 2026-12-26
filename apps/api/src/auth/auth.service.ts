@@ -2,7 +2,7 @@ import { Injectable, UnauthorizedException, ConflictException, ForbiddenExceptio
 import { JwtService } from '@nestjs/jwt';
 import { prepareSignup } from './customer-signup.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { OtpService } from './otp.service.js';
+import { OtpService, reviewCode } from './otp.service.js';
 import * as bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { addDays } from 'date-fns';
@@ -116,6 +116,8 @@ export class AuthService {
    * partner: team accounts keep their password. A new number gets a short-lived proof to finish signing up with.
    */
   async verifyPartnerOtp(phone: string, otp: string) {
+    // The store reviewers' fixed code is for the customer app only.
+    if (reviewCode(phone)) throw new ForbiddenException('This number cannot be used to log in here.');
     const valid = await this.otpService.verifyOtp(phone, otp);
     if (!valid) throw new UnauthorizedException('Invalid or expired OTP');
     const existing = await this.prisma.user.findUnique({ where: { phone } });

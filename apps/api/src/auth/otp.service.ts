@@ -19,6 +19,16 @@ function generateOtp(): string {
   return Array.from({ length: OTP_LENGTH }, () => randomInt(0, 10)).join('');
 }
 
+/**
+ * App store reviewers cannot receive our WhatsApp codes, so one number can have a fixed code: REVIEW_LOGIN_PHONE
+ * (+91…) and REVIEW_LOGIN_CODE (6 digits). It signs in to the customer app only (see AuthService), and wrong codes are
+ * counted as for anyone else. Leave either one empty to switch it off.
+ */
+export function reviewCode(phone: string): string | null {
+  const code = process.env['REVIEW_LOGIN_CODE'] ?? '';
+  return !!process.env['REVIEW_LOGIN_PHONE'] && phone === process.env['REVIEW_LOGIN_PHONE'] && /^\d{6}$/.test(code) ? code : null;
+}
+
 @Injectable()
 export class OtpService {
   private readonly logger = new Logger(OtpService.name);
@@ -47,7 +57,8 @@ export class OtpService {
     const channel = this.channel();
     const ten = toPluginPhone(phone);
     if (channel === 'whatsapp' && !ten) throw new BadRequestException('Enter a valid Indian mobile number.');
-    const otp = generateOtp();
+    const fixed = reviewCode(phone);
+    const otp = fixed ?? generateOtp();
     const expiresAt = addMinutes(new Date(), OTP_EXPIRY_MINUTES);
 
     // Invalidate old OTPs for this phone
@@ -59,6 +70,8 @@ export class OtpService {
     await this.prisma.otpToken.create({
       data: { phone, otp, expiresAt },
     });
+
+    if (fixed) return {}; // the reviewer already has it; nothing is sent
 
     if (channel === 'mock') {
       this.logger.log(`[MOCK OTP] Phone: ${phone} → OTP: ${otp}`);
