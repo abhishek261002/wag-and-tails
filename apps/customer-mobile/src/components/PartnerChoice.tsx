@@ -22,6 +22,10 @@ interface Props {
   addressId: string | null;
   /** The website city picked for this booking, where it can differ from the address's own city. */
   cityId?: string | null;
+  /** When the booking is and how long it takes, so partners who are busy then are left out. */
+  at?: string | null;
+  minutes?: number | null;
+  packageId?: string | null;
   value: PartnerChoiceValue;
   onChange: (v: PartnerChoiceValue) => void;
   /** Extra line under "Find Instantly", e.g. the discount note. */
@@ -39,7 +43,7 @@ const ANY: PartnerChoiceValue = { assignmentMode: 'any', requestedPartnerId: nul
  *    booked before. Picking one closes the drawer and shows the choice under the buttons.
  * The server re-validates whatever is chosen.
  */
-export function PartnerChoice({ type, petId, addressId, cityId, value, onChange, anyHint, rows }: Props) {
+export function PartnerChoice({ type, petId, addressId, cityId, at, minutes, packageId, value, onChange, anyHint, rows }: Props) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('all');
   const [options, setOptions] = useState<PartnerOption[] | null>(null);
@@ -56,11 +60,11 @@ export function PartnerChoice({ type, petId, addressId, cityId, value, onChange,
     let cancelled = false;
     setError('');
     wagApi.bookings
-      .getPartnerOptions({ type, petId: petId!, addressId: addressId!, cityId: cityId ?? undefined })
+      .getPartnerOptions({ type, petId: petId!, addressId: addressId!, cityId: cityId ?? undefined, at: at ?? undefined, minutes: minutes ?? undefined, packageId: packageId ?? undefined })
       .then((r) => { if (!cancelled) setOptions(r); })
       .catch((e: any) => { if (!cancelled) setError(e?.response?.data?.message ?? 'Could not load partners. Please try again.'); });
     return () => { cancelled = true; };
-  }, [needList, ready, type, petId, addressId, cityId, reloadKey, open]);
+  }, [needList, ready, type, petId, addressId, cityId, at, minutes, packageId, reloadKey, open]);
 
   // A chosen partner who is no longer offered (e.g. went offline) must not stay selected.
   useEffect(() => {

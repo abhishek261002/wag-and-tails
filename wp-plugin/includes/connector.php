@@ -123,6 +123,7 @@ function wt_conn_config() {
 			'timezone' => wp_timezone_string(),
 		),
 		'blockedDays' => wt_blocked_days(),
+		'walkBlocks'  => wt_walk_blocks(),
 		'apps'      => wt_apps_settings( $s ),
 		'version'   => WT_VER,
 	);

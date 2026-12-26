@@ -181,6 +181,9 @@ function wt_api_partners( $in ) {
 	}
 	set_transient( $ip, $hits + 1, 600 );
 	$q = array( 'city' => $city, 'date' => $date, 'petType' => 'Cat' === ( $in['petType'] ?? '' ) ? 'Cat' : 'Dog', 'start' => $time );
+	if ( ! empty( $in['pkg'] ) ) {
+		$q['mins'] = (string) wt_pkg_mins( wt_find( wt_config()['packages'], 'id', sanitize_text_field( (string) $in['pkg'] ) ) );
+	}
 	if ( isset( $in['lat'], $in['lng'] ) && is_numeric( $in['lat'] ) && is_numeric( $in['lng'] ) ) {
 		$q['lat'] = (string) round( (float) $in['lat'], 3 );
 		$q['lng'] = (string) round( (float) $in['lng'], 3 );

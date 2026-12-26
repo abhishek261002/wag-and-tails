@@ -163,6 +163,7 @@ describe('reward points', () => {
   }
   it('used points are not returned on a late cancel, but come back on a free one', async () => {
     sql(`delete from customer_fees`);
+    wp(`wt_points_add( '9876543210', 2000, 'Test top-up' );`); // the late cancel keeps its points used, so there must be enough for a second booking
     const before = bal();
     const late = await withPoints(istDate(10), 0);
     expect(bal()).toBe(before - late.used);

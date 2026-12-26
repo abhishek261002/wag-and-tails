@@ -151,6 +151,8 @@ export default function WalkCheckoutScreen() {
             type="walking"
             petId={walkDraft.petId}
             addressId={walkDraft.addressId}
+            at={walkDraft.scheduledAt}
+            minutes={walkDraft.durationMinutes}
             rows={WALKER_ROWS}
             value={{
               assignmentMode: walkDraft.assignmentMode,

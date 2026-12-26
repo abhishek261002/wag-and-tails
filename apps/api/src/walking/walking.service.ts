@@ -7,6 +7,7 @@ import { MessagingService } from '../messaging/messaging.service.js';
 import { isLocationFilteringEnabled } from '../common/feature-flags.js';
 import { BUSINESS_CONFIG } from '../common/config.js';
 import { DispatchService, claimableBy } from '../bookings/dispatch.service.js';
+import { busyPartners, gapMinutesFor, spanOf, whilePartnerFree } from '../bookings/partner-schedule.js';
 import { CommissionService } from '../commission/commission.service.js';
 import { addSeconds } from 'date-fns';
 import { bookingCities, websiteCityName } from '../common/city.js';
@@ -67,7 +68,8 @@ export class WalkingService {
     // ("Walk now" stores the booking time as the time it was made; a scheduled walk is booked at least an hour ahead.)
     const wantedNow = !booking.scheduledAt || booking.scheduledAt.getTime() - booking.createdAt.getTime() < 30 * 60_000;
     const { onDuty } = await splitByDuty(this.prisma, walkers.map((p) => p.id), wantedNow ? null : booking.scheduledAt);
-    const eligiblePartners = walkers.filter((p) => onDuty.has(p.id));
+    const busy = await busyPartners(this.prisma, [...onDuty], spanOf(booking), await gapMinutesFor(this.prisma, booking));
+    const eligiblePartners = walkers.filter((p) => onDuty.has(p.id) && !busy.has(p.id));
 
     // Notify each partner of the walk request
     const expiresAt = addSeconds(new Date(), BUSINESS_CONFIG.WALK_REQUEST_EXPIRY_SECONDS);
@@ -127,10 +129,12 @@ export class WalkingService {
     // Conditional update: of several walkers accepting at once, exactly one row matches. A walk
     // reserved for someone else never matches.
     const startOtp = generateOtp();
-    const claimed = await this.prisma.booking.updateMany({
-      where: { id: bookingId, status: { in: open as any }, partnerId: null, ...claimableBy(partnerId) },
-      data: { partnerId, status: 'accepted', startOtp },
-    });
+    const claimed = await whilePartnerFree(this.prisma, partnerId, bookingId,
+      (f) => `You have a job at ${f.jobAt}. With ${f.gapMinutes} minutes to travel you are free from ${f.freeFrom}.`,
+      (tx) => tx.booking.updateMany({
+        where: { id: bookingId, status: { in: open as any }, partnerId: null, ...claimableBy(partnerId) },
+        data: { partnerId, status: 'accepted', startOtp },
+      }));
     if (claimed.count === 0) {
       throw new ConflictException({ code: 'JOB_TAKEN', message: 'This walk was just taken or is reserved for another walker' });
     }

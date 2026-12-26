@@ -1,6 +1,6 @@
 <?php
 /**
- * Blocked dates: groomer leave and holidays. A block stops new bookings in a city for whole days
+ * Blocked dates and locked time slots: groomer leave, holidays, or a busy hour. A block stops new bookings in a city for whole days
  * or a time window. Customers simply see those times as "Booked".
  */
 if ( ! defined( 'ABSPATH' ) ) {
@@ -12,11 +12,17 @@ function wt_blocks() {
 	return is_array( $b ) ? $b : array();
 }
 
+/** Does a block count for this service? Blocks made before walks could be locked are for grooming. */
+function wt_block_is( $b, $svc ) {
+	$for = $b['svc'] ?? 'grooming';
+	return 'both' === $for || $svc === $for;
+}
+
 /** Blocks that touch this city on this date. City 'all' blocks every city. */
-function wt_blocks_for( $city_id, $date ) {
+function wt_blocks_for( $city_id, $date, $svc = 'grooming' ) {
 	$out = array();
 	foreach ( wt_blocks() as $b ) {
-		if ( ( 'all' === $b['city'] || $b['city'] === $city_id ) && $date >= $b['from'] && $date <= $b['to'] ) {
+		if ( wt_block_is( $b, $svc ) && ( 'all' === $b['city'] || $b['city'] === $city_id ) && $date >= $b['from'] && $date <= $b['to'] ) {
 			$out[] = $b;
 		}
 	}
@@ -60,7 +66,7 @@ function wt_blocked_days() {
 		for ( $i = 0; $i <= $days; $i++ ) {
 			$d    = wt_today( $i );
 			$bl   = wt_blocks_for( $c['id'], $d );
-			$open = wt_slot_settings( $cfg );
+			$open = wt_slot_settings( $cfg, $c );
 			if ( $bl && wt_block_off( $bl, $open['open'], $open['close'] - $open['open'] ) >= $cap ) {
 				// closed only if every part of the working day is covered
 				$closed = true;
@@ -82,10 +88,65 @@ function wt_blocked_days() {
 	return $out;
 }
 
+/** Locked walk times, for the apps (walks are booked there, not in this calendar). */
+function wt_walk_blocks() {
+	$out = array();
+	foreach ( wt_blocks() as $b ) {
+		if ( wt_block_is( $b, 'walking' ) && $b['to'] >= wt_today() ) {
+			$out[] = array( 'city' => $b['city'], 'from' => $b['from'], 'to' => $b['to'], 'start' => $b['start'], 'end' => $b['end'] );
+		}
+	}
+	return $out;
+}
+
+/** One day in one city, slot by slot, for the "Lock time slots" screen. */
+function wt_api_blocks_day( $in ) {
+	$cfg  = wt_config();
+	$city = wt_city( sanitize_text_field( $in['city'] ?? '' ), $cfg );
+	$date = sanitize_text_field( $in['date'] ?? '' );
+	$svc  = 'walking' === ( $in['svc'] ?? '' ) ? 'walking' : 'grooming';
+	if ( ! $city || ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', $date ) ) {
+		return wt_err( 'Choose a city and a date.' );
+	}
+	$st    = wt_slot_settings( $cfg, $city );
+	$jobs  = array();
+	if ( 'grooming' === $svc ) {
+		foreach ( wt_rec_list( 'booking', array( 'city' => $city['id'], 'date' => $date, 'status' => array( 'Confirmed', 'Rescheduled' ) ), 'skey ASC', 500 ) as $b ) {
+			$span = $b['date'] === $date ? wt_booking_span( $b, $cfg ) : null;
+			if ( $span ) {
+				$jobs[] = $span;
+			}
+		}
+	}
+	$out = array();
+	for ( $s = $st['open']; $s < $st['close']; $s += $st['step'] ) {
+		$e    = min( $st['close'], $s + $st['step'] );
+		$cell = array( 'start' => wt_min_to_hm( $s ), 'end' => wt_min_to_hm( $e ), 'label' => wt_slot_label( $s, $e - $s ), 'state' => 'open', 'booked' => 0 );
+		foreach ( wt_blocks_for( $city['id'], $date, $svc ) as $b ) {
+			if ( ! empty( $b['off'] ) || ! wt_block_off( array( $b ), $s, $e - $s ) ) {
+				continue; // only some groomers are away: the slot is still open
+			}
+			// Exactly this slot: a tap unlocks it. Part of a longer block: remove that block in the list below.
+			$own           = $b['city'] === $city['id'] && $b['from'] === $date && $b['to'] === $date && $b['start'] === $cell['start'] && $b['end'] === $cell['end'] && ( $b['svc'] ?? 'grooming' ) === $svc;
+			$cell['state'] = $own && 'blocked' !== $cell['state'] ? 'locked' : 'blocked';
+			$cell['id']    = $own ? $b['id'] : ( $cell['id'] ?? '' );
+			$cell['note']  = $b['note'];
+		}
+		foreach ( $jobs as $j ) {
+			$cell['booked'] += $j[0] < $e && $s < $j[0] + $j[1] ? 1 : 0;
+		}
+		$out[] = $cell;
+	}
+	return array( 'slots' => $out, 'step' => $st['step'], 'gap' => $st['buffer'], 'groomers' => max( 1, (int) ( $city['capacity'] ?? 1 ) ) );
+}
+
 /** Bookings already made inside a block, so the admin can reschedule them. */
 function wt_block_clashes( $b ) {
 	$cfg = wt_config();
 	$out = array();
+	if ( ! wt_block_is( $b, 'grooming' ) ) {
+		return $out;
+	}
 	foreach ( wt_rec_list( 'booking', array( 'status' => array( 'Confirmed', 'Rescheduled', 'Pending payment' ) ), 'skey ASC', 2000 ) as $bk ) {
 		if ( empty( $bk['date'] ) || $bk['date'] < $b['from'] || $bk['date'] > $b['to'] || ( 'all' !== $b['city'] && $bk['city'] !== $b['city'] ) ) {
 			continue;
@@ -165,6 +226,11 @@ function wt_api_blocks_save( $in ) {
 			return wt_err( 'Enter a time range, for example 13:00 to 17:00, or tick "Whole day".' );
 		}
 	}
+	$svc = in_array( $in['svc'] ?? '', array( 'grooming', 'walking', 'both' ), true ) ? $in['svc'] : 'grooming';
+	$off = max( 0, (int) ( $in['off'] ?? 0 ) );
+	if ( $off && 'grooming' !== $svc ) {
+		return wt_err( 'Dog walks can only be blocked for everyone. Choose "All" under Who is off, or block grooming only.' );
+	}
 	$b     = array(
 		'id'    => strtolower( wp_generate_password( 8, false ) ),
 		'city'  => $city,
@@ -172,7 +238,8 @@ function wt_api_blocks_save( $in ) {
 		'to'    => $to,
 		'start' => $start,
 		'end'   => $end,
-		'off'   => max( 0, (int) ( $in['off'] ?? 0 ) ),
+		'off'   => $off,
+		'svc'   => $svc,
 		'note'  => sanitize_text_field( mb_substr( (string) ( $in['note'] ?? '' ), 0, 120 ) ),
 		'by'    => wp_get_current_user()->display_name,
 		'at'    => wp_date( 'Y-m-d H:i' ),
@@ -196,6 +263,15 @@ add_action(
 						return array( 'days' => wt_blocked_days() );
 					}
 				),
+			)
+		);
+		register_rest_route(
+			'wt/v1',
+			'/admin/blocks/day',
+			array(
+				'methods'             => 'GET',
+				'permission_callback' => 'wt_can_admin',
+				'callback'            => wt_rest( 'wt_api_blocks_day' ),
 			)
 		);
 		register_rest_route(

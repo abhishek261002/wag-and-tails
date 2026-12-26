@@ -65,13 +65,14 @@ function wt_booking_span( $b, $cfg ) {
 	return array( $start, $mins );
 }
 
-function wt_slot_settings( $cfg ) {
+/** Opening hours, plus how often a slot starts and the travel time after each job in this city. */
+function wt_slot_settings( $cfg, $city = null ) {
 	$s = $cfg['settings'];
 	return array(
 		'open'   => wt_hm_to_min( $s['dayStart'] ?? '09:00' ) ?? 540,
 		'close'  => wt_hm_to_min( $s['dayEnd'] ?? '19:00' ) ?? 1140,
-		'step'   => max( 15, (int) ( $s['slotStep'] ?? 30 ) ),
-		'buffer' => max( 0, (int) ( $s['bufferMins'] ?? 30 ) ),
+		'step'   => max( 15, (int) ( $city['step'] ?? $s['slotStep'] ?? 30 ) ),
+		'buffer' => max( 0, (int) ( $city['gap'] ?? $s['bufferMins'] ?? 30 ) ),
 		'lead'   => max( 0, (int) ( $s['leadMins'] ?? 60 ) ),
 	);
 }
@@ -87,7 +88,7 @@ function wt_day_slots( $city_id, $date, $mins, $exclude_ref = '', $desk = false 
 	if ( ! $city || ! preg_match( '/^\d{4}-\d{2}-\d{2}$/', (string) $date ) || ( ! $desk && $date < wt_today() ) ) {
 		return array();
 	}
-	$st       = wt_slot_settings( $cfg );
+	$st       = wt_slot_settings( $cfg, $city );
 	$capacity = max( 1, (int) ( $city['capacity'] ?? 1 ) );
 	$existing = array();
 	foreach ( wt_rec_list( 'booking', array( 'city' => $city_id, 'date' => $date, 'status' => array( 'Confirmed', 'Rescheduled', 'Pending payment' ) ), 'skey ASC', 500 ) as $b ) {
@@ -111,21 +112,34 @@ function wt_day_slots( $city_id, $date, $mins, $exclude_ref = '', $desk = false 
 	}
 	$blocks = wt_blocks_for( $city_id, $date );
 	$out    = array();
-	for ( $s = $st['open']; $s + $mins <= $st['close']; $s += $st['step'] ) {
-		if ( $s < $earliest ) {
-			continue;
-		}
+	$free   = function ( $s ) use ( $existing, $blocks, $capacity, $mins, $st ) {
 		$overlap = 0;
 		foreach ( $existing as $e ) {
-			// Existing booking blocks [start, end + buffer); the new one needs [s, s + length + buffer).
+			// Existing booking blocks [start, end + travel time); the new one needs [s, s + length + travel time).
 			if ( $s < $e[0] + $e[1] + $st['buffer'] && $e[0] < $s + $mins + $st['buffer'] ) {
 				$overlap++;
 			}
 		}
+		return $overlap < ( $blocks ? $capacity - wt_block_off( $blocks, $s, $mins ) : $capacity );
+	};
+	$starts = range( $st['open'], max( $st['open'], $st['close'] ), $st['step'] );
+	// A groomer is free again exactly when the travel time after a job is over: offer that time too, even between two
+	// regular slots (1:00 to 1:30 with 45 minutes of travel gives 2:15).
+	foreach ( $existing as $e ) {
+		$again = $e[0] + $e[1] + $st['buffer'];
+		if ( $again > $st['open'] && ! in_array( $again, $starts, true ) && $free( $again ) && ! $free( $again - 1 ) ) {
+			$starts[] = $again;
+		}
+	}
+	sort( $starts );
+	foreach ( $starts as $s ) {
+		if ( $s < $earliest || $s + $mins > $st['close'] ) {
+			continue;
+		}
 		$out[] = array(
 			'start' => wt_min_to_hm( $s ),
 			'label' => wt_slot_label( $s, $mins ),
-			'free'  => ! $no_same_day && $overlap < ( $blocks ? $capacity - wt_block_off( $blocks, $s, $mins ) : $capacity ),
+			'free'  => ! $no_same_day && $free( $s ),
 		);
 	}
 	return $out;

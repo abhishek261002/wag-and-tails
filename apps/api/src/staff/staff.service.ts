@@ -1,3 +1,4 @@
+import { whilePartnerFree } from '../bookings/partner-schedule.js';
 import { Injectable, NotFoundException, UnprocessableEntityException, BadRequestException } from '@nestjs/common';
 import { CommissionService } from '../commission/commission.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -150,7 +151,9 @@ export class StaffService {
     if (!partner.modes.includes(booking.type)) throw new UnprocessableEntityException(`This partner does not offer ${booking.type}`);
     if (!(partner.petSpecies as string[]).includes(booking.petSpecies)) throw new UnprocessableEntityException(`This partner does not take ${booking.petSpecies}s`);
     // Same conditional-update guard as a partner claiming, so staff and a partner cannot both win.
-    const claimed = await this.prisma.booking.updateMany({
+    const claimed = await whilePartnerFree(this.prisma, partnerId, bookingId,
+      (f) => `This partner has a job at ${f.jobAt} and is free from ${f.freeFrom} (${f.gapMinutes} minutes to travel).`,
+      (tx) => tx.booking.updateMany({
       where: { id: bookingId, partnerId: null, deskGroomer: null, status: { in: ['needs_partner', 'confirmed', 'searching_partner'] } },
       data: {
         partnerId,
@@ -161,7 +164,7 @@ export class StaffService {
         requestedPartnerId: null,
         requestOutcome: null,
       },
-    });
+    }));
     if (claimed.count === 0) throw new BadRequestException('This booking already has a partner or cannot be assigned right now');
     const status = booking.type === 'walking' ? 'accepted' : 'assigned';
     await this.prisma.bookingStatusHistory.create({ data: { bookingId, status: status as BookingStatus, changedBy: staffId, note: 'Partner assigned by staff' } });

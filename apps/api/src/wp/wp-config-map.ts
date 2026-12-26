@@ -12,10 +12,11 @@ export interface WpConfig {
   aggression?: string[];
   insFields?: unknown[];
   blockedDays?: unknown;
+  walkBlocks?: unknown;
   version?: string;
 }
 
-export interface MappedCity { id: string; name: string; service: boolean; walking: boolean; capacity: number | null; sortOrder: number }
+export interface MappedCity { id: string; name: string; service: boolean; walking: boolean; capacity: number | null; gapMinutes: number | null; sortOrder: number }
 export interface MappedPackage {
   wpId: string;
   name: string;
@@ -66,7 +67,8 @@ export function mapWpConfig(cfg: WpConfig): MappedConfig {
     if (cityIds.has(id)) return warnings.push(`City "${id}" is listed twice; the second is skipped`);
     cityIds.add(id);
     const cap = num(c?.capacity);
-    cities.push({ id, name, service: c?.service !== false, walking: c?.walking === true, capacity: cap !== null && cap >= 0 ? Math.floor(cap) : null, sortOrder: i });
+    const gap = num(c?.gap);
+    cities.push({ id, name, service: c?.service !== false, walking: c?.walking === true, capacity: cap !== null && cap >= 0 ? Math.floor(cap) : null, gapMinutes: gap !== null && gap >= 0 ? Math.min(240, Math.floor(gap)) : null, sortOrder: i });
   });
   const serviceCityIds = new Set(cities.filter((c) => c.service).map((c) => c.id));
 

@@ -28,7 +28,7 @@ export interface SyncResult {
 }
 
 // Raise this when mapWpConfig changes what gets saved, so an unchanged website config is applied again after a deploy.
-const MAPPING_VERSION = 2;
+const MAPPING_VERSION = 3;
 
 @Injectable()
 export class WpConfigSyncService implements OnApplicationBootstrap {
@@ -96,6 +96,7 @@ export class WpConfigSyncService implements OnApplicationBootstrap {
       rewards: mapped.rewards,
       settings: cfg.settings ?? {},
       blockedDays: cfg.blockedDays ?? [],
+      walkBlocks: cfg.walkBlocks ?? [],
       breeds: cfg.breeds ?? {},
       aggression: cfg.aggression ?? [],
       insFields: cfg.insFields ?? [],
@@ -121,7 +122,7 @@ export class WpConfigSyncService implements OnApplicationBootstrap {
 
       // Cities
       for (const c of m.cities) {
-        const data = { name: c.name, service: c.service, walking: c.walking, capacity: c.capacity, sortOrder: c.sortOrder, present: true };
+        const data = { name: c.name, service: c.service, walking: c.walking, capacity: c.capacity, gapMinutes: c.gapMinutes, sortOrder: c.sortOrder, present: true };
         await tx.wpCity.upsert({ where: { id: c.id }, create: { id: c.id, ...data }, update: data });
         counts.cities++;
       }

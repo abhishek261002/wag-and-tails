@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { WpJobsService } from './wp-jobs.service.js';
 import { isOverLimit, limitFor, loadDues, loadSettings } from '../commission/queries.js';
 import { istToDate } from './wp-link.js';
+import { busyPartners, clock, gapMinutesFor, heldJobs, nextFree, spanOf, tooClose, whilePartnerFree } from '../bookings/partner-schedule.js';
 
 // What the staff desk (inside the WordPress panel) asks the backend for: partners who can take a booking,
 // assigning or changing the partner (decisions 1A, 13A; flows 5.2), and the live map of today's jobs (5.6).
@@ -23,7 +24,7 @@ export class WpDeskService {
   constructor(private prisma: PrismaService, private jobs: WpJobsService, private moduleRef: ModuleRef) {}
 
   private async bookingByRef(ref: string) {
-    const b = await this.prisma.booking.findUnique({ where: { wpRef: ref }, include: { address: true } });
+    const b = await this.prisma.booking.findUnique({ where: { wpRef: ref }, include: { address: true, package: { select: { durationMinutes: true } } } });
     if (!b) throw new NotFoundException('This booking has no app job yet. It appears within a minute of being confirmed.');
     return b;
   }
@@ -38,15 +39,11 @@ export class WpDeskService {
     });
     const ids = partners.map((p) => p.userId);
     const [settings, dues] = await Promise.all([loadSettings(this.prisma), loadDues(this.prisma, ids)]);
-    const at = b.scheduledAt?.getTime() ?? Date.now();
-    const clashes = ids.length
-      ? await this.prisma.booking.findMany({
-          where: { partnerId: { in: ids }, id: { not: b.id }, status: { in: [...ACTIVE] }, scheduledAt: { gte: new Date(at - 2 * 3600_000), lte: new Date(at + 2 * 3600_000) } },
-          select: { partnerId: true, scheduledAt: true, wpRef: true },
-        })
-      : [];
+    const span = spanOf(b);
+    const [gap, held] = await Promise.all([gapMinutesFor(this.prisma, b), heldJobs(this.prisma, ids, span, { excludeId: b.id })]);
     const list = partners.map((p) => {
-      const busy = clashes.filter((c) => c.partnerId === p.userId);
+      const jobs = held.get(p.userId) ?? [];
+      const busy = jobs.filter((j) => tooClose(j, span, gap));
       const blocked = p.employmentType !== 'team' && isOverLimit(dues.get(p.userId) ?? 0, limitFor(p.commissionLimitOverride, settings));
       return {
         id: p.userId,
@@ -58,7 +55,8 @@ export class WpDeskService {
         jobs: p.completedJobs,
         releases: p.releaseCount,
         distanceKm: b.address && p.currentLat != null && p.currentLng != null && b.address.lat !== 0 ? km(p.currentLat, p.currentLng, b.address.lat, b.address.lng) : null,
-        busyWith: busy.map((c) => c.wpRef ?? 'app job'),
+        busyWith: busy.map((j) => `${j.ref ?? 'app job'} at ${clock(j.start)}`),
+        freeFrom: busy.length ? clock(nextFree(jobs, span, gap)) : null,
         blocked,
         current: b.partnerId === p.userId,
       };
@@ -74,7 +72,7 @@ export class WpDeskService {
    * Groomers a website customer may pick before booking: approved, in the customer's city, taking this kind of pet, not over
    * their dues limit and free around that time. Only a short name is shown (first name and last initial), never a phone number.
    */
-  async choosable(q: { city?: string; petType?: string; date?: string; start?: string; lat?: string; lng?: string }) {
+  async choosable(q: { city?: string; petType?: string; date?: string; start?: string; lat?: string; lng?: string; mins?: string }) {
     const species = q.petType === 'Cat' ? 'cat' : 'dog';
     const cityRow = q.city ? await this.prisma.wpCity.findUnique({ where: { id: String(q.city) } }) : null;
     if (!cityRow) return { partners: [] };
@@ -86,13 +84,9 @@ export class WpDeskService {
     });
     const ids = partners.map((p) => p.userId);
     const [settings, dues] = await Promise.all([loadSettings(this.prisma), loadDues(this.prisma, ids)]);
-    const clashes = ids.length && at
-      ? await this.prisma.booking.findMany({
-          where: { partnerId: { in: ids }, status: { in: [...ACTIVE] }, scheduledAt: { gt: new Date(at.getTime() - 2 * 3600_000), lt: new Date(at.getTime() + 2 * 3600_000) } },
-          select: { partnerId: true },
-        })
-      : [];
-    const busy = new Set(clashes.map((c) => c.partnerId));
+    const busy = at
+      ? await busyPartners(this.prisma, ids, spanOf({ type: 'grooming', scheduledAt: at, durationMinutes: Number(q.mins) || null }), await gapMinutesFor(this.prisma, { wpCityId: cityRow.id }), { withRequests: true })
+      : new Set<string>();
     const lat = Number(q.lat), lng = Number(q.lng);
     const list = partners
       .filter((p) => !busy.has(p.userId))
@@ -124,17 +118,21 @@ export class WpDeskService {
     if (!p || p.status !== 'approved') throw new BadRequestException('This partner is not approved');
     if (!p.modes.includes(b.type) || !(p.petSpecies as string[]).includes(b.petSpecies)) throw new BadRequestException(`This partner does not take ${b.petSpecies} ${b.type} jobs`);
 
+    // Checked before the current partner is taken off, and again (with a lock) when the job is given.
+    const busy = (f: { jobAt: string; freeFrom: string; gapMinutes: number; ref: string | null }) =>
+      `This partner has ${f.ref ?? 'another job'} at ${f.jobAt} and is free from ${f.freeFrom} (${f.gapMinutes} minutes to travel). Choose someone else, or move the booking.`;
+    await whilePartnerFree(this.prisma, partnerId, b.id, busy, async () => null);
     if (b.partnerId) {
       await this.jobs.unassign(b.id, b.partnerId, null, `changed by the desk (${by})`, b.customerId);
     }
     const startOtp = String(Math.floor(1000 + Math.random() * 9000));
-    const res = await this.prisma.booking.updateMany({
+    const res = await whilePartnerFree(this.prisma, partnerId, b.id, busy, (tx) => tx.booking.updateMany({
       where: { id: b.id, partnerId: null, deskGroomer: null, status: { in: ['needs_partner', 'confirmed'] } },
       data: {
         partnerId, status: 'assigned', startOtp, assignmentMode: 'any', requestedPartnerId: null, requestExpiresAt: null, requestOutcome: null,
         staffFlag: null, staffFlagNote: null, staffFlagAt: null, reconfirmBy: null, lateFlaggedAt: null,
       },
-    });
+    }));
     if (!res.count) throw new ConflictException('Someone took this job a moment ago. Refresh and try again.');
     await this.prisma.bookingStatusHistory.create({ data: { bookingId: b.id, status: 'assigned', changedBy: b.customerId, note: `Assigned by the desk (${by})` } });
     try {

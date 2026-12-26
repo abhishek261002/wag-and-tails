@@ -259,7 +259,8 @@ describe('customer rules (app)', () => {
 describe('desk bookings and desk powers', () => {
   it('a phone booking with a custom package becomes a job, is offered to partners and can be completed (13A)', async () => {
     const date = istDate(3);
-    const start = (await freeSlots(date))[3]!;
+    // Afternoon: Ritika already has a morning job that day, and needs travel time after it.
+    const start = (await freeSlots(date)).find((s) => s >= '13:00')!;
     const res = wpJson<any>(`( wp_set_current_user(1) || true ) ? wt_desk_add( array( 'city'=>'lucknow','pkg'=>'__custom','customName'=>'Audit spa','customPrice'=>1850,'customMins'=>75,'source'=>'Phone call','name'=>'Audit Phone','phone'=>'9123400008','pincode'=>'226010','address'=>'8 Audit Lane, Lucknow','petType'=>'Dog','breed'=>'Labrador Retriever','gender'=>'Male','age'=>'4 years','date'=>'${date}','start'=>'${start}','pay'=>'later' ) ) : null`);
     const ref = res.booking?.id ?? res.id;
     expect(ref).toMatch(/^WT-/);
@@ -295,7 +296,8 @@ describe('desk bookings and desk powers', () => {
   });
 
   it('desk assign/unassign through the signed desk endpoints, including refusing an impossible assignment', async () => {
-    const { id, ref } = await newJob(8, 2);
+    // Well after Ritika's 9 am job that day (still on the way in an earlier test), so she is free for this one.
+    const { id, ref } = await newJob(8, 8);
     const list = await signedApi('GET', `connector/desk/partners?ref=${ref}`);
     expect(list.s).toBe(200);
     expect(list.b.partners.map((p: any) => p.id).sort()).toEqual([amanId, ritikaId].sort());

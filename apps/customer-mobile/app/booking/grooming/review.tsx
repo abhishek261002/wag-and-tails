@@ -258,6 +258,8 @@ export default function ReviewGroomingBookingScreen() {
             petId={groomingDraft.petId}
             addressId={groomingDraft.addressId}
             cityId={groomingDraft.cityId}
+            at={groomingDraft.scheduledAt}
+            packageId={groomingDraft.packageId}
             value={{
               assignmentMode: groomingDraft.assignmentMode,
               requestedPartnerId: groomingDraft.requestedPartnerId,

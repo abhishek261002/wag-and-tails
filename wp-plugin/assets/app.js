@@ -506,12 +506,12 @@ function stepBody() {
 }
 /* "Who should come?": any groomer (default, fastest) or one the customer picks from those free at their time. */
 const PC = {key: '', list: null, loading: false};
-const partnerKey = b => [b.city, b.petType, b.date, b.start].join('|');
+const partnerKey = b => [b.city, b.petType, b.date, b.start, b.pkg].join('|');
 function loadPartners() {
   const b = BK, key = partnerKey(b);
   if (PC.key === key && (PC.list || PC.loading)) return;
   PC.key = key; PC.list = null; PC.loading = true;
-  const q = {city: b.city, petType: b.petType, date: b.date, start: b.start};
+  const q = {city: b.city, petType: b.petType, date: b.date, start: b.start, pkg: b.pkg};
   if (b.lat != null && b.lng != null) { q.lat = b.lat; q.lng = b.lng; }
   api('partners', {q}).then(r => { if (PC.key === key) PC.list = Array.isArray(r.partners) ? r.partners : []; })
     .catch(() => { if (PC.key === key) PC.list = []; })
@@ -1108,7 +1108,7 @@ function bookingDetail(ref) {
 /* ---------- ADMIN ---------- */
 const TABS = [
   ['grp','Overview'],['dashboard','Dashboard'],
-  ['grp','Grooming'],['bookings','Bookings'],['apps','Apps & partners'],['packages','Packages & prices'],['cities','Cities & walking'],['blocks','Leave & holidays'],['walks','Walk requests'],['staff','Booking staff'],
+  ['grp','Grooming'],['bookings','Bookings'],['apps','Apps & partners'],['packages','Packages & prices'],['cities','Cities & walking'],['blocks','Lock time slots & leave'],['walks','Walk requests'],['staff','Booking staff'],
   ['grp','Store'],['store','Orders & shipping'],['products','Products'],['banners','Shop banners'],['suggested','Checkout suggestions'],['coupons','Booking coupons'],
   ['grp','Events'],['events','Events & passes'],['broadcast','WhatsApp broadcast'],['grp','Customers'],['customers','Customers'],['complaints','Complaints'],['rewards','Reward points'],
   ['grp','Leads'],['insform','Insurance form'],['insleads','Insurance leads'],['enquiries','Enquiries'],
@@ -1134,6 +1134,9 @@ function pageAdmin() {
   return `<div class="wrap admin"><nav class="side" aria-label="Admin">${TABS.map(([k, l]) => k === 'grp' ? `<div class="grp">${l}</div>` : `<button class="${S.adminTab === k ? 'on' : ''}" data-act="tab" data-v="${k}"><span>${l}</span></button>`).join('')}</nav>
     <div class="stack" style="gap:18px;min-width:0">${(ADMIN[S.adminTab] || ADMIN.dashboard)()}</div></div>`;
 }
+/* The time shown to customers and the time kept in the calendar must be the same, or bookings run into each other. */
+const durMins = p => { const s = String(p.duration || ''), h = s.match(/(\d+(?:\.\d+)?)\s*(h|hr|hour)/i), m = s.match(/\d+/); return h ? Math.round(h[1] * 60) : m ? Number(m[0]) : 0; };
+const durMismatch = p => p.mins && durMins(p) && durMins(p) !== Number(p.mins) ? `<div class="small pkgdur" style="color:var(--bad)">Customers see ${durMins(p)} min, but the calendar keeps only ${esc(p.mins)} min. Type the right minutes to fix both.</div>` : '';
 const recList = type => () => api('admin/records', {q: {type}});
 const VIS = [['listed','Shown to customers'],['hidden','Hidden (customers can type it)'],['staff','Booking staff only']];
 const ADMIN = {
@@ -1151,7 +1154,7 @@ const ADMIN = {
     const cs = db.cities.filter(c => c.service);
     return `<h2>Packages &amp; city prices</h2><p class="muted">Prices change by city. In each city cell, <b>MRP</b> is the full price customers see crossed out, and <b>Price</b> is the discount price they actually pay. Leave MRP empty to show only the price. Edit a box and it saves. <b>Minutes</b> is how long the groom takes; it decides which time slots are free.</p>
     <div class="tablewrap"><table><thead><tr><th>Package</th><th>Pet</th><th>Minutes</th>${cs.map(c => `<th>${esc(c.name)}</th>`).join('')}<th></th></tr></thead><tbody>
-    ${db.packages.map(p => `<tr><td style="min-width:210px"><b>${esc(p.name)}</b><div class="small muted">${esc(p.duration)}</div><div class="small muted">${(p.items || []).map(esc).join(' · ')}</div></td><td>${esc(p.pet)}</td><td><input type="number" min="15" step="15" class="num" value="${esc(p.mins || (String(p.duration).match(/\d+/) || [60])[0])}" data-chg="pkg-mins" data-id="${esc(p.id)}" aria-label="${esc(p.name)} length in minutes" style="width:80px"></td>${cs.map(c => `<td><div class="pricecell"><label><span>MRP</span><input type="number" min="0" class="num" value="${(p.mrp || {})[c.id] ?? ''}" data-chg="mrp" data-pkg="${esc(p.id)}" data-city="${esc(c.id)}" aria-label="${esc(p.name)} MRP in ${esc(c.name)}"></label><label><span>Price</span><input type="number" min="0" class="num" value="${p.prices[c.id] ?? ''}" data-chg="price" data-pkg="${esc(p.id)}" data-city="${esc(c.id)}" aria-label="${esc(p.name)} discount price in ${esc(c.name)}"></label></div></td>`).join('')}<td>${delBtn('del-pkg', p.id)}</td></tr>`).join('')}
+    ${db.packages.map(p => `<tr><td style="min-width:210px"><b>${esc(p.name)}</b><div class="small muted pkgdur">${esc(p.duration)}</div>${durMismatch(p)}<div class="small muted">${(p.items || []).map(esc).join(' · ')}</div></td><td>${esc(p.pet)}</td><td><input type="number" min="15" step="15" class="num" value="${esc(p.mins || (String(p.duration).match(/\d+/) || [60])[0])}" data-chg="pkg-mins" data-id="${esc(p.id)}" aria-label="${esc(p.name)} length in minutes" style="width:80px"></td>${cs.map(c => `<td><div class="pricecell"><label><span>MRP</span><input type="number" min="0" class="num" value="${(p.mrp || {})[c.id] ?? ''}" data-chg="mrp" data-pkg="${esc(p.id)}" data-city="${esc(c.id)}" aria-label="${esc(p.name)} MRP in ${esc(c.name)}"></label><label><span>Price</span><input type="number" min="0" class="num" value="${p.prices[c.id] ?? ''}" data-chg="price" data-pkg="${esc(p.id)}" data-city="${esc(c.id)}" aria-label="${esc(p.name)} discount price in ${esc(c.name)}"></label></div></td>`).join('')}<td>${delBtn('del-pkg', p.id)}</td></tr>`).join('')}
     </tbody></table></div>
     <form class="card stack" data-form="pkg"><h3>Add a package</h3><div class="f3">
       <div class="field"><label for="pk-name">Name</label><input id="pk-name" name="name" type="text" required></div>
@@ -1163,12 +1166,14 @@ const ADMIN = {
       <div><button class="btn" type="submit">Add package</button></div></form>`;
   },
   cities() {
-    return `<h2>Cities, dog walking &amp; review links</h2><p class="muted">Customers in a city with grooming switched off see only Home, Shop, Pet Insurance, About and Contact. Dog walking appears only where you switch it on. The review link is sent on WhatsApp by "Take review".</p>
-    <div class="tablewrap"><table><thead><tr><th>City</th><th>Home grooming</th><th>Dog walking</th><th>Groomers at a time</th><th>Google review link</th><th></th></tr></thead><tbody>
+    return `<h2>Cities, dog walking &amp; review links</h2><p class="muted"><b>Travel time</b> is what a groomer or walker gets to reach the next customer: with 45 minutes, a 1:00 to 1:30 job makes them free again at 2:15. Customers in a city with grooming switched off see only Home, Shop, Pet Insurance, About and Contact. Dog walking appears only where you switch it on. The review link is sent on WhatsApp by "Take review".</p>
+    <div class="tablewrap"><table><thead><tr><th>City</th><th>Home grooming</th><th>Dog walking</th><th>Groomers at a time</th><th>Slot every (min)</th><th>Travel time after a job (min)</th><th>Google review link</th><th></th></tr></thead><tbody>
     ${db.cities.map(c => `<tr><td><b>${esc(c.name)}</b></td>
       <td><label class="toggle"><input type="checkbox" data-chg="city-svc" data-id="${esc(c.id)}" ${c.service ? 'checked' : ''} aria-label="Grooming in ${esc(c.name)}"><span></span></label></td>
       <td><label class="toggle"><input type="checkbox" data-chg="city-walk" data-id="${esc(c.id)}" ${c.walking ? 'checked' : ''} aria-label="Dog walking in ${esc(c.name)}"><span></span></label></td>
       <td><input type="number" min="1" max="20" class="num" value="${esc(c.capacity || 1)}" data-chg="city-cap" data-id="${esc(c.id)}" aria-label="Groomers available at the same time in ${esc(c.name)}" style="width:70px"></td>
+      <td><input type="number" min="15" max="240" step="5" class="num" value="${esc(c.step ?? 30)}" data-chg="city-step" data-id="${esc(c.id)}" aria-label="Minutes between slot start times in ${esc(c.name)}" style="width:76px"></td>
+      <td><input type="number" min="0" max="240" step="5" class="num" value="${esc(c.gap ?? 30)}" data-chg="city-gap" data-id="${esc(c.id)}" aria-label="Travel minutes after each job in ${esc(c.name)}" style="width:76px"></td>
       <td style="min-width:260px"><input type="url" value="${esc(c.reviewLink || '')}" data-chg="city-review" data-id="${esc(c.id)}" placeholder="https://g.page/r/…/review" aria-label="Review link for ${esc(c.name)}"></td>
       <td>${delBtn('del-city', c.id, 'Remove')}</td></tr>`).join('')}
     </tbody></table></div>
@@ -1367,11 +1372,11 @@ const ADMIN = {
       <h3>Booking alerts</h3><p class="small muted">Every new booking, walk request and insurance enquiry is sent to this email and WhatsApp number.</p>
       <div class="f2"><div class="field"><label for="s-ne">Alert email</label><input id="s-ne" name="notifyEmail" type="email" value="${esc(s.notifyEmail)}"></div>
       <div class="field"><label for="s-nw">Alert WhatsApp number (with 91)</label><input id="s-nw" name="notifyWhatsApp" type="tel" value="${esc(s.notifyWhatsApp)}" placeholder="919876543210"></div></div>
-      <h3>Booking times</h3><p class="small muted">Time slots are worked out from these hours, each package's length (Packages &amp; prices) and bookings already made. With a 60-minute package and 30 minutes buffer, a 9:30am booking blocks the groomer until 11:00am.</p>
+      <h3>Booking times</h3><p class="small muted">Time slots are worked out from these hours, each package's length (Packages &amp; prices) and bookings already made. With a 60-minute package and 30 minutes of travel time, a 9:30am booking keeps the groomer busy until 11:00am. Each city has its own slot and travel times under Cities &amp; walking.</p>
       <div class="f3"><div class="field"><label for="s-ds">First start time</label><input id="s-ds" name="dayStart" type="time" value="${esc(s.dayStart || '09:00')}"></div>
       <div class="field"><label for="s-de">Day ends at</label><input id="s-de" name="dayEnd" type="time" value="${esc(s.dayEnd || '19:00')}"></div>
-      <div class="field"><label for="s-st">Show a slot every (minutes)</label><input id="s-st" name="slotStep" type="number" min="15" step="15" value="${esc(s.slotStep || 30)}"></div>
-      <div class="field"><label for="s-bf">Buffer after each groom (minutes)</label><input id="s-bf" name="bufferMins" type="number" min="0" step="5" value="${esc(s.bufferMins ?? 30)}"></div>
+      <div class="field"><label for="s-st">Slot every, for new cities (minutes)</label><input id="s-st" name="slotStep" type="number" min="15" step="15" value="${esc(s.slotStep || 30)}"></div>
+      <div class="field"><label for="s-bf">Travel time after a job, for new cities (minutes)</label><input id="s-bf" name="bufferMins" type="number" min="0" step="5" value="${esc(s.bufferMins ?? 30)}"></div>
       <div class="field"><label for="s-ld">Earliest booking from now (minutes)</label><input id="s-ld" name="leadMins" type="number" min="0" step="15" value="${esc(s.leadMins ?? 60)}"></div></div>
       <div class="f2">
       <div class="field"><label for="s-md">How many days ahead customers can book</label><input id="s-md" name="maxDaysAhead" type="number" min="1" max="180" value="${esc(s.maxDaysAhead)}"></div></div>
@@ -1636,7 +1641,9 @@ document.addEventListener('change', async e => {
     case 'rec-status': Object.keys(C).filter(x => x.startsWith('insrep:')).forEach(x => delete C[x]); try { await api('admin/records/' + encodeURIComponent(id), {method: 'POST', body: {type: t.dataset.type, status: t.value}}); toast('Saved'); drop('dash'); } catch (err) { toast(err.message); } break;
     case 'prod-sug': { const n = Number(id); db.suggested = (db.suggested || []).map(Number).filter(x => x !== n); if (t.checked) db.suggested.push(n); quiet(t.checked ? 'Shown at checkout' : 'Removed from checkout'); break; }
     case 'cp-vis': db.coupons.find(c => c.code === id).visibility = t.value; quiet('Saved'); break;
-    case 'pkg-mins': pkgObj(id).mins = Math.max(15, Number(t.value) || 60); quiet('Length saved'); break;
+    case 'pkg-mins': { const p = pkgObj(id); p.mins = Math.max(15, Number(t.value) || 60); p.duration = p.mins + ' min'; quiet('Length saved'); const ns = t.closest('tr').querySelectorAll('.pkgdur'); if (ns[0]) ns[0].textContent = p.duration; if (ns[1]) ns[1].remove(); break; }
+    case 'city-step': cityObj(id).step = t.value = Math.min(240, Math.max(15, Math.round(Number(t.value) || 30))); quiet('Saved'); break;
+    case 'city-gap': cityObj(id).gap = t.value = Math.min(240, Math.max(0, Math.round(Number(t.value) || 0))); quiet('Saved'); break;
     case 'city-cap': cityObj(id).capacity = Math.max(1, Number(t.value) || 1); quiet('Saved'); break;
     case 'cp-active': db.coupons.find(c => c.code === id).active = t.checked; quiet(); break;
     case 'if-label': db.insFields.find(f => f.id === id).label = t.value; quiet(); break;
@@ -2372,25 +2379,58 @@ Object.assign(ADMIN, {
     const cs = db.cities.filter(c => c.service);
     const cn = id => id === 'all' ? 'All cities' : cityName(id);
     const maxCap = Math.max(1, ...cs.map(c => Number(c.capacity) || 1));
-    return `<h2>Leave &amp; holidays</h2><p class="muted">Block dates when a groomer is on leave or for a holiday. Customers can't book those times and see them as <b>Booked</b>. Bookings already made are not cancelled; they are listed below so you can reschedule them.</p>
+    return `<h2>Lock time slots</h2><p class="muted">Tap a time to lock it when your groomers or walkers are busy. Tap again to open it. Customers can't book a locked time on the website or in the app.</p>
+    ${lockCard()}
+    <h2 style="margin-top:14px">Leave &amp; holidays</h2><p class="muted">Block longer times and whole days when a groomer is on leave or for a holiday. Customers can't book those times and see them as <b>Booked</b>. Bookings already made are not cancelled; they are listed below so you can reschedule them.</p>
     <form class="card stack" data-form="blk-new"><h3>Block dates</h3><div class="f3">
       <div class="field"><label for="bl-city">City</label><select id="bl-city" name="city">${cs.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}<option value="all">All cities</option></select></div>
+      <div class="field"><label for="bl-svc">For</label><select id="bl-svc" name="svc"><option value="grooming">Grooming</option><option value="walking">Dog walks</option><option value="both">Grooming and dog walks</option></select></div>
       <div class="field"><label for="bl-from">From</label><input id="bl-from" name="from" type="date" min="${TODAY}" value="${TODAY}" required></div>
       <div class="field"><label for="bl-to">To (same day for one day)</label><input id="bl-to" name="to" type="date" min="${TODAY}" value="${TODAY}"></div>
-      <div class="field"><label for="bl-off">Who is off</label><select id="bl-off" name="off"><option value="0">All groomers (no bookings)</option>${[...Array(Math.max(0, maxCap - 1))].map((_, i) => `<option value="${i + 1}">${i + 1} groomer${i ? 's' : ''} (others still take bookings)</option>`).join('')}</select></div>
+      <div class="field"><label for="bl-off">Who is off</label><select id="bl-off" name="off"><option value="0">All (no bookings)</option>${[...Array(Math.max(0, maxCap - 1))].map((_, i) => `<option value="${i + 1}">${i + 1} groomer${i ? 's' : ''} (others still take bookings)</option>`).join('')}</select></div>
       <div class="field"><label for="bl-note">Reason (only you see this)</label><input id="bl-note" name="note" type="text" maxlength="120" placeholder="e.g. Ravi on leave, Diwali"></div>
       <div class="field"><label><input type="checkbox" name="allDay" checked data-chg="bl-allday"> Whole day</label><div class="row" id="bl-times" hidden style="flex-wrap:nowrap"><input name="start" type="time" value="13:00" aria-label="Block from time"><span class="small muted">to</span><input name="end" type="time" value="19:00" aria-label="Block until time"></div></div>
     </div><div class="err" id="bl-err" role="alert"></div><div><button class="btn" type="submit">Block these dates</button></div></form>
     ${view('blocks', () => api('admin/blocks'), d => d.list.length ? `<div class="tablewrap"><table><thead><tr><th>City</th><th>Dates</th><th>Time</th><th>Who is off</th><th>Reason</th><th>Bookings already made</th><th></th></tr></thead><tbody>
-      ${d.list.map(b => `<tr><td><b>${esc(cn(b.city))}</b></td><td class="num">${fmtDate(b.from)}${b.to !== b.from ? ' – ' + fmtDate(b.to) : ''}</td><td>${b.start ? esc(b.start + ' – ' + b.end) : 'Whole day'}</td><td>${Number(b.off) ? b.off + ' groomer' + (b.off > 1 ? 's' : '') : 'All'}</td><td class="small">${esc(b.note || '')}<div class="muted">by ${esc(b.by || '')}</div></td>
+      ${d.list.map(b => `<tr><td><b>${esc(cn(b.city))}</b><div class="small muted">${({walking: 'Dog walks', both: 'Grooming and walks'})[b.svc] || 'Grooming'}</div></td><td class="num">${fmtDate(b.from)}${b.to !== b.from ? ' – ' + fmtDate(b.to) : ''}</td><td>${b.start ? esc(b.start + ' – ' + b.end) : 'Whole day'}</td><td>${Number(b.off) ? b.off + ' groomer' + (b.off > 1 ? 's' : '') : 'All'}</td><td class="small">${esc(b.note || '')}<div class="muted">by ${esc(b.by || '')}</div></td>
         <td>${b.clashes.length ? `<span class="pill bad">${b.clashes.length} to reschedule</span><div class="small">${b.clashes.map(c => `<button class="linkbtn" data-act="bk-view" data-id="${esc(c.id)}">${esc(c.id)}</button> ${esc(fmtDate(c.date))} ${esc(c.slot)} · ${esc(c.name)}`).join('<br>')}</div>` : '<span class="small muted">None</span>'}</td>
         <td>${delBtn('blk-del', b.id, 'Unblock')}</td></tr>`).join('')}</tbody></table></div>` : '<div class="card muted">No dates blocked. Customers can book any open time.</div>')}`;
   }
 });
+/* Lock time slots: one day in one city, one tap per slot. */
+S.lk = {city: '', date: TODAY, svc: 'grooming'};
+const lkKey = () => 'lockday:' + [S.lk.city, S.lk.date, S.lk.svc].join('|');
+function lockCard() {
+  const cs = db.cities.filter(c => c.service || c.walking), l = S.lk;
+  if (!cs.some(c => c.id === l.city)) l.city = (cs[0] || {}).id || '';
+  if (l.date < TODAY) l.date = TODAY;
+  return `<div class="card stack"><div class="f3">
+      <div class="field"><label for="lk-city">City</label><select id="lk-city" data-chg="lk" data-id="city">${cs.map(c => `<option value="${esc(c.id)}" ${c.id === l.city ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="lk-date">Day</label><input id="lk-date" type="date" min="${TODAY}" value="${esc(l.date)}" data-chg="lk" data-id="date"></div>
+      <div class="field"><label for="lk-svc">For</label><select id="lk-svc" data-chg="lk" data-id="svc"><option value="grooming" ${l.svc === 'grooming' ? 'selected' : ''}>Grooming</option><option value="walking" ${l.svc === 'walking' ? 'selected' : ''}>Dog walks</option></select></div></div>
+    ${l.city ? view(lkKey(), () => api('admin/blocks/day', {q: {...l}}), d => `<div class="slotgrid">${d.slots.map(s => `<button type="button" class="slot lockslot ${s.state}" data-act="${s.state === 'blocked' ? 'lk-long' : 'lk-tap'}" data-id="${esc(s.id || '')}" data-start="${esc(s.start)}" data-end="${esc(s.end)}" aria-pressed="${s.state !== 'open'}">${esc(s.label)}<small>${s.state === 'locked' ? 'Locked' : s.state === 'blocked' ? 'Blocked' + (s.note ? ': ' + esc(s.note) : '') : s.booked ? `${s.booked} of ${d.groomers} booked` : 'Open'}</small></button>`).join('')}</div>
+      <p class="small muted">In ${esc(cityName(l.city))} a slot starts every ${d.step} minutes, and each groomer gets ${d.gap} minutes to travel after a job. <button type="button" class="linkbtn" data-act="tab" data-v="cities">Change this in Cities &amp; walking</button></p>`) : '<p class="muted">Switch on grooming or walking for a city first.</p>'}</div>`;
+}
+async function blocksChanged() {
+  drop('blocks'); Object.keys(C).filter(k => k.startsWith('lockday:')).forEach(k => delete C[k]); Object.keys(SLOTC).forEach(k => delete SLOTC[k]);
+  try { C[lkKey()] = {data: await api('admin/blocks/day', {q: {...S.lk}})}; } catch (e) { /* loaded again when shown */ }
+  await refreshBlocked(); rerenderKeep();
+}
 const _teamClickBlk = teamClick;
 teamClick = async function (a, t, id, v) {
+  if (a === 'lk-long') { toast('This time is part of a longer block. Remove it in the list below.'); return true; }
+  if (a === 'lk-tap') {
+    if (t.disabled) return true;
+    t.disabled = true;
+    try {
+      const r = await api('admin/blocks', {method: 'POST', body: id ? {action: 'delete', id} : {city: S.lk.city, svc: S.lk.svc, from: S.lk.date, to: S.lk.date, start: t.dataset.start, end: t.dataset.end, note: 'Locked slot'}});
+      await blocksChanged();
+      toast(id ? 'Time opened again' : r.clashes && r.clashes.length ? `Locked. ${r.clashes.length} booking${r.clashes.length > 1 ? 's are' : ' is'} already at this time and stay${r.clashes.length > 1 ? '' : 's'} booked.` : 'Time locked');
+    } catch (err) { t.disabled = false; toast(err.message); }
+    return true;
+  }
   if (a === 'blk-del') {
-    try { await api('admin/blocks', {method: 'POST', body: {action: 'delete', id}}); drop('blocks'); Object.keys(SLOTC).forEach(k => delete SLOTC[k]); await refreshBlocked(); rerenderKeep(); toast('Dates unblocked'); } catch (err) { toast(err.message); }
+    try { await api('admin/blocks', {method: 'POST', body: {action: 'delete', id}}); await blocksChanged(); toast('Unblocked'); } catch (err) { toast(err.message); }
     return true;
   }
   return _teamClickBlk(a, t, id, v);
@@ -2400,7 +2440,7 @@ teamSubmit = async function (k, f, fd, send) {
   if (k === 'blk-new') {
     const r = await send('admin/blocks', {...fd, allDay: !!fd.allDay}, '#bl-err');
     if (r) {
-      drop('blocks'); Object.keys(SLOTC).forEach(x => delete SLOTC[x]); await refreshBlocked(); rerenderKeep();
+      await blocksChanged();
       toast(r.clashes && r.clashes.length ? `Blocked. ${r.clashes.length} booking${r.clashes.length > 1 ? 's are' : ' is'} already on these dates – please reschedule.` : 'Dates blocked. Customers will see them as booked.');
     }
     return true;
@@ -2411,7 +2451,8 @@ async function refreshBlocked() {
   try { const d = await api('admin/blocks'); C.blocks = {data: d}; } catch (e) { /* ignore */ }
   try { const r = await api('blocked-days'); B.blockedDays = r.days || {}; } catch (e) { /* ignore */ }
 }
-document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.chg === 'bl-allday') { const t = $('#bl-times'); if (t) t.hidden = e.target.checked; } });
+document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.chg === 'bl-allday') { const t = $('#bl-times'); if (t) t.hidden = e.target.checked; }
+  if (e.target.dataset && e.target.dataset.chg === 'lk' && e.target.value) { S.lk[e.target.dataset.id] = e.target.value; rerenderKeep(); } });
 
 /* ---------- pet events: passes, check-in, WhatsApp broadcast (v1.9) ---------- */
 S.eventId = new URLSearchParams(location.search).get('ev') || '';
@@ -3111,7 +3152,7 @@ async function appsAssignModal(ref) {
     const rows = d.partners.map(p => `<div class="row between" style="border-bottom:1px solid var(--line);padding-block:8px;gap:12px">
       <div><b>${esc(p.name)}</b>${p.current ? ' <span class="pill ok">Current</span>' : ''} <span class="small muted">${p.type === 'team' ? 'My team' : 'Freelancer'}</span>
         <div class="small muted">${p.online ? '🟢 Online' : '⚪ Offline'} · ★ ${Number(p.rating).toFixed(1)} · ${p.jobs} jobs${p.distanceKm != null ? ` · ${p.distanceKm} km away` : ''}${p.releases ? ` · ${p.releases} released` : ''}</div>
-        ${p.busyWith.length ? `<div class="small" style="color:var(--warn)">Busy around this time: ${p.busyWith.map(esc).join(', ')}</div>` : ''}${p.blocked ? `<div class="small" style="color:var(--bad)">Paused: commission dues over the limit</div>` : ''}</div>
+        ${p.busyWith.length ? `<div class="small" style="color:var(--warn)">Busy: ${p.busyWith.map(esc).join(', ')}${p.freeFrom ? ` · free from ${esc(p.freeFrom)}` : ''}</div>` : ''}${p.blocked ? `<div class="small" style="color:var(--bad)">Paused: commission dues over the limit</div>` : ''}</div>
       <div>${p.current ? `<button class="btn ghost sm" data-act="apps-unassign" data-id="${esc(ref)}">Remove</button> <button class="btn ghost sm" data-act="apps-unassign" data-id="${esc(ref)}" data-v="partner_withdrew" title="The groomer phoned the team to give this job back">Groomer gave it back</button>` : `<button class="btn sm" data-act="apps-pick" data-id="${esc(ref)}" data-v="${esc(p.id)}" ${p.blocked ? 'disabled' : ''}>Assign</button>`}</div></div>`).join('');
     el.innerHTML = rows || `<p class="muted">No approved groomers in ${esc(d.city || 'this city')} take this job. Add or approve partners in Apps &amp; partners.</p>`;
     el.insertAdjacentHTML('beforeend', '<p class="small muted">The groomer gets "Job assigned to you" in the partner app. The customer gets the groomer details on WhatsApp.</p>');

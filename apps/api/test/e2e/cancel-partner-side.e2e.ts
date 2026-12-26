@@ -231,6 +231,7 @@ describe('at the door', () => {
     expect(r.s).toBe(409);
     expect(r.b.code).toBe('WAIT_LONGER');
     expect(row(b.id, 'status')).toBe('arrived');
+    sql(`update bookings set status='cancelled' where id='${b.id}'`); // left open, it would keep Ritika busy for later tests
   });
 
   it('a customer who pays after the service gets a ₹350 visit fee on the next booking, and the partner is paid when it is collected', async () => {

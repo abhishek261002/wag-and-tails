@@ -14,6 +14,7 @@ import { CancelMoneyService } from '../policy/cancel-money.service.js';
 import { isOverLimit, limitFor, loadDues, loadSettings } from '../commission/queries.js';
 import { bookingCities, servesCity } from '../common/city.js';
 import { cancelledByUs } from '../policy/cancellation-policy.js';
+import { busyPartners, clock, gapMinutesFor, heldJobs, spanOf, tooClose, type JobTimes } from '../bookings/partner-schedule.js';
 import { appRules, channelForSource, dateToIst, dobFromAge, escalationDeadline, istToDate, toAppPhone, toPluginPhone } from './wp-link.js';
 
 // B2: every booking made on the website or at the desk becomes a job partners can take, linked by its WT reference.
@@ -232,7 +233,9 @@ export class WpIngestService {
     const notes = [rec.notes, rec.customNote].filter((s) => typeof s === 'string' && s.trim()).join(' · ') || null;
     const now = new Date();
     // "Choose a groomer" on the website form: the request goes to that groomer first; if they cannot take it, to everyone.
-    const pick = await this.chosenGroomer(rec['wantPartner'], pet.species, bookingCities(address.city, cityName));
+    const pick = await this.chosenGroomer(rec['wantPartner'], pet.species, bookingCities(address.city, cityName), {
+      type: 'grooming', scheduledAt, durationMinutes: num(rec['mins']) || pkg?.durationMinutes || null, wpCityId: rec.city ?? null,
+    });
 
     try {
       const booking = await this.prisma.booking.create({
@@ -249,6 +252,7 @@ export class WpIngestService {
           petCareNotes: notes,
           petAggression: rec.aggression ?? null,
           packageId: pkg?.id ?? null,
+          durationMinutes: num(rec['mins']) || null,
           packageName: (rec.pkgName as string) || pkg?.name || 'Grooming',
           packagePrice: num(rec.subtotal) || num(rec.total),
           scheduledAt,
@@ -285,14 +289,15 @@ export class WpIngestService {
    * The groomer a website customer picked, if that groomer can still take it (approved, this city, this kind of pet, under
    * their dues limit). Anything else (no pick, an unknown or unsuitable groomer) means "find instantly".
    */
-  private async chosenGroomer(want: unknown, species: string, cities: string[]): Promise<{ partnerId: string | null; note: string }> {
+  private async chosenGroomer(want: unknown, species: string, cities: string[], job: JobTimes & { wpCityId: string | null }): Promise<{ partnerId: string | null; note: string }> {
     if (typeof want !== 'string' || !/^[0-9a-f-]{36}$/i.test(want)) return { partnerId: null, note: '' };
     const p = await this.prisma.partnerProfile.findUnique({ where: { userId: want }, include: { user: { include: { profile: true } } } });
     const name = p?.user?.profile ? `${p.user.profile.firstName} ${p.user.profile.lastName}`.trim() : 'a groomer';
     const dues = p ? (await loadDues(this.prisma, [want])).get(want) ?? 0 : 0;
     const settings = p ? await loadSettings(this.prisma) : null;
     const ok = !!p && p.status === 'approved' && p.modes.includes('grooming') && (p.petSpecies as string[]).includes(species)
-      && servesCity(p.city, cities) && !(p.employmentType !== 'team' && settings && isOverLimit(dues, limitFor(p.commissionLimitOverride, settings)));
+      && servesCity(p.city, cities) && !(p.employmentType !== 'team' && settings && isOverLimit(dues, limitFor(p.commissionLimitOverride, settings)))
+      && !(await busyPartners(this.prisma, [want], spanOf(job), await gapMinutesFor(this.prisma, job), { withRequests: true })).size;
     return ok
       ? { partnerId: want, note: `The customer chose ${name}` }
       : { partnerId: null, note: 'The customer chose a groomer who could not take it, so it went to everyone' };
@@ -436,6 +441,10 @@ export class WpIngestService {
       }
     }
 
+    // How long the desk or website reserved, so the partner's next job is not offered too early.
+    const mins = num(rec['mins']) || null;
+    if (mins && mins !== b.durationMinutes) data.durationMinutes = mins;
+
     const timeChanged = changes.includes('time');
     if (timeChanged && b.partnerId && ['assigned', 'accepted'].includes(b.status)) {
       // The partner must confirm the new time within 2 hours, otherwise the job is offered again (B5).
@@ -447,6 +456,7 @@ export class WpIngestService {
       data.escalatedAt = null;
     }
     await this.prisma.booking.update({ where: { id: b.id }, data });
+    if ((timeChanged || data.durationMinutes) && b.partnerId && ['assigned', 'accepted'].includes(b.status)) await this.checkPartnerClash(b.id, b.partnerId);
 
     // The desk's own groomer. The desk asks us first, so a clash is rare; if one happens anyway the desk is told.
     // Taken off only when the desk's log says so: an older copy of the booking, read just before the desk's change was
@@ -476,6 +486,16 @@ export class WpIngestService {
       if (changes.includes('price') && b.partnerId) await this.repriceForPartner(b.id, b.partnerId);
     }
     return { action: changes.length ? 'updated' : 'noted', bookingId: b.id };
+  }
+
+  /** The desk moved a job a partner already has. It is not refused (the desk decides), but the desk is told if it clashes. */
+  private async checkPartnerClash(bookingId: string, partnerId: string) {
+    const b = await this.prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, include: { address: { select: { city: true } }, package: { select: { durationMinutes: true } } } });
+    const span = spanOf(b);
+    const gap = await gapMinutesFor(this.prisma, b);
+    const clash = ((await heldJobs(this.prisma, [partnerId], span, { excludeId: bookingId })).get(partnerId) ?? []).find((j) => tooClose(j, span, gap));
+    if (clash) await this.jobs.flag(bookingId, 'partner_busy', `${clash.ref ?? 'App job'} at ${clock(clash.start)}`);
+    else if (b.staffFlag === 'partner_busy') await this.jobs.flag(bookingId, null);
   }
 
   /** The desk changed the price of a job a partner already has: recompute the commission split. */

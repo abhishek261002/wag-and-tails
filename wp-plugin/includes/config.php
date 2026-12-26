@@ -165,6 +165,9 @@ function wt_default_config() {
 	);
 }
 
+/** Cities where getting from one customer to the next takes longer. */
+const WT_SLOW_CITIES = array( 'hyderabad', 'mumbai', 'north-mumbai', 'south-mumbai', 'navi-mumbai', 'pune', 'pcmc' );
+
 function wt_config() {
 	$c = get_option( 'wt_config' );
 	$d = wt_default_config();
@@ -174,6 +177,17 @@ function wt_config() {
 	$c = wp_parse_args( $c, $d );
 	$c['settings'] = wp_parse_args( is_array( $c['settings'] ) ? $c['settings'] : array(), $d['settings'] );
 	$c['rewards']  = wp_parse_args( is_array( $c['rewards'] ) ? $c['rewards'] : array(), $d['rewards'] );
+	// Every city has its own slot step and travel gap. Until the admin sets them: the client's times (26 Dec 2026) for
+	// Hyderabad, Mumbai and Pune, and the general setting everywhere else.
+	foreach ( $c['cities'] as $i => $city ) {
+		$slow = in_array( $city['id'] ?? '', WT_SLOW_CITIES, true );
+		if ( ! isset( $city['step'] ) || ! is_numeric( $city['step'] ) ) {
+			$c['cities'][ $i ]['step'] = $slow ? 45 : max( 15, (int) $c['settings']['slotStep'] );
+		}
+		if ( ! isset( $city['gap'] ) || ! is_numeric( $city['gap'] ) ) {
+			$c['cities'][ $i ]['gap'] = $slow ? 45 : max( 0, (int) $c['settings']['bufferMins'] );
+		}
+	}
 	return $c;
 }
 
@@ -295,6 +309,14 @@ function wt_merge_admin_config( $in ) {
 	foreach ( $keys as $k ) {
 		if ( isset( $in[ $k ] ) && is_array( $in[ $k ] ) ) {
 			$new[ $k ] = wt_clean_value( $in[ $k ], $k );
+		}
+	}
+	foreach ( $new['cities'] as $i => $city ) {
+		if ( isset( $city['step'] ) ) {
+			$new['cities'][ $i ]['step'] = min( 240, max( 15, (int) $city['step'] ) );
+		}
+		if ( isset( $city['gap'] ) ) {
+			$new['cities'][ $i ]['gap'] = min( 240, max( 0, (int) $city['gap'] ) );
 		}
 	}
 	// Secrets are never sent to the browser; a blank value means "keep the saved one".

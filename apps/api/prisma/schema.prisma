@@ -1641,6 +1641,8 @@ model WpCity {
   service   Boolean  @default(true)
   walking   Boolean  @default(false)
   capacity  Int?
+  // Travel time between two jobs of the same partner (bookings/partner-schedule.ts)
+  gapMinutes Int?    @map("gap_minutes")
   // false once the city is removed from the plugin (kept so old bookings still resolve)
   present   Boolean  @default(true)
   sortOrder Int      @default(0) @map("sort_order")

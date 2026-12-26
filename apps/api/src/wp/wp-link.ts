@@ -135,6 +135,7 @@ export const FLAG_TEXT: Record<string, string> = {
   late: 'Running late',
   reconfirm_lapsed: 'Groomer did not confirm the new time',
   two_groomers: 'Two groomers have this booking: one in the app and one on WhatsApp. Remove one of them',
+  partner_busy: 'The new time clashes with another job this groomer has. Change the groomer or the time',
   call_customer: 'No groomer: call the customer to agree a new time',
   withdrew: 'Groomer withdrew: waiting for the customer to choose',
   chosen_unavailable: 'The groomer the customer chose did not accept: sent to all groomers',

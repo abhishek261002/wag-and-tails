@@ -204,6 +204,7 @@ function wt_api_groomer_suggest( $in ) {
 	}
 	$bc   = wt_booking_coords( $b );
 	$cfg  = wt_config();
+	$gap  = wt_slot_settings( $cfg, wt_city( $b['city'], $cfg ) )['buffer'];
 	$mine = wt_booking_span( $b, $cfg );
 	$busy = array();
 	foreach ( wt_rec_list( 'booking', array( 'date' => $b['date'], 'status' => array( 'Confirmed', 'Rescheduled' ) ), 'skey ASC', 500 ) as $o ) {
@@ -211,7 +212,7 @@ function wt_api_groomer_suggest( $in ) {
 			continue;
 		}
 		$sp = wt_booking_span( $o, $cfg );
-		$clash = $mine && $sp && $mine[0] < $sp[0] + $sp[1] + 30 && $sp[0] < $mine[0] + $mine[1] + 30;
+		$clash = $mine && $sp && $mine[0] < $sp[0] + $sp[1] + $gap && $sp[0] < $mine[0] + $mine[1] + $gap;
 		$busy[ $o['groomerId'] ][] = array( 'id' => $o['id'], 'slot' => $o['slot'] ?? '', 'clash' => $clash );
 	}
 	$out = array();
@@ -293,6 +294,18 @@ function wt_api_groomer_assign( $in ) {
 	$g   = $gid ? wt_rec_get( 'groomer', $gid ) : null;
 	if ( $gid && ! $g ) {
 		return wt_err( 'Groomer not found.', 'wt_404', 404 );
+	}
+	// The same groomer cannot be at two customers at once, and needs the city's travel time in between.
+	if ( $g && ( $b['groomerId'] ?? '' ) !== $g['id'] ) {
+		$cfg  = wt_config();
+		$gap  = wt_slot_settings( $cfg, wt_city( $b['city'], $cfg ) )['buffer'];
+		$mine = wt_booking_span( $b, $cfg );
+		foreach ( wt_rec_list( 'booking', array( 'date' => $b['date'], 'status' => array( 'Confirmed', 'Rescheduled' ) ), 'skey ASC', 500 ) as $o ) {
+			$sp = $o['id'] !== $b['id'] && ( $o['groomerId'] ?? '' ) === $g['id'] && $o['date'] === $b['date'] ? wt_booking_span( $o, $cfg ) : null;
+			if ( $mine && $sp && $mine[0] < $sp[0] + $sp[1] + $gap && $sp[0] < $mine[0] + $mine[1] + $gap ) {
+				return wt_err( $g['name'] . ' has ' . $o['id'] . ' at ' . wt_min_to_label( $sp[0] ) . ' and is free from ' . wt_min_to_label( $sp[0] + $sp[1] + $gap ) . ' (' . $gap . ' minutes to travel). Choose another groomer, or move the booking.', 'wt_busy', 409 );
+			}
+		}
 	}
 	// A partner in the app and a WhatsApp groomer must never both go: a booking has one or the other.
 	if ( $g && wt_job_partner( $b ) ) {

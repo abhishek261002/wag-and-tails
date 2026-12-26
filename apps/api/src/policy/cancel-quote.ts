@@ -23,6 +23,8 @@ export interface CancelFacts {
   total: number;
   couponCode: string | null;
   scheduledAt: Date | null;
+  /** The desk gave it to one of the website's own groomers (told on WhatsApp): the same as a partner having accepted. */
+  deskGroomer?: boolean;
   /** First status the booking had: a walk that started as 'searching_partner' is a Walk Now. */
   firstStatus: string | null;
   /** When a partner first accepted (the first 'assigned' or 'accepted' row). */
@@ -64,13 +66,19 @@ export function decideCancel(f: CancelFacts, now: Date = new Date(), r: AppRules
   const service: Service = f.type;
   const mode: PayMode = f.type === 'walking' || f.paymentMethod === 'cash_after_service' ? 'after' : 'online';
   const paid = f.paymentStatus === 'paid' ? round2(f.total) : 0;
-  const stage = stageOf(f.status);
+  const plain = stageOf(f.status);
+  // Those groomers do not report travelling or arriving, so the desk's booking simply counts as accepted.
+  const stage = plain === 'no_partner' && f.deskGroomer ? 'accepted' : plain;
   const walkKind = f.type === 'walking' ? (f.firstStatus === 'searching_partner' ? 'now' : 'later') : undefined;
 
   let d = customerCancel({ service, mode, paid, stage, scheduledAt: f.scheduledAt, now, walkKind, acceptedAt: f.acceptedAt }, r);
 
   // The partner is late: free with everything back. Not for Walk Now, whose time is "now".
-  const late = walkKind !== 'now' && (stage === 'accepted' || stage === 'travelling')
+  // Nothing says whether the desk's own groomer has arrived, so after the start time the team decides, never the app.
+  if (stage !== plain && f.scheduledAt && f.scheduledAt <= now) {
+    d = { ...d, outcome: 'contact_team', fee: 0, refund: 0, feeOnNextBooking: false, partnerPay: 0, partnerPayWhenCollected: false, countsAsLate: false, reason: 'The appointment time has come. Please contact our team.' };
+  }
+  const late = stage === plain && walkKind !== 'now' && (stage === 'accepted' || stage === 'travelling')
     ? partnerLate({ scheduledAt: f.scheduledAt, now, paid, arrived: false }, r)
     : null;
   const isLate = !!late?.available;
@@ -90,7 +98,7 @@ export function buildCancelQuote(f: CancelFacts, now: Date = new Date(), r: AppR
   const notes: CancelQuote['notes'] = [];
 
   if (d.outcome === 'contact_team' || d.outcome === 'not_allowed') {
-    headline = stage === 'in_progress' ? `Your ${word} is working now` : stage === 'arrived' ? `Your ${word} has arrived` : `Your ${word} is on the way`;
+    headline = stage === 'in_progress' ? `Your ${word} is working now` : stage === 'arrived' ? `Your ${word} has arrived` : stage === 'accepted' ? 'Your appointment time has come' : `Your ${word} is on the way`;
     body = d.outcome === 'not_allowed'
       ? 'The service has already started, so the app cannot cancel it. Please call or message our team.'
       : `The app can no longer cancel this ${f.type === 'walking' ? 'walk' : 'booking'}. Please call or message our team and we will help you straight away.`;
@@ -168,7 +176,7 @@ export function cancellationPolicyText(r: AppRules = appRules()): { sections: { 
         lines: [
           `Free to cancel up to ${hoursText(r.freeCancelHours)} before the appointment.`,
           `Later than that, ${rs(r.lateCancelFee)} is kept from an online payment, or added to your next booking if you pay after the service.`,
-          'Free to cancel at any time while no groomer has accepted.',
+          'Free to cancel at any time while no groomer has been confirmed.',
           `Free to reschedule up to ${hoursText(r.rescheduleHours)} before, as often as you like. After that, our team will help you.`,
           'Once your groomer is on the way, please call or message our team.',
         ],

@@ -99,7 +99,7 @@ export class BookingsApi {
   constructor(private client: ApiClient) {}
 
   // Partner cards for checkout: everyone eligible, past partners flagged and listed first.
-  getPartnerOptions(params: { type: 'grooming' | 'walking'; petId: string; addressId: string; cityId?: string }): Promise<PartnerOption[]> {
+  getPartnerOptions(params: { type: 'grooming' | 'walking'; petId: string; addressId: string; cityId?: string; at?: string; minutes?: number; packageId?: string }): Promise<PartnerOption[]> {
     return this.client.get('/bookings/partner-options', { params });
   }
 

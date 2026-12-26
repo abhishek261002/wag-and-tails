@@ -27,6 +27,8 @@ import { WpOutboxService } from '../wp/wp-outbox.service.js';
 import { appRules, dateToIst, escalationDeadline } from '../wp/wp-link.js';
 import { reschedule as reschedulePolicy, stageOf, cancelledByUs, refundTimingText, customerCancel, waivedCancel, round2, type Decision } from '../policy/cancellation-policy.js';
 import { CancelMoneyService, type FeeKind } from '../policy/cancel-money.service.js';
+import { busyPartners, clock, gapMinutesFor, heldJobs, nextFree, spanOf, tooClose, whilePartnerFree, type JobTimes } from './partner-schedule.js';
+import { walkTimeLocked } from '../wp/walk-blocks.js';
 import { buildCancelQuote, cancelRecordText, decideCancel, CLOSED_STATUSES, type CancelFacts } from '../policy/cancel-quote.js';
 
 // App customers may move a booking themselves up to this many hours before it (set in the website's admin panel under
@@ -131,7 +133,7 @@ export class BookingsService {
   // actually take this booking. "Find anyone" is the default.
   private async resolveDispatch(
     input: { assignmentMode?: unknown; requestedPartnerId?: unknown },
-    ctx: { type: BookingType; species: string; cities: string[] }
+    ctx: { type: BookingType; species: string; cities: string[]; job: JobTimes & { wpCityId?: string | null; address?: { city: string } | null } }
   ): Promise<{ assignmentMode: 'any' | 'specific'; requestedPartnerId: string | null }> {
     const mode = input.assignmentMode ?? 'any';
     if (mode !== 'any' && mode !== 'specific') throw new BadRequestException('assignmentMode must be "any" or "specific"');
@@ -140,6 +142,16 @@ export class BookingsService {
       throw new BadRequestException('Choose a partner');
     }
     await this.assertSelectable(input.requestedPartnerId, ctx);
+    // Another customer may already have this partner around that time (travel time between the two included).
+    const span = spanOf(ctx.job);
+    const gap = await gapMinutesFor(this.prisma, ctx.job);
+    const jobs = (await heldJobs(this.prisma, [input.requestedPartnerId], span, { excludeId: ctx.job.id, withRequests: true })).get(input.requestedPartnerId) ?? [];
+    if (jobs.some((j) => tooClose(j, span, gap))) {
+      throw new ConflictException({
+        code: 'PARTNER_BUSY',
+        message: `This partner is busy at that time and is free from ${clock(nextFree(jobs, span, gap))}. Please choose another time, another partner, or the first one available.`,
+      });
+    }
     return { assignmentMode: 'specific', requestedPartnerId: input.requestedPartnerId };
   }
 
@@ -203,7 +215,7 @@ export class BookingsService {
   }
 
   // Partner cards for the checkout "choose a partner" and "past partners" lists.
-  async getPartnerOptions(customerId: string, q: { type?: string; petId?: string; addressId?: string; cityId?: string }) {
+  async getPartnerOptions(customerId: string, q: { type?: string; petId?: string; addressId?: string; cityId?: string; at?: string; minutes?: string; packageId?: string }) {
     if (q.type !== 'grooming' && q.type !== 'walking') throw new BadRequestException('type must be grooming or walking');
     const [pet, address] = await Promise.all([
       this.prisma.pet.findFirst({ where: { id: String(q.petId ?? ''), customerId } }),
@@ -231,7 +243,16 @@ export class BookingsService {
     // Partners over their commission limit cannot take jobs, so they are not offered either.
     const ids = partners.map((p) => p.userId);
     const [settings, dues, discounts] = await Promise.all([loadSettings(this.prisma), loadDues(this.prisma, ids), loadActiveDiscounts(this.prisma, ids)]);
-    const available = partners.filter((p) => !isOverLimit(dues.get(p.userId) ?? 0, limitFor(p.commissionLimitOverride, settings)));
+    // With the booking time given, partners who have a job too close to it are left out (older app versions do not send it;
+    // the booking itself is checked again either way).
+    const at = q.at ? new Date(q.at) : null;
+    let busy = new Set<string>();
+    if (at && Number.isFinite(at.getTime())) {
+      const pkg = q.packageId && /^[0-9a-f-]{36}$/i.test(q.packageId) ? await this.prisma.groomingPackage.findUnique({ where: { id: q.packageId }, select: { durationMinutes: true } }) : null;
+      const span = spanOf({ type: q.type, scheduledAt: at, durationMinutes: Number(q.minutes) || null, package: pkg });
+      busy = await busyPartners(this.prisma, ids, span, await gapMinutesFor(this.prisma, { wpCityId: q.cityId, address }), { withRequests: true });
+    }
+    const available = partners.filter((p) => !busy.has(p.userId) && !isOverLimit(dues.get(p.userId) ?? 0, limitFor(p.commissionLimitOverride, settings)));
 
     const history = await this.prisma.booking.groupBy({
       by: ['partnerId'],
@@ -284,6 +305,7 @@ export class BookingsService {
       type: booking.type,
       species: booking.petSpecies,
       cities: bookingCities(booking.address?.city, await websiteCityName(this.prisma, booking.wpCityId)),
+      job: booking,
     });
 
     // Conditional on the state we read, so a partner accepting at this exact moment wins cleanly.
@@ -526,7 +548,10 @@ export class BookingsService {
     const feeLines = await this.money.owedLines(customerId);
     const feesTotal = feeLines.reduce((s, f) => s + f.price, 0);
     const total = subtotal - discount + feesTotal;
-    const route = await this.resolveDispatch(data, { type: 'grooming', species: pet.species, cities: bookingCities(address.city) });
+    const route = await this.resolveDispatch(data, {
+      type: 'grooming', species: pet.species, cities: bookingCities(address.city),
+      job: { type: 'grooming', scheduledAt, durationMinutes: pkg.durationMinutes, address },
+    });
 
     // Get care notes for this pet (latest)
     const careNote = await this.prisma.petCareNote.findFirst({
@@ -604,6 +629,12 @@ export class BookingsService {
       if (!city?.walking) {
         throw new UnprocessableEntityException({ code: 'WALKING_NOT_AVAILABLE', message: `Dog walking is not available in ${address.city} yet.` });
       }
+      if (await walkTimeLocked(this.prisma, city.id, walkAt, data.durationMinutes)) {
+        throw new ConflictException({
+          code: 'WALK_TIME_CLOSED',
+          message: data.scheduleNow ? 'No walkers are available right now. Please schedule the walk for later.' : 'No walkers are available at that time. Please choose another time.',
+        });
+      }
     }
 
     let subtotal = Number(pricing.price);
@@ -615,7 +646,10 @@ export class BookingsService {
     // Charges from earlier cancellations are added to the walker's bill.
     const walkFees = (await this.money.owedLines(customerId)).reduce((s, f) => s + f.price, 0);
 
-    const route = await this.resolveDispatch(data, { type: 'walking', species: pet.species, cities: bookingCities(address.city) });
+    const route = await this.resolveDispatch(data, {
+      type: 'walking', species: pet.species, cities: bookingCities(address.city),
+      job: { type: 'walking', scheduledAt: walkAt, durationMinutes: data.durationMinutes, address },
+    });
     const careNote = await this.prisma.petCareNote.findFirst({
       where: { petId: data.petId },
       orderBy: { createdAt: 'desc' },
@@ -700,16 +734,28 @@ export class BookingsService {
       throw new BadRequestException('Booking cannot be rescheduled in current status');
     }
     this.assertSelfService(booking.scheduledAt, booking.status, 'move');
+    if (booking.type === 'walking' && this.wpBookings.enabled) {
+      const addr = await this.prisma.address.findUnique({ where: { id: booking.addressId }, select: { city: true } });
+      const city = booking.wpCityId ? { id: booking.wpCityId } : await this.wpBookings.cityFor(addr?.city);
+      if (city && (await walkTimeLocked(this.prisma, city.id, newTime, booking.durationMinutes ?? 30))) {
+        throw new ConflictException({ code: 'WALK_TIME_CLOSED', message: 'No walkers are available at that time. Please choose another time.' });
+      }
+    }
 
-    return this.prisma.booking.update({
-      where: { id: bookingId },
-      data: {
+    return this.moveTo(booking, newTime, {
         scheduledAt: newTime,
         statusHistory: {
           create: { status: booking.status, changedBy: customerId, note: `Rescheduled: ${reason ?? 'no reason'}` },
         },
-      },
     });
+  }
+
+  /** Saves a new time. A partner who already has the job must be free then, travel time included. */
+  private moveTo(booking: { id: string; partnerId: string | null }, scheduledAt: Date, data: Prisma.BookingUpdateInput) {
+    if (!booking.partnerId) return this.prisma.booking.update({ where: { id: booking.id }, data });
+    return whilePartnerFree(this.prisma, booking.partnerId, booking.id,
+      (f) => `Your partner has another job near that time and is free from ${f.freeFrom}. Please choose another time.`,
+      (tx) => tx.booking.update({ where: { id: booking.id }, data }), { scheduledAt });
   }
 
   /** The customer's own review of a booking, or null if they have not rated it yet. */
@@ -758,13 +804,13 @@ export class BookingsService {
   }
 
   /** The facts the cancellation rules need, read from the booking and its history. */
-  private async cancelFacts(b: { id: string; type: BookingType; status: BookingStatus; paymentMethod: PaymentMethod | null; paymentStatus: string; total: Prisma.Decimal | number; couponCode: string | null; scheduledAt: Date | null }): Promise<CancelFacts> {
+  private async cancelFacts(b: { id: string; type: BookingType; status: BookingStatus; paymentMethod: PaymentMethod | null; paymentStatus: string; total: Prisma.Decimal | number; couponCode: string | null; scheduledAt: Date | null; deskGroomer?: string | null }): Promise<CancelFacts> {
     const history = await this.prisma.bookingStatusHistory.findMany({ where: { bookingId: b.id }, orderBy: { changedAt: 'asc' }, select: { status: true, changedAt: true } });
     const accepted = history.find((h) => h.status === 'accepted' || h.status === 'assigned');
     return {
       type: b.type as 'grooming' | 'walking', status: b.status, paymentMethod: b.paymentMethod, paymentStatus: b.paymentStatus,
       total: Number(b.total), couponCode: b.couponCode, scheduledAt: b.scheduledAt,
-      firstStatus: history[0]?.status ?? null, acceptedAt: accepted?.changedAt ?? null,
+      deskGroomer: !!b.deskGroomer, firstStatus: history[0]?.status ?? null, acceptedAt: accepted?.changedAt ?? null,
     };
   }
 
@@ -960,7 +1006,7 @@ export class BookingsService {
   private async createLinkedGrooming(
     customerId: string,
     data: { petId: string; packageId: string; notes?: string; couponCode?: string; paymentMethod: string; assignmentMode?: string; requestedPartnerId?: string; usePoints?: boolean; expectTotal?: number; cityId?: string },
-    ctx: { pet: any; address: any; pkg: { id: string; name: string; price: Prisma.Decimal; wpId: string }; addOns: { id: string; name: string; price: Prisma.Decimal }[]; scheduledAt: Date }
+    ctx: { pet: any; address: any; pkg: { id: string; name: string; price: Prisma.Decimal; wpId: string; durationMinutes: number | null }; addOns: { id: string; name: string; price: Prisma.Decimal }[]; scheduledAt: Date }
   ) {
     const { pet, address, pkg, addOns, scheduledAt } = ctx;
     const city = await this.wpBookings.requireCity(address.city, data.cityId);
@@ -968,7 +1014,10 @@ export class BookingsService {
       throw new UnprocessableEntityException({ code: 'ADDRESS_INCOMPLETE', message: 'Add the 6-digit pincode to this address first.' });
     }
     const user = await this.prisma.user.findUniqueOrThrow({ where: { id: customerId }, include: { profile: true } });
-    const route = await this.resolveDispatch(data, { type: 'grooming', species: pet.species, cities: bookingCities(address.city, city.name) });
+    const route = await this.resolveDispatch(data, {
+      type: 'grooming', species: pet.species, cities: bookingCities(address.city, city.name),
+      job: { type: 'grooming', scheduledAt, durationMinutes: pkg.durationMinutes, wpCityId: city.id },
+    });
     const careNote = await this.prisma.petCareNote.findFirst({ where: { petId: pet.id }, orderBy: { createdAt: 'desc' } });
     const id = randomUUID();
     const payOnline = data.paymentMethod !== 'cash_after_service';
@@ -1051,16 +1100,13 @@ export class BookingsService {
     if (!slot || !slot.free) throw new ConflictException({ code: 'SLOT_TAKEN', message: 'That time is not free. Please choose another slot.' });
 
     const keepPartner = !!booking.partnerId && ['assigned', 'accepted'].includes(booking.status);
-    const updated = await this.prisma.booking.update({
-      where: { id: booking.id },
-      data: {
+    const updated = await this.moveTo(booking, newTime, {
         scheduledAt: newTime,
         lateFlaggedAt: null,
         ...(afterWithdrawal ? { withdrawChoice: 'new_time_done', withdrawChoiceBy: null, noPartnerWarnedAt: null, noPartnerCallFlagAt: null } : {}),
         ...(keepPartner ? { reconfirmBy: new Date(Date.now() + appRules().reconfirmHours * 3600_000) } : {}),
         ...(booking.status === 'needs_partner' ? { escalateAt: escalationDeadline(new Date(), newTime), escalatedAt: null } : {}),
         statusHistory: { create: { status: booking.status, changedBy: booking.customerId, note: `Rescheduled by the customer: ${reason ?? 'no reason'}` } },
-      },
     });
     await this.wpJobs.rescheduled(booking.id, reason ?? `Moved by the customer ${via === 'website' ? 'on the website' : 'in the app'}`, `Customer (${via})`);
     if (keepPartner) {

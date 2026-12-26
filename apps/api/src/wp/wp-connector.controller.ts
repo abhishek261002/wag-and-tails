@@ -61,7 +61,7 @@ export class WpConnectorController {
 
   /** Groomers a website customer can choose from (the booking form asks for this before the booking exists). */
   @Get('desk/choosable')
-  choosable(@Req() req: any, @Query() q: { city?: string; petType?: string; date?: string; start?: string; lat?: string; lng?: string }) {
+  choosable(@Req() req: any, @Query() q: { city?: string; petType?: string; date?: string; start?: string; lat?: string; lng?: string; mins?: string }) {
     checkSigned(req);
     return this.desk.choosable(q);
   }

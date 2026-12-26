@@ -96,7 +96,7 @@ describe('partner discount on grooming', () => {
 
   it('a 70% partner share: the company pays the other 30% of the discount', async () => {
     await addDiscount(10, 70);
-    const b = await bookSpecific(istDate(5), 1);
+    const b = await bookSpecific(istDate(6), 0);
     const [, amount, funded] = row(b.id);
     expect(Number(funded)).toBeCloseTo(Number(amount) * 0.7, 2);
     await pay(b.id);

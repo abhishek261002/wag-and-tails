@@ -349,6 +349,9 @@ export default function BookingDetailScreen() {
               petId={booking.petId}
               addressId={booking.addressId}
               cityId={(booking as any).wpCityId}
+              at={booking.scheduledAt ? String(booking.scheduledAt) : null}
+              minutes={booking.durationMinutes}
+              packageId={(booking as any).packageId}
               value={pick}
               onChange={setPick}
             />

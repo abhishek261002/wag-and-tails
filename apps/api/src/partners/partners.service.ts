@@ -12,6 +12,7 @@ import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { MessagingService } from '../messaging/messaging.service.js';
 import { DispatchService, claimableBy } from '../bookings/dispatch.service.js';
+import { gapMinutesFor, heldJobs, spanOf, tooClose, whilePartnerFree } from '../bookings/partner-schedule.js';
 import { CommissionService } from '../commission/commission.service.js';
 import { expectedPayout } from '../commission/money.js';
 import { loadSettings } from '../commission/queries.js';
@@ -270,8 +271,15 @@ export class PartnersService {
         package: true,
       },
       orderBy: { scheduledAt: 'asc' },
-      take: 20,
+      take: 60,
     });
+    // Jobs that clash with one this partner already has (travel time included) are not offered to them.
+    const spans = openBookings.map((b) => spanOf(b));
+    const mine = openBookings.length
+      ? (await heldJobs(this.prisma, [partnerId], { start: Math.min(...spans.map((s) => s.start)), end: Math.max(...spans.map((s) => s.end)) })).get(partnerId) ?? []
+      : [];
+    const gap = mine.length ? await gapMinutesFor(this.prisma, { address: partner.city ? { city: partner.city } : null }) : 0;
+    const fits = (b: (typeof openBookings)[number]) => !mine.some((j) => tooClose(j, spanOf(b), gap));
 
     // City match, not radius: operations run per-city (Kanpur, Lucknow,
     // Delhi) — a partner sees every open job in their own city, full stop.
@@ -290,6 +298,7 @@ export class PartnersService {
       : []);
 
     return openBookings
+      .filter(fits)
       .filter((b) => {
         // v1/dev bypass: every open job is visible to every online,
         // mode-matched partner regardless of city. Set
@@ -303,6 +312,7 @@ export class PartnersService {
         if (!partner.city) return false;
         return servesCity(partner.city, bookingCities(b.address.city, wpNames.get(b.wpCityId ?? '')));
       })
+      .slice(0, 20)
       .map((b) => ({
         bookingId: b.id,
         type: b.type,
@@ -390,10 +400,12 @@ export class PartnersService {
 
     // Conditional update: of any number of partners tapping "Accept" at once, exactly one row matches.
     const startOtp = generateOtp();
-    const claimed = await this.prisma.booking.updateMany({
-      where: { id: bookingId, status: 'needs_partner', partnerId: null, ...claimableBy(partnerId) },
-      data: { partnerId, status: 'assigned', startOtp, reconfirmBy: null, lateFlaggedAt: null },
-    });
+    const claimed = await whilePartnerFree(this.prisma, partnerId, bookingId,
+      (f) => `You have a job at ${f.jobAt}. With ${f.gapMinutes} minutes to travel you are free from ${f.freeFrom}.`,
+      (tx) => tx.booking.updateMany({
+        where: { id: bookingId, status: 'needs_partner', partnerId: null, ...claimableBy(partnerId) },
+        data: { partnerId, status: 'assigned', startOtp, reconfirmBy: null, lateFlaggedAt: null },
+      }));
     if (claimed.count === 0) {
       throw new ConflictException({ code: 'JOB_TAKEN', message: 'Another partner just accepted this job' });
     }

@@ -15,6 +15,7 @@ import { expectedPayout } from '../commission/money.js';
 import { BUSINESS_CONFIG } from '../common/config.js';
 import { bookingCities, websiteCityName } from '../common/city.js';
 import { splitByDuty } from '../partners/working-hours.js';
+import { busyPartners, gapMinutesFor, spanOf } from '../bookings/partner-schedule.js';
 
 export type { PaymentProvider };
 
@@ -198,7 +199,7 @@ export class PaymentsService {
   // Tells partners about a grooming booking that needs one. A booking reserved for a chosen partner is
   // announced to that partner only; everything else goes to eligible partners as before.
   async announceGrooming(bookingId: string) {
-    const booking = await this.prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, include: { address: true } });
+    const booking = await this.prisma.booking.findUniqueOrThrow({ where: { id: bookingId }, include: { address: true, package: { select: { durationMinutes: true } } } });
     if (booking.deskGroomer) return; // the desk already gave it to a groomer outside the app
     if (booking.assignmentMode === 'specific') {
       await this.dispatch.openRequestWindow(bookingId);
@@ -238,7 +239,8 @@ export class PaymentsService {
         select: { userId: true },
       });
       const { onDuty } = await splitByDuty(this.prisma, groomers.map((g) => g.userId), booking.scheduledAt);
-      await this.pushGroomingJob([...onDuty], payload);
+      const busy = await this.busyFor(booking, [...onDuty]);
+      await this.pushGroomingJob([...onDuty].filter((id) => !busy.has(id)), payload);
       return;
     }
 
@@ -252,12 +254,18 @@ export class PaymentsService {
     // time still finds it in Open jobs, and a job nobody is on duty for goes the usual "needs a partner" way to the desk.
     const { onDuty, skipped } = await splitByDuty(this.prisma, inCity.map((p) => p.id), booking.scheduledAt);
     if (skipped.length) this.logger.log(`grooming job ${bookingId}: ${skipped.length} partner(s) off duty at that time were not rung`);
-    const eligible = inCity.filter((p) => onDuty.has(p.id));
+    const busy = await this.busyFor(booking, [...onDuty]);
+    const eligible = inCity.filter((p) => onDuty.has(p.id) && !busy.has(p.id));
 
     for (const partner of eligible) {
       this.realtime.emitToUser(partner.id, 'job:available', payload);
     }
     await this.pushGroomingJob(eligible.map((p) => p.id), payload);
+  }
+
+  /** Partners who already have a job too close to this one: they could not accept it, so they are not rung. */
+  private async busyFor(booking: Parameters<typeof spanOf>[0] & Parameters<typeof gapMinutesFor>[1], ids: string[]) {
+    return busyPartners(this.prisma, ids, spanOf(booking), await gapMinutesFor(this.prisma, booking));
   }
 
   /** Job ringtone push to each partner; one failure never stops the rest (sendPush itself never throws on delivery). */
