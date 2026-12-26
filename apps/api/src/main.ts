@@ -51,8 +51,8 @@ async function bootstrap() {
   // Bad ids and missing records become 400 / 404, not a bare 500.
   app.useGlobalFilters(new PrismaExceptionFilter());
 
-  // Global prefix
-  app.setGlobalPrefix('api/v1');
+  // Global prefix (the public page Google Play links to sits outside it)
+  app.setGlobalPrefix('api/v1', { exclude: ['delete-account'] });
 
   // CORS
   // In dev, requests come from wherever Metro/Expo happens to be serving —
