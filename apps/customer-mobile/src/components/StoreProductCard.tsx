@@ -2,7 +2,7 @@ import React, { useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { router } from 'expo-router';
 import { colors, spacing } from '@wag/design-tokens';
-import { Icon, useProductLines, describeOptions, inr } from '@wag/ui-mobile';
+import { Icon, useProductLines, describeOptions, inr, Press } from '@wag/ui-mobile';
 import { cart } from '../store/cart';
 import { CartButton, type CartButtonControls } from './CartButton';
 
@@ -18,7 +18,7 @@ export function StoreProductCard({ product, onFly, width }: { product: any; onFl
   const inCart = useProductLines(cart, product.id).length > 0;
   const pct = mrp > price ? Math.round((1 - price / mrp) * 100) : 0;
   return (
-    <TouchableOpacity
+    <Press
       style={[styles.card, width ? { width } : styles.flex]}
       onPress={() => router.push({ pathname: '/store/[id]', params: { id: product.id } } as any)}
       activeOpacity={0.9}
@@ -62,7 +62,7 @@ export function StoreProductCard({ product, onFly, width }: { product: any; onFl
           <CartButton product={product} onFly={onFly} controls={button} compact />
         </View>
       </View>
-    </TouchableOpacity>
+    </Press>
   );
 }
 

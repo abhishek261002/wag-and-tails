@@ -1,26 +1,30 @@
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { Animated, View, Text, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '@wag/design-tokens';
 import { Icon, type IconName } from './Icon';
+import { useNudge } from './motion';
 
 export interface TabBarIconProps {
   name: IconName;
   label: string;
   focused: boolean;
+  /** Whether this tab is open now. The tab bar draws both looks at once and swaps them, so `focused` never changes. */
+  open?: boolean;
 }
 
 // Mirrors the prototype's .tab / .tab__icon / .tab__pip / .tab__label rules:
 // the active tab switches to the filled icon variant, turns brand brown,
 // bolds its label and reveals a marigold pip above the glyph.
-export function TabBarIcon({ name, label, focused }: TabBarIconProps) {
+export function TabBarIcon({ name, label, focused, open }: TabBarIconProps) {
+  const nudge = useNudge(focused && open, 0.78);
   const color = focused ? colors.brandBrown : colors.textDisabled;
   return (
     <View style={styles.tab}>
-      <View style={styles.iconBox}>
+      <Animated.View style={[styles.iconBox, { transform: [{ scale: nudge }] }]}>
         {focused && <View style={styles.pip} />}
         <Icon name={name} size={22} color={color} variant={focused ? 'fill' : 'stroke'} />
-      </View>
+      </Animated.View>
       <Text style={[styles.label, { color }, focused && styles.labelActive]} numberOfLines={1}>
         {label}
       </Text>

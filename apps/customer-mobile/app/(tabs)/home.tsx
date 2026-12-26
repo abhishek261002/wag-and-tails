@@ -6,7 +6,7 @@ import {
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { PetAvatar, Card, Icon, inr } from '@wag/ui-mobile';
+import { PetAvatar, Card, Icon, inr, Appear, Press } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import type { Pet, GroomingBooking, WalkingBooking } from '@wag/shared-types';
@@ -141,6 +141,7 @@ export default function HomeScreen() {
           </View>
 
           {pets.length > 0 && (
+            <Appear>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.petSwitch} contentContainerStyle={{ gap: spacing[4] }}>
               {pets.map((p) => {
                 const liveForPet = active.services.find((b) => b.petId === p.id && LIVE_STATUSES.includes(b.status));
@@ -157,6 +158,7 @@ export default function HomeScreen() {
                 <Text style={styles.petLabelAdd}>Add pet</Text>
               </TouchableOpacity>
             </ScrollView>
+            </Appear>
           )}
         </View>
 
@@ -175,9 +177,10 @@ export default function HomeScreen() {
           </View>
 
           {/* Book a service */}
+          <Appear order={1}>
           <SectionHead title="Book a service" sub="At your home, 7 days a week" />
           <View style={styles.svcRow}>
-            <TouchableOpacity style={[styles.svcCard, styles.svcGroom]} onPress={startGroom} activeOpacity={0.9} accessibilityRole="button" accessibilityLabel="Book grooming">
+            <Press style={[styles.svcCard, styles.svcGroom]} onPress={startGroom} activeOpacity={0.9} accessibilityRole="button" accessibilityLabel="Book grooming">
               <View style={styles.svcTop}>
                 <Icon name="scissors" size={20} color={colors.white} />
                 <Text style={styles.svcTitle}>Grooming</Text>
@@ -186,8 +189,8 @@ export default function HomeScreen() {
                 <Text style={styles.svcCta}>Book now</Text>
                 <Icon name="chev" size={12} color={colors.white} />
               </View>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.svcCard, styles.svcWalk]} onPress={startWalk} activeOpacity={0.9} accessibilityRole="button" accessibilityLabel="Book dog walking">
+            </Press>
+            <Press style={[styles.svcCard, styles.svcWalk]} onPress={startWalk} activeOpacity={0.9} accessibilityRole="button" accessibilityLabel="Book dog walking">
               <View style={styles.svcTop}>
                 <Icon name="paw" size={20} color={colors.brandBrown} />
                 <Text style={[styles.svcTitle, styles.svcTitleDark]}>Dog walking</Text>
@@ -196,19 +199,24 @@ export default function HomeScreen() {
                 <Text style={[styles.svcCta, styles.svcCtaDark]}>Book now</Text>
                 <Icon name="chev" size={12} color={colors.brandBrown} />
               </View>
-            </TouchableOpacity>
+            </Press>
           </View>
+
+          </Appear>
 
           <ProductCarousel />
 
           {/* Promo banner */}
-          <TouchableOpacity style={styles.promo} onPress={() => router.push('/account/offers')} activeOpacity={0.9}>
+          <Appear order={3}>
+          <Press style={styles.promo} onPress={() => router.push('/account/offers')} activeOpacity={0.9}>
             <View style={{ flex: 1 }}>
               <Text style={styles.promoTitle}>Offers for you</Text>
               <Text style={styles.promoSub}>See the coupons you can use on your next booking</Text>
             </View>
             <View style={styles.promoCode}><Text style={styles.promoCodeText}>View</Text></View>
-          </TouchableOpacity>
+          </Press>
+
+          </Appear>
 
           {/* Pet care: one light-blue card for everything health related (Dr. Woof, insurance, blood tests) */}
           <View style={styles.careHead}>
@@ -274,7 +282,7 @@ export default function HomeScreen() {
               </View>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing[3] }}>
                 {pastBookings.map((b) => (
-                  <TouchableOpacity
+                  <Press
                     key={b.id}
                     style={styles.rebookCard}
                     onPress={() => router.push({ pathname: '/booking/[id]', params: { id: b.id } })}
@@ -293,7 +301,7 @@ export default function HomeScreen() {
                         <Text style={styles.rebookBadgeText}>Rebook</Text>
                       </TouchableOpacity>
                     </View>
-                  </TouchableOpacity>
+                  </Press>
                 ))}
               </ScrollView>
             </>

@@ -11,7 +11,7 @@ const BAR_W = 140;
  * that fills once, then the screen fades away. The native splash cannot animate, so this takes over from it.
  * The app renders underneath meanwhile, so nothing waits on it; it only blocks touches while it is showing.
  */
-export function BrandLoading({ logo, durationMs = 1100, onDone }: { logo: ImageSourcePropType; durationMs?: number; onDone?: () => void }) {
+export function BrandLoading({ logo, durationMs = 1100, onFade, onDone }: { logo: ImageSourcePropType; durationMs?: number; /** The screen starts to fade: what is underneath is about to be seen. */ onFade?: () => void; onDone?: () => void }) {
   const [gone, setGone] = useState(false);
   const fill = useRef(new Animated.Value(0)).current;
   const fade = useRef(new Animated.Value(1)).current;
@@ -22,7 +22,8 @@ export function BrandLoading({ logo, durationMs = 1100, onDone }: { logo: ImageS
       Animated.timing(fade, { toValue: 0, duration: 260, useNativeDriver: true }),
     ]);
     run.start(() => { setGone(true); onDone?.(); });
-    return () => run.stop();
+    const t = setTimeout(() => onFade?.(), durationMs);
+    return () => { clearTimeout(t); run.stop(); };
   }, []);
 
   if (gone) return null;

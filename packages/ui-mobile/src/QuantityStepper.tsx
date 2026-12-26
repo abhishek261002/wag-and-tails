@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, View, StyleSheet, TouchableOpacity, type StyleProp, type ViewStyle } from 'react-native';
 import { colors, radii } from '@wag/design-tokens';
 import { Icon } from './Icon';
+import { useNudge } from './motion';
 
 export interface QuantityStepperProps {
   quantity: number;
@@ -21,6 +22,7 @@ export function QuantityStepper({ quantity, onChange, label, max = 20, tone = 'o
   const solid = tone === 'solid';
   const ink = solid ? colors.white : colors.textPrimary;
   const atMax = quantity >= max;
+  const nudge = useNudge(quantity, 1.25);
   const removes = trashAtOne && quantity <= 1;
   return (
     <View style={[styles.row, solid ? styles.solid : styles.outline, style]}>
@@ -33,7 +35,7 @@ export function QuantityStepper({ quantity, onChange, label, max = 20, tone = 'o
       >
         {removes ? <Icon name="trash" size={16} color={solid ? colors.white : colors.error} /> : <Icon name="minus" size={16} color={ink} />}
       </TouchableOpacity>
-      <Text style={[styles.value, { color: ink }]} accessibilityLiveRegion="polite" accessibilityLabel={`${quantity} in cart`}>{quantity}</Text>
+      <Animated.Text style={[styles.value, { color: ink, transform: [{ scale: nudge }] }]} accessibilityLiveRegion="polite" accessibilityLabel={`${quantity} in cart`}>{quantity}</Animated.Text>
       <TouchableOpacity
         style={[styles.btn, atMax && styles.off]}
         onPress={() => onChange(quantity + 1)}

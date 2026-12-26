@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Share, Animated, ScrollView, Alert } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, LiveMapView, Icon, PageState, inr, paymentLabel } from '@wag/ui-mobile';
+import { Appear, Button, LiveMapView, Pop, Icon, PageState, inr, paymentLabel } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { useLiveRoute } from '../../src/hooks/useLiveRoute';
 import { wagApi } from '../../src/lib/api';
@@ -196,12 +196,14 @@ export default function BookingConfirmedScreen() {
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         {/* Success animation */}
-        <View style={[styles.successCircle, ended && styles.endedCircle]}>
+        <Pop key={`badge-${booking.status}`} style={[styles.successCircle, ended && styles.endedCircle]}>
           <Icon name={ended ? 'close' : 'check'} size={40} color={ended ? colors.error : colors.success} />
-        </View>
+        </Pop>
 
-        <Text style={styles.headline}>{headline.title}</Text>
-        <Text style={styles.sub}>{headline.line}</Text>
+        <Appear key={`text-${booking.status}`} order={2} style={{ alignItems: 'center' }}>
+          <Text style={styles.headline}>{headline.title}</Text>
+          <Text style={styles.sub}>{headline.line}</Text>
+        </Appear>
 
         {isTracking && booking?.startOtp && (
           <CodeTile kind="start" code={booking.startOtp} hint={booking.status === 'arrived' ? `Your ${who} needs this to start` : `Share this with your ${who} when they arrive`} />

@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Platform } from 'react-native';
 import { connectivity } from '@wag/api-client';
 import { AppErrorBoundary } from '../src/components/AppErrorBoundary';
 import { Stack } from 'expo-router';
@@ -13,11 +14,13 @@ import { SearchBanner } from '../src/components/SearchBanner';
 import { usePushSetup } from '../src/lib/push';
 import { askFirstRunPermissions } from '../src/lib/firstRunPermissions';
 import { colors } from '@wag/design-tokens';
-import { configureMaps, applyOlaRequestKey, OfflineNotice, ToastHost, BrandLoading } from '@wag/ui-mobile';
+import { configureMaps, applyOlaRequestKey, OfflineNotice, ToastHost, BrandLoading, enableMotion, releaseMotion } from '@wag/ui-mobile';
 
 // Ola Maps key for map tiles (a public, restricted key); without it maps fall back to OpenStreetMap tiles.
 configureMaps({ apiKey: process.env.EXPO_PUBLIC_OLA_MAPS_API_KEY || null });
 applyOlaRequestKey();
+// Small entrances and press effects. They wait until the opening screen is out of the way.
+enableMotion({ hold: true });
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -59,14 +62,14 @@ export default function RootLayout() {
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <StatusBar style={introDone ? 'dark' : 'light'} />
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
-          <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas }, animation: Platform.OS === 'android' ? 'slide_from_right' : 'default' }}>
+          <Stack.Screen name="(auth)" options={{ headerShown: false, animation: 'fade' }} />
+          <Stack.Screen name="(tabs)" options={{ headerShown: false, animation: 'fade' }} />
         </Stack>
         <SearchBanner />
         <OfflineNotice visible={offline} />
         <ToastHost />
-        <BrandLoading logo={require('../assets/splash.png')} onDone={() => setIntroDone(true)} />
+        <BrandLoading logo={require('../assets/splash.png')} onFade={releaseMotion} onDone={() => setIntroDone(true)} />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

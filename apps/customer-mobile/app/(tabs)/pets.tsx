@@ -1,9 +1,9 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { formatPetAge, type Pet } from '@wag/shared-types';
-import { Icon, PetAvatar } from '@wag/ui-mobile';
+import { Appear, Icon, PetAvatar, Press, Skeleton } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 
@@ -57,20 +57,20 @@ export default function PetsScreen() {
           </TouchableOpacity>
         </View>
 
-        {pets === null && <ActivityIndicator style={{ marginTop: spacing[8] }} color={colors.brandBrown} />}
+        {pets === null && <Skeleton kind="rows" what="your pets" />}
         {failed && pets !== null && pets.length === 0 && (
           <TouchableOpacity onPress={load}><Text style={styles.error}>Could not load your pets. Tap to try again.</Text></TouchableOpacity>
         )}
 
-        {(pets ?? []).map((p) => {
+        {(pets ?? []).map((p, i) => {
           const age = formatPetAge(p.dateOfBirth);
           const meta = [p.breed, age, p.weightKg ? `${p.weightKg} kg` : null].filter(Boolean).join(' · ');
           const vac = p.vaccination;
           const tone: ChipTone = vac ? TONE_BY_STATE[vac.state] ?? 'neutral' : 'neutral';
           const visits = p.visitCount ?? 0;
           return (
-            <TouchableOpacity
-              key={p.id}
+            <Appear key={p.id} order={i}>
+            <Press
               style={styles.card}
               onPress={() => router.push({ pathname: '/pet/[id]', params: { id: p.id } })}
               activeOpacity={0.85}
@@ -93,19 +93,20 @@ export default function PetsScreen() {
                 </View>
               </View>
               <Icon name="chev" size={17} color={colors.textDisabled} />
-            </TouchableOpacity>
+            </Press>
+            </Appear>
           );
         })}
 
         {pets !== null && (
-          <TouchableOpacity style={styles.addCard} onPress={() => router.push('/pet/add')} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Add a pet">
+          <Press style={styles.addCard} onPress={() => router.push('/pet/add')} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Add a pet">
             <View style={styles.addRing}><Icon name="plus" size={22} color={colors.brandBrown} /></View>
             <View style={{ flex: 1 }}>
               <Text style={styles.name}>Add a pet</Text>
               <Text style={styles.meta}>Breed, weight, vaccinations and care notes</Text>
             </View>
             <Icon name="chev" size={17} color={colors.textDisabled} />
-          </TouchableOpacity>
+          </Press>
         )}
       </ScrollView>
     </SafeAreaView>

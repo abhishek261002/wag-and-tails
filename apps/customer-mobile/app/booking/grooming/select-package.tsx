@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Icon, inr, BackArrow } from '@wag/ui-mobile';
+import { Icon, inr, BackArrow, Appear, Pop, Press } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
@@ -134,7 +134,7 @@ export default function SelectPackageScreen() {
           const ladder = ladderLine(index > 0 ? all[index - 1]! : null, pkg);
 
           return (
-            <TouchableOpacity
+            <Press
               key={pkg.id}
               style={[styles.card, selected && styles.cardSelected]}
               onPress={() => updateGroomingDraft({ packageId: pkg.id, package: pkg })}
@@ -144,7 +144,7 @@ export default function SelectPackageScreen() {
               accessibilityLabel={`${pkg.name} package, ${inr(pkg.price)}`}
             >
               <View style={styles.cardRow}>
-                <View style={[styles.radio, selected && styles.radioOn]}>{selected && <View style={styles.radioDot} />}</View>
+                <View style={[styles.radio, selected && styles.radioOn]}>{selected && <Pop style={styles.radioDot} />}</View>
                 <View style={styles.nameCol}>
                   <View style={styles.nameRow}>
                     <Text style={styles.pkgName}>{pkg.name}</Text>
@@ -178,16 +178,16 @@ export default function SelectPackageScreen() {
               </View>
 
               {isExpanded && services.length > 0 && (
-                <View style={styles.inclusions}>
+                <Appear rise={-6} style={styles.inclusions}>
                   {services.map((item, i) => (
                     <View key={i} style={styles.inclusionRow}>
                       <Icon name="check" size={14} color={colors.success} />
                       <Text style={styles.inclusionText}>{item}</Text>
                     </View>
                   ))}
-                </View>
+                </Appear>
               )}
-            </TouchableOpacity>
+            </Press>
           );
         })}
 
@@ -207,7 +207,7 @@ export default function SelectPackageScreen() {
         {(addOns ?? []).map((addOn) => {
           const on = groomingDraft.addOnIds.includes(addOn.id);
           return (
-            <TouchableOpacity
+            <Press
               key={addOn.id}
               style={[styles.extra, on && styles.extraOn]}
               onPress={() => toggleAddOn(addOn)}
@@ -215,10 +215,10 @@ export default function SelectPackageScreen() {
               accessibilityRole="checkbox"
               accessibilityState={{ checked: on }}
             >
-              <View style={[styles.box, on && styles.boxOn]}>{on && <Icon name="check" size={13} color={colors.white} />}</View>
+              <View style={[styles.box, on && styles.boxOn]}>{on && <Pop><Icon name="check" size={13} color={colors.white} /></Pop>}</View>
               <Text style={styles.extraName}>{addOn.name}</Text>
               <Text style={styles.extraPrice}>+{inr(Number(addOn.price))}</Text>
-            </TouchableOpacity>
+            </Press>
           );
         })}
       </ScrollView>

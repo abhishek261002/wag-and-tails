@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import {
   Icon, StoreCategoryIcon, storeCategoryTile, useFlyToCart, StoreSearchBar, StoreBanner, PetTypeRow, SizeRow, FilterChips,
-  StoreFilterSheet, CartPill, CART_PILL_SPACE, NO_STORE_FILTERS, storeFilterCount, storeFilterQuery, storeFilterTitle,
+  StoreFilterSheet, CartPill, Press, Skeleton, CART_PILL_SPACE, NO_STORE_FILTERS, storeFilterCount, storeFilterQuery, storeFilterTitle,
   type StoreFilters, type StoreFilterOptions, type StoreSlide,
 } from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
@@ -160,10 +160,10 @@ export default function StoreScreen() {
           <Text style={[styles.sectionTitle, styles.pad, { marginTop: 26 }]}>Shop by category</Text>
           <View style={styles.catGrid}>
             {categories.map((c, i) => (
-              <TouchableOpacity key={c.id} style={styles.cat} onPress={() => show({ categoryId: c.id })} accessibilityRole="button" accessibilityLabel={`Show ${c.name}`}>
+              <Press key={c.id} style={styles.cat} onPress={() => show({ categoryId: c.id })} accessibilityRole="button" accessibilityLabel={`Show ${c.name}`}>
                 <View style={[styles.catTile, { backgroundColor: storeCategoryTile(i) }]}><StoreCategoryIcon category={c.name} size={50} /></View>
                 <Text style={styles.catName} numberOfLines={2}>{c.name}</Text>
-              </TouchableOpacity>
+              </Press>
             ))}
           </View>
         </>
@@ -243,9 +243,9 @@ export default function StoreScreen() {
         columnWrapperStyle={styles.row}
         renderItem={({ item: product }) => (product === GAP ? <View style={{ flex: 1 }} /> : <StoreProductCard product={product} onFly={flyer.fly} />)}
         ListEmptyComponent={
-          <View style={styles.empty}>
+          <View style={[styles.empty, loading && styles.loading]}>
             {loading ? (
-              <ActivityIndicator color={colors.brandBrown} />
+              <Skeleton kind="grid" what="products" />
             ) : failed ? (
               <TouchableOpacity onPress={load} accessibilityRole="button">
                 <Text style={styles.emptyText}>Couldn't load products. Tap to try again.</Text>
@@ -324,6 +324,7 @@ const styles = StyleSheet.create({
   brandTitle: { fontFamily: 'Inter', fontSize: 16, fontWeight: '800', color: colors.textPrimary },
   brandText: { fontFamily: 'Inter', fontSize: 13.5, color: colors.textSecondary, lineHeight: 19, marginTop: 3 },
   empty: { alignItems: 'center', paddingTop: spacing[12] },
+  loading: { paddingTop: spacing[2], paddingHorizontal: spacing[5] },
   emptyText: { fontFamily: 'Inter', fontSize: typography.fontSize.base, color: colors.textMuted, marginTop: spacing[3] },
   emptyBtn: { marginTop: spacing[4], height: 42, justifyContent: 'center', paddingHorizontal: spacing[5], borderRadius: radii.full, backgroundColor: colors.brandBrown },
   emptyBtnText: { fontFamily: 'Inter', fontSize: 14, fontWeight: '700', color: colors.white },

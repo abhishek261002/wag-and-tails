@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, Act
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { format, isToday, isTomorrow } from 'date-fns';
-import { PetAvatar, Icon, inr } from '@wag/ui-mobile';
+import { PetAvatar, Icon, inr, Appear, LiveDot, Press, Skeleton } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 
@@ -179,7 +179,7 @@ export default function BookingsScreen() {
         onEndReached={loadMore}
         onEndReachedThreshold={0.4}
         ListEmptyComponent={
-          loading ? <ActivityIndicator style={{ marginTop: spacing[10] }} color={colors.brandBrown} />
+          loading ? <Skeleton kind="rows" what="your bookings" />
           : failed ? (
             <TouchableOpacity onPress={() => refresh()}><Text style={styles.error}>Could not load your bookings. Tap to try again.</Text></TouchableOpacity>
           ) : (
@@ -197,12 +197,13 @@ export default function BookingsScreen() {
           )
         }
         ListFooterComponent={loadingMore ? <ActivityIndicator style={{ marginVertical: spacing[4] }} color={colors.brandBrown} /> : null}
-        renderItem={({ item: b }) => {
+        renderItem={({ item: b, index }) => {
           const pill = (b.deskGroomer && b.status === 'needs_partner' ? STATUS_PILL['assigned'] : STATUS_PILL[b.status]) ?? { label: String(b.status).replace(/_/g, ' '), tone: 'tan' as const };
           const live = b.status === 'partner_on_the_way';
           const service = b.type === 'grooming' ? b.packageName ?? 'Grooming' : `${b.durationMinutes ?? 30} min walk`;
           return (
-            <TouchableOpacity style={styles.card} onPress={() => open(b)} activeOpacity={0.9} accessibilityRole="button" accessibilityLabel={`${service} for ${b.petName}, ${pill.label}`}>
+            <Appear order={index}>
+            <Press style={styles.card} onPress={() => open(b)} activeOpacity={0.9} accessibilityRole="button" accessibilityLabel={`${service} for ${b.petName}, ${pill.label}`}>
               <View style={styles.cardTop}>
                 <View style={live ? styles.liveRing : undefined}>
                   <PetAvatar species={(b as any).petSpecies} name={b.petName} imageUrl={resolveMediaUrl(petPhotos[b.petId] ?? null)} size={48} ringState={live ? 'active' : 'idle'} />
@@ -211,7 +212,7 @@ export default function BookingsScreen() {
                   <View style={styles.titleRow}>
                     <Text style={styles.service} numberOfLines={1}>{service}</Text>
                     <View style={[styles.pill, styles[`pill_${pill.tone}` as const]]}>
-                      {pill.dot && <View style={[styles.pillDot, pill.tone === 'orange' ? styles.dotOn : styles.dotGreen]} />}
+                      {pill.dot && <LiveDot style={[styles.pillDot, pill.tone === 'orange' ? styles.dotOn : styles.dotGreen]} />}
                       <Text style={[styles.pillText, styles[`pillText_${pill.tone}` as const]]}>{pill.label}</Text>
                     </View>
                   </View>
@@ -236,7 +237,8 @@ export default function BookingsScreen() {
                   )}
                 </View>
               </View>
-            </TouchableOpacity>
+            </Press>
+            </Appear>
           );
         }}
       />

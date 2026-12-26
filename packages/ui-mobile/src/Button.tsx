@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  TouchableOpacity,
   Text,
   ActivityIndicator,
   StyleSheet,
@@ -9,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { colors, radii, spacing } from '@wag/design-tokens';
+import { Press } from './motion';
 
 /**
  * Matches the prototype's .btn variants exactly (styles.css):
@@ -101,7 +101,7 @@ export function Button({
   const isDisabled = disabled || loading;
 
   return (
-    <TouchableOpacity
+    <Press
       onPress={onPress}
       disabled={isDisabled}
       activeOpacity={0.75}
@@ -143,7 +143,7 @@ export function Button({
         {children as string}
       </Text>
       {!loading && rightIcon && <View style={styles.icon}>{rightIcon}</View>}
-    </TouchableOpacity>
+    </Press>
   );
 }
 

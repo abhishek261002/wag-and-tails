@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image } from 'react-native';
 import { router } from 'expo-router';
 import type { Product } from '@wag/shared-types';
-import { Icon, inr } from '@wag/ui-mobile';
+import { Icon, inr, Appear, Press } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../lib/api';
 
@@ -23,7 +23,7 @@ export function ProductCarousel() {
   if (products.length === 0) return null;
 
   return (
-    <View>
+    <Appear order={1}>
       <View style={styles.head}>
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>Shop for your pet</Text>
@@ -38,7 +38,7 @@ export function ProductCarousel() {
           const img = resolveMediaUrl(p.imageUrls?.[0]);
           const off = Number(p.mrp) > Number(p.retailPrice) ? Math.round((1 - Number(p.retailPrice) / Number(p.mrp)) * 100) : 0;
           return (
-            <TouchableOpacity
+            <Press
               key={p.id}
               style={styles.card}
               activeOpacity={0.85}
@@ -52,7 +52,7 @@ export function ProductCarousel() {
               </View>
               <Text style={styles.name} numberOfLines={2}>{p.name}</Text>
               <Text style={styles.price}>{inr(Number(p.retailPrice))}</Text>
-            </TouchableOpacity>
+            </Press>
           );
         })}
         <TouchableOpacity style={[styles.card, styles.more]} onPress={() => router.push('/(tabs)/store' as any)} accessibilityRole="button" accessibilityLabel="See all products">
@@ -60,7 +60,7 @@ export function ProductCarousel() {
           <Text style={styles.moreText}>See all</Text>
         </TouchableOpacity>
       </ScrollView>
-    </View>
+    </Appear>
   );
 }
 

@@ -1,6 +1,7 @@
 import React from 'react';
-import { View, TouchableOpacity, StyleSheet, ViewStyle } from 'react-native';
+import { View, StyleSheet, ViewStyle } from 'react-native';
 import { colors, radii, spacing } from '@wag/design-tokens';
+import { Press } from './motion';
 
 export interface CardProps {
   children: React.ReactNode;
@@ -39,14 +40,14 @@ export function Card({ children, style, onPress, padding = 'md', elevated = fals
 
   if (onPress) {
     return (
-      <TouchableOpacity
+      <Press
         onPress={onPress}
         activeOpacity={0.85}
         style={[containerStyle, style]}
         accessibilityRole="button"
       >
         {children}
-      </TouchableOpacity>
+      </Press>
     );
   }
 

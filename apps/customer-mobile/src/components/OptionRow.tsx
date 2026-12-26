@@ -1,6 +1,6 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { Icon, type IconName } from '@wag/ui-mobile';
+import { View, Text, StyleSheet } from 'react-native';
+import { Icon, Pop, Press, type IconName } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 
 interface Props {
@@ -25,7 +25,7 @@ export function OptionRow({ icon, title, detail, selected = false, onPress }: Pr
   );
   if (!onPress) return <View style={styles.row}>{body}</View>;
   return (
-    <TouchableOpacity
+    <Press
       style={[styles.row, selected && styles.rowOn]}
       onPress={onPress}
       activeOpacity={0.8}
@@ -33,8 +33,8 @@ export function OptionRow({ icon, title, detail, selected = false, onPress }: Pr
       accessibilityState={{ selected }}
     >
       {body}
-      <View style={[styles.radio, selected && styles.radioOn]}>{selected && <View style={styles.radioDot} />}</View>
-    </TouchableOpacity>
+      <View style={[styles.radio, selected && styles.radioOn]}>{selected && <Pop style={styles.radioDot} />}</View>
+    </Press>
   );
 }
 
