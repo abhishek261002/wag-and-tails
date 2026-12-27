@@ -43,7 +43,16 @@ Stored on the VPS, never in WordPress. The number is encrypted in the backend da
 2. Open the website home page once, then the plugin's admin page.
 3. Run the count query again. Same numbers? Open a few old bookings in the admin panel: details intact? Make a test booking on the booking page and cancel it. The site is now on the new plugin with the Connector still **off**.
 
+**D2. Settings to bring over from staging** (in the plugin panel, once the count check in D passes).
+1. Do **not** copy the "Staging safety" or "Staging link" plugins to the live site. They block messages and payments.
+2. Packages & prices: set the package minutes the client confirms. His list says 60 for Basic, Bath + Basic and Standard, and 120 for Luxury; Full Grooming and Bath + Haircut are open questions.
+3. Walk plans: add "30-minute walk" and "60-minute walk" at the prices the client confirms (staging uses Rs 199 and Rs 349). Customers see them in the walk form at once. The monthly plans stay as they are.
+4. Settings, WhatsApp: fill in the same template names as staging, including `wag_groomer_on_the_way` for "Groomer on the way". Its link opens the tracking page, which shows the start and end codes.
+5. Payments: the live site keeps its own live Razorpay keys. Staging only ever gets test keys.
+
 **E. Clear the apps' test data, then link the two sides.** First, on the VPS as root: `bash /opt/wag/app/infra/vps/clear-test-data.sh` (only while no real customer or partner uses the apps; it backs up first). Then: Add the two `define` lines to `wp-config.php` (README step 9), add the two `WP_CONNECTOR_*` lines on the VPS and restart. Then `GET /api/v1/admin/wp/status` must show `lastError: null`.
+
+**E2. Create both Google reviewer accounts again** (+91 60000 00001 customer, +91 60000 00002 partner). The clearing script deletes them. Make one Lucknow booking from the customer one before submitting the partner app.
 
 **F. Smoke test with one real partner phone** (docs/deploy-wp-integration.md, section 6), then watch the first week.
 
