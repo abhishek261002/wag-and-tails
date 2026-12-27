@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking, TextInput, KeyboardAvoidingView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking, TextInput, KeyboardAvoidingView, Keyboard } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from '@wag/ui-mobile';
 import { Button, Card, SlideToComplete, LiveMapView, Icon, useElapsedSeconds, inr, PageState, BackArrow, Photo, peekCached, putCached } from '@wag/ui-mobile';
@@ -213,6 +213,12 @@ export default function JobDetailScreen() {
     }
   };
 
+  // The keyboard covers the button below the code: it goes away once all 4 digits are in.
+  const typeCode = (set: (v: string) => void) => (v: string) => {
+    set(v);
+    if (v.length === 4) Keyboard.dismiss();
+  };
+
   const asUpload = (a: ImagePicker.ImagePickerAsset) => ({
     uri: a.uri,
     name: a.fileName ?? `photo-${Date.now()}.jpg`,
@@ -327,6 +333,9 @@ export default function JobDetailScreen() {
         afterPhotos: uploaded,
       });
       if (draftKey) AsyncStorage.removeItem(draftKey).catch(() => {});
+      // Jobs and Schedule show it as done at once, not after their next refresh.
+      const mine = peekCached<any[]>('jobs:mine');
+      if (mine) putCached('jobs:mine', mine.map((j) => (j.bookingId === id ? { ...j, status: 'completed', completedAt: new Date().toISOString() } : j)));
       Alert.alert('Job Complete!', 'Great work! The customer has been notified.', [
         { text: 'OK', onPress: () => goTab('/(tabs)/jobs') },
       ]);
@@ -618,7 +627,7 @@ export default function JobDetailScreen() {
               <TextInput
                 style={styles.otpInput}
                 value={otpInput}
-                onChangeText={setOtpInput}
+                onChangeText={typeCode(setOtpInput)}
                 placeholder="0000"
                 keyboardType="number-pad"
                 maxLength={4}
@@ -656,7 +665,7 @@ export default function JobDetailScreen() {
                   <TextInput
                     style={styles.otpInput}
                     value={endOtpInput}
-                    onChangeText={setEndOtpInput}
+                    onChangeText={typeCode(setEndOtpInput)}
                     placeholder="0000"
                     keyboardType="number-pad"
                     maxLength={4}

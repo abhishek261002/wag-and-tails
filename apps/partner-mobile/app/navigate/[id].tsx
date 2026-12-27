@@ -4,6 +4,7 @@ import { WagPip } from '../../modules/wag-pip';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from '@wag/ui-mobile';
 import * as Speech from 'expo-speech';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useKeepAwake } from 'expo-keep-awake';
 import {
   NavigationTracker, cumulativeDistances, routeAhead, routeFromResponse, formatDistance, formatDuration,
@@ -57,6 +58,7 @@ export default function NavigateScreen() {
   }, []);
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const inPip = windowWidth < 330;
+  const insets = useSafeAreaInsets();
 
   const destination = booking?.address ? { lat: booking.address.lat, lng: booking.address.lng, label: 'Customer' } : null;
 
@@ -97,7 +99,8 @@ export default function NavigateScreen() {
       lastRerouteRef.current = Date.now();
       loadRoute(position, true);
     }
-  }, [position, voice, loadRoute]);
+    // `route`: a partner who is standing still gets the first turn as soon as the route arrives, not at the next GPS update.
+  }, [position, route, voice, loadRoute]);
 
   const currentStep = route && state ? route.steps[state.nextStepIndex ?? state.currentStepIndex] : null;
   const ahead = useMemo(
@@ -180,16 +183,17 @@ export default function NavigateScreen() {
           follow={follow && !!position}
           onUserPan={() => setFollow(false)}
           height={windowHeight}
+          square
         />
       </View>
 
       {/* Next manoeuvre */}
-      <View style={styles.top}>
+      <View style={[styles.top, { top: insets.top + spacing[2] }]}>
         <TouchableOpacity onPress={() => { Speech.stop(); goBack(); }} style={styles.close} accessibilityLabel="Close navigation">
           <Icon name="close" size={18} color={colors.white} />
         </TouchableOpacity>
         <View style={{ flex: 1 }}>
-          {!route ? (
+          {!route || !state ? (
             <Text style={styles.instruction}>{error || (position ? 'Finding the best route…' : 'Getting your location…')}</Text>
           ) : state?.arrived ? (
             <Text style={styles.instruction}>You have arrived</Text>
@@ -202,11 +206,11 @@ export default function NavigateScreen() {
             </>
           )}
         </View>
-        {route && !state?.arrived && !rerouting && <TurnIcon maneuver={currentStep?.maneuver ?? 'straight'} size={38} />}
+        {route && state && !state.arrived && !rerouting && <TurnIcon maneuver={currentStep?.maneuver ?? 'straight'} size={38} />}
       </View>
 
       {approximate && (
-        <View style={styles.warn}>
+        <View style={[styles.warn, { top: insets.top + 100 }]}>
           <Text style={styles.warnText}>Live directions are unavailable, so this is a straight-line estimate.</Text>
           <TouchableOpacity onPress={openGoogleMaps}><Text style={styles.warnLink}>Open Google Maps</Text></TouchableOpacity>
         </View>
@@ -246,7 +250,7 @@ export default function NavigateScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#0F172A' },
+  safe: { flex: 1, backgroundColor: colors.borderLight },
   mapWrap: { ...StyleSheet.absoluteFill as any },
   top: { position: 'absolute', top: spacing[4], left: spacing[3], right: spacing[3], flexDirection: 'row', alignItems: 'center', gap: spacing[3], backgroundColor: '#0F5132', borderRadius: radii.xl, padding: spacing[4], shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 8, elevation: 6 },
   close: { width: 32, height: 32, borderRadius: 16, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },

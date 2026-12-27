@@ -53,7 +53,7 @@ export function etaLabel(seconds: number): string {
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
 }
 
-export function LiveMapView({ partner, destination, height = 240, route, etaSeconds, follow = false, onUserPan, trail, partnerPhotoUrl }: LiveMapViewProps) {
+export function LiveMapView({ partner, destination, height = 240, route, etaSeconds, follow = false, onUserPan, trail, partnerPhotoUrl, square = false }: LiveMapViewProps) {
   const startMarkerRef = useRef<maplibregl.Marker | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -202,7 +202,7 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
     : null;
 
   return (
-    <View style={[styles.wrap, { height }]}>
+    <View style={[styles.wrap, { height }, square && { borderRadius: 0 }]}>
       <div ref={containerRef} style={{ width: '100%', height: '100%', borderRadius: radii.xl as any, overflow: 'hidden' }} />
       {(etaSeconds != null || distanceKm != null) && (
         <View style={styles.distancePill}>

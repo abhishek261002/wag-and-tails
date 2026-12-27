@@ -28,7 +28,7 @@ export function etaLabel(seconds: number): string {
 const MOVE_MS = 900;
 const DEFAULT_CENTER: [number, number] = [77.209, 28.6139];
 
-export function LiveMapView({ partner, destination, height = 240, route, etaSeconds, follow = false, onUserPan, trail, partnerPhotoUrl }: LiveMapViewProps) {
+export function LiveMapView({ partner, destination, height = 240, route, etaSeconds, follow = false, onUserPan, trail, partnerPhotoUrl, square = false }: LiveMapViewProps) {
   const cameraRef = useRef<CameraRef>(null);
   const style = useMemo(() => getMapStyle(), []);
 
@@ -88,7 +88,7 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
   );
 
   return (
-    <View style={[styles.wrap, { height }]}>
+    <View style={[styles.wrap, { height }, square && { borderRadius: 0 }]}>
       <Map
         style={StyleSheet.absoluteFill}
         mapStyle={style as any}

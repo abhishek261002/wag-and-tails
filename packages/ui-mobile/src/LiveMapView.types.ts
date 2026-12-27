@@ -6,6 +6,8 @@ export interface LiveMapMarker {
 }
 
 export interface LiveMapViewProps {
+  /** No rounded corners: for a map that fills the whole page. */
+  square?: boolean;
   // The moving party — whoever's GPS is being broadcast (almost always
   // the partner; see PartnersService.updateLocation).
   partner: LiveMapMarker | null;
