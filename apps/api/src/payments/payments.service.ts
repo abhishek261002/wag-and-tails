@@ -19,6 +19,10 @@ import { busyPartners, gapMinutesFor, spanOf } from '../bookings/partner-schedul
 
 export type { PaymentProvider };
 
+/** Both are real Razorpay payment ids, and not the same one. */
+const isOtherPayment = (kept: string | null | undefined, came: string | null | undefined) =>
+  !!kept?.startsWith('pay_') && !!came?.startsWith('pay_') && kept !== came;
+
 @Injectable()
 export class PaymentsService {
   private readonly logger = new Logger(PaymentsService.name);
@@ -79,11 +83,12 @@ export class PaymentsService {
     const key = bookingId ? { bookingId } : { orderId: orderId! };
     const existing = await this.prisma.payment.findFirst({ where: key });
     if (existing && existing.status === 'paid') throw new ConflictException('Already paid');
-    // A retry after an abandoned attempt reuses the pending payment row with a fresh provider order.
+    // A retry after an abandoned attempt reuses the pending payment row with a fresh provider order. The earlier orders
+    // are kept: the customer may have paid one of them, and that money must still find this booking.
     const payment = existing
-      ? await this.prisma.payment.update({ where: { id: existing.id }, data: { amount, status: 'pending', providerPaymentId: providerOrderId } })
+      ? await this.prisma.payment.update({ where: { id: existing.id }, data: { amount, status: 'pending', providerPaymentId: providerOrderId, providerOrderIds: { push: providerOrderId } } })
       : await this.prisma.payment.create({
-          data: { ...key, userId, amount, currency: 'INR', method: 'pending', status: 'pending', providerPaymentId: providerOrderId },
+          data: { ...key, userId, amount, currency: 'INR', method: 'pending', status: 'pending', providerPaymentId: providerOrderId, providerOrderIds: [providerOrderId] },
         });
 
     return { payment, providerOrderId, keyId: this.provider.publicKey };
@@ -94,14 +99,40 @@ export class PaymentsService {
     if (!existing || (existing.userId !== user.sub && !['staff', 'admin'].includes(user.role))) {
       throw new NotFoundException('Payment not found');
     }
-    if (existing.status === 'paid') return existing; // idempotent
+    if (existing.status === 'paid') {
+      // A second attempt that also went through: keep one, and put the other on the team's refund list.
+      if (isOtherPayment(existing.providerPaymentId, providerPaymentId) && (await this.signedForAnyOrder(existing, providerPaymentId, signature))) {
+        await this.returnPayment(existing, providerPaymentId!, Number(existing.amount), 'Paid twice');
+      }
+      return existing; // idempotent
+    }
     if (!['upi', 'card', 'wallet'].includes(method)) throw new BadRequestException('Invalid payment method');
 
-    // For the provider, providerPaymentId holds the ORDER id until now (set in createPaymentOrder).
-    const ok = await this.provider.verifyPayment(providerPaymentId ?? '', existing.providerPaymentId ?? '', signature ?? '');
+    const ok = await this.signedForAnyOrder(existing, providerPaymentId, signature);
     if (!ok) throw new BadRequestException('Payment could not be verified');
 
     return this.markPaid(paymentId, method, providerPaymentId ?? existing.providerPaymentId ?? undefined);
+  }
+
+  /** The signature covers the order it was paid on, which may be an earlier attempt than the latest. */
+  private async signedForAnyOrder(p: { providerPaymentId: string | null; providerOrderIds: string[] }, payId?: string, signature?: string) {
+    const orders = new Set([...[...p.providerOrderIds].reverse(), ...(p.providerPaymentId ? [p.providerPaymentId] : [])]);
+    for (const orderId of orders) {
+      if (await this.provider.verifyPayment(payId ?? '', orderId, signature ?? '')) return true;
+    }
+    return false;
+  }
+
+  /** Money we must not keep. Nothing is sent back until the team approves it on the Refunds page. */
+  private async returnPayment(p: { id: string; bookingId: string | null; orderId: string | null; userId: string }, payId: string, amount: number, why: string) {
+    try {
+      await this.prisma.refundRequest.create({
+        data: { customerId: p.userId, paymentId: p.id, providerPaymentId: payId, mode: 'online', amount, amountAsked: amount, reason: `${why}. Full refund of payment ${payId}.` },
+      });
+      this.logger.warn(`${why}: ${payId} (${p.bookingId ? 'booking ' + p.bookingId : 'order ' + p.orderId}) is waiting on the Refunds page`);
+    } catch (e) {
+      if ((e as { code?: string }).code !== 'P2002') throw e; // already on the list
+    }
   }
 
   /**
@@ -110,11 +141,21 @@ export class PaymentsService {
    */
   async markPaid(paymentId: string, method: string, providerPaymentId?: string) {
     const flipped = await this.prisma.payment.updateMany({
-      where: { id: paymentId, status: { not: 'paid' } },
+      where: { id: paymentId, status: { notIn: ['paid', 'refunded'] } },
       data: { status: 'paid', method, ...(providerPaymentId ? { providerPaymentId } : {}) },
     });
     const payment = await this.prisma.payment.findUniqueOrThrow({ where: { id: paymentId } });
     if (flipped.count === 0) return payment;
+
+    // Paid on a checkout that was still open after the booking or order was cancelled: it stays cancelled.
+    const dead = ['cancelled', 'refunded', 'expired'];
+    const target = payment.bookingId
+      ? await this.prisma.booking.findUnique({ where: { id: payment.bookingId }, select: { status: true } })
+      : payment.orderId ? await this.prisma.storeOrder.findUnique({ where: { id: payment.orderId }, select: { status: true } }) : null;
+    if (target && dead.includes(target.status)) {
+      await this.returnPayment(payment, payment.providerPaymentId ?? paymentId, Number(payment.amount), `Paid after the ${payment.bookingId ? 'booking' : 'order'} was cancelled`);
+      return payment;
+    }
 
     if (payment.bookingId) {
       const booking = await this.prisma.booking.update({
@@ -309,11 +350,14 @@ export class PaymentsService {
       const orderId = String(pay?.order_id ?? ev?.payload?.order?.entity?.id ?? '');
       const providerPaymentId = String(pay?.id ?? '');
       if (!orderId || !providerPaymentId) return { handled: 'ignored' };
-      // The order id is kept in providerPaymentId until the payment is confirmed.
-      // (After the app has confirmed, it holds the payment id instead, so look for both.)
-      const payment = await this.prisma.payment.findFirst({ where: { providerPaymentId: { in: [orderId, providerPaymentId] } } });
+      // Any checkout opened for the booking counts, not only the latest one.
+      const payment = await this.prisma.payment.findFirst({ where: { OR: [{ providerOrderIds: { has: orderId } }, { providerPaymentId: { in: [orderId, providerPaymentId] } }] } });
       if (payment) {
-        if (payment.status === 'paid') return { handled: 'already_paid' };
+        if (payment.status === 'paid' || payment.status === 'refunded') {
+          if (!isOtherPayment(payment.providerPaymentId, providerPaymentId)) return { handled: 'already_paid' };
+          await this.returnPayment(payment, providerPaymentId, Number(pay?.amount) > 0 ? Number(pay.amount) / 100 : Number(payment.amount), 'Paid twice');
+          return { handled: 'paid_twice' };
+        }
         await this.markPaid(payment.id, String(pay?.method ?? 'upi'), providerPaymentId);
         return { handled: 'payment_paid' };
       }
@@ -342,6 +386,12 @@ export class PaymentsService {
       return { handled: `refund_${status}` };
     }
     return { handled: 'ignored' };
+  }
+
+  /** Send back one exact payment that is not the one we kept (the customer paid twice). */
+  async refundExtra(providerPaymentId: string, amount: number) {
+    const { refundId } = await this.provider.initiateRefund(providerPaymentId, amount);
+    return { providerRefundId: refundId };
   }
 
   async refund(paymentId: string, amount: number, reason: string) {

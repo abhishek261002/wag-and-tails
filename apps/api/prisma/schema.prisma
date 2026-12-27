@@ -373,6 +373,8 @@ model RefreshToken {
   userId    String   @map("user_id") @db.Uuid
   expiresAt DateTime @map("expires_at")
   revoked   Boolean  @default(false)
+  // Set when it was exchanged for a new one (not when the user signed out).
+  rotatedAt DateTime? @map("rotated_at")
   createdAt DateTime @default(now()) @map("created_at")
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1240,7 +1242,10 @@ model Payment {
   currency          String        @default("INR")
   method            String
   status            PaymentStatus @default(pending)
+  // The checkout (order) id while pending, the payment id once paid.
   providerPaymentId String?       @map("provider_payment_id")
+  // Every checkout opened for this payment, oldest first.
+  providerOrderIds  String[]      @default([]) @map("provider_order_ids")
   receiptUrl        String?       @map("receipt_url")
   createdAt         DateTime      @default(now()) @map("created_at")
   updatedAt         DateTime      @updatedAt @map("updated_at")
@@ -1250,6 +1255,7 @@ model Payment {
   order   StoreOrder? @relation(fields: [orderId], references: [id])
   refunds Refund[]
 
+  @@index([providerOrderIds], type: Gin)
   @@map("payments")
 }
 
@@ -1277,6 +1283,8 @@ model RefundRequest {
   orderId          String?   @map("order_id") @db.Uuid
   customerId       String    @map("customer_id") @db.Uuid
   paymentId        String?   @map("payment_id") @db.Uuid
+  // Set when one exact payment must go back: the customer paid twice, or paid after the booking was cancelled.
+  providerPaymentId String?  @unique @map("provider_payment_id")
   // online = back to the original payment; cash = the team pays the customer by UPI.
   mode             String    @default("online")
   amount           Decimal   @db.Decimal(10, 2)

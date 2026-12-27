@@ -50,6 +50,40 @@ describe('Razorpay webhook', () => {
     await api(cust, 'PATCH', `/bookings/${b.b.id}/cancel`, { reason: 'audit cleanup' });
   });
 
+  const book = async (day: number, slot: number) => {
+    const slots = await api(cust, 'GET', `/grooming/slots?packageId=${pkgId}&date=${istDate(day)}&addressId=${addrId}`);
+    const b = await api(cust, 'POST', '/bookings/grooming', { petId, packageId: pkgId, scheduledAt: slots.b[slot], addressId: addrId, paymentMethod: 'upi' });
+    expect(b.s).toBe(201);
+    return b.b.id as string;
+  };
+
+  it('money paid on an earlier checkout still finds its booking, and a second payment waits on the refund list', async () => {
+    const id = await book(4, 1);
+    const first = (await api(cust, 'POST', '/payments/orders', { bookingId: id })).b;
+    const second = (await api(cust, 'POST', '/payments/orders', { bookingId: id })).b;
+    expect(second.payment.id).toBe(first.payment.id);
+    expect(second.providerOrderId).not.toBe(first.providerOrderId);
+    const [a, b] = [`pay_first_${Date.now()}`, `pay_second_${Date.now()}`];
+    expect((await webhook(captured(first.providerOrderId, a))).b.handled).toBe('payment_paid');
+    expect(sql(`select payment_status from bookings where id='${id}'`)).toBe('paid');
+    // the other checkout is paid as well: told once, listed once, the booking untouched
+    expect((await webhook(captured(second.providerOrderId, b))).b.handled).toBe('paid_twice');
+    expect((await webhook(captured(second.providerOrderId, b))).b.handled).toBe('paid_twice');
+    expect(sql(`select status||'|'||provider_payment_id from payments where booking_id='${id}'`)).toBe('paid|' + a);
+    expect(sql(`select count(*)||'|'||min(status) from refund_requests where provider_payment_id='${b}'`)).toBe('1|pending');
+    await api(cust, 'PATCH', `/bookings/${id}/cancel`, { reason: 'audit cleanup' });
+  });
+
+  it('a payment that lands after the booking was cancelled does not bring it back', async () => {
+    const id = await book(5, 1);
+    const o = (await api(cust, 'POST', '/payments/orders', { bookingId: id })).b;
+    expect((await api(cust, 'PATCH', `/bookings/${id}/cancel`, { reason: 'changed my mind' })).s).toBeLessThan(300);
+    const pay = `pay_late_${Date.now()}`;
+    await webhook(captured(o.providerOrderId, pay));
+    expect(sql(`select status from bookings where id='${id}'`)).toBe('cancelled');
+    expect(sql(`select count(*) from refund_requests where provider_payment_id='${pay}' and status='pending'`)).toBe('1');
+  });
+
   it('refuses a wrong secret, a tampered body and an unknown order does nothing', async () => {
     expect((await webhook(captured('order_x', 'pay_x'), 'not-the-secret')).s).toBe(400);
     expect((await webhook(captured('order_x', 'pay_x'), SECRET, true)).s).toBe(400);

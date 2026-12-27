@@ -43,6 +43,17 @@ describe('Razorpay webhook rules', () => {
     expect(s.markPaid).not.toHaveBeenCalled();
   });
 
+  it('a second, different payment is put on the refund list and changes nothing else', async () => {
+    const create = jest.fn(async () => ({}));
+    const row = { id: 'p1', status: 'paid', providerPaymentId: 'pay_1', bookingId: 'b1', orderId: null, userId: 'u1', amount: 999 };
+    const s = service({ payment: { findFirst: jest.fn(async () => row) }, refundRequest: { create } });
+    const ev = captured('order_0', 'pay_2') as any;
+    ev.payload.payment.entity.amount = 99900;
+    expect(await s.handleWebhookEvent(ev)).toEqual({ handled: 'paid_twice' });
+    expect(create).toHaveBeenCalledWith({ data: expect.objectContaining({ providerPaymentId: 'pay_2', amount: 999, customerId: 'u1' }) });
+    expect(s.markPaid).not.toHaveBeenCalled();
+  });
+
   it('pays partner commission dues once and records it in their account', async () => {
     const dues = { id: 'd1', partnerId: 'u9', amount: 450, status: 'pending' };
     const prisma = {

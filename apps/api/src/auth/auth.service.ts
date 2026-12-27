@@ -9,6 +9,9 @@ import { addDays } from 'date-fns';
 
 const partnerSignupSecret = () => `${process.env['JWT_SECRET'] ?? 'dev-secret-change-me'}:partner-signup`;
 
+// How long an exchanged refresh token is still accepted.
+const ROTATION_GRACE_MS = 60_000;
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -212,24 +215,28 @@ export class AuthService {
       include: { user: true },
     });
 
-    if (!record || record.expiresAt < new Date() || record.revoked) {
+    // On a weak connection the app can miss the answer that carried its new token and ask again with the old one.
+    // For a minute after the exchange that is still accepted, so nobody is signed out for it.
+    const justRotated = !!record?.rotatedAt && Date.now() - record.rotatedAt.getTime() < ROTATION_GRACE_MS;
+    if (!record || record.expiresAt < new Date() || (record.revoked && !justRotated)) {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
-    // Rotate refresh token
-    await this.prisma.refreshToken.update({
-      where: { id: record.id },
-      data: { revoked: true },
+    // Rotate refresh token. The minute counts from the first exchange only.
+    await this.prisma.refreshToken.updateMany({
+      where: { id: record.id, revoked: false },
+      data: { revoked: true, rotatedAt: new Date() },
     });
 
     return this.issueTokens(record.userId, record.user.role);
   }
 
   async logout(refreshToken: string) {
-    await this.prisma.refreshToken.updateMany({
-      where: { token: refreshToken },
-      data: { revoked: true },
-    });
+    const record = await this.prisma.refreshToken.findUnique({ where: { token: refreshToken }, select: { userId: true } });
+    if (!record) return;
+    await this.prisma.refreshToken.updateMany({ where: { token: refreshToken }, data: { revoked: true, rotatedAt: null } });
+    // Signing out is immediate: a token exchanged a moment ago must not open the account again.
+    await this.prisma.refreshToken.updateMany({ where: { userId: record.userId, rotatedAt: { not: null } }, data: { rotatedAt: null } });
   }
 
   async registerPushToken(userId: string, token: string, platform: string) {

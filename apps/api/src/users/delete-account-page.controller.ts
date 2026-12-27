@@ -20,6 +20,8 @@ a{color:#4A1E0B;font-weight:600}ol,ul{padding-left:22px;margin:6px 0}
 <ol><li>Open the Wag &amp; Tails app and go to <strong>Account</strong>.</li><li>Tap <strong>Delete my account</strong>.</li><li>Type DELETE and confirm.</li></ol>
 <h2>If you no longer have the app</h2>
 <p>Email <a href="mailto:info@wagandtails.in?subject=Delete%20my%20account">info@wagandtails.in</a> with your registered mobile number. We will confirm it is you and delete the account.</p>
+<h2>Groomers and walkers (Wag &amp; Tails Partner app)</h2>
+<p>Open the Partner app, go to <strong>Account</strong> and tap <strong>Delete my account</strong>. Your request goes to our team, who settle any open jobs and payments with you and then delete the account, including your Aadhaar number, card photos and tool photos. You can also email us as above.</p>
 <h2>What is deleted</h2>
 <p>Your name, mobile number, email, photos, saved addresses, pets and their health records, messages, notifications, reward points and login.</p>
 <h2>What we keep</h2>

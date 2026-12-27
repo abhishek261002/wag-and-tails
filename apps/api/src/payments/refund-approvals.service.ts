@@ -32,6 +32,16 @@ export class RefundApprovalsService {
       orderBy: [{ createdAt: 'desc' }],
       take: 100,
     });
+    // A payment made twice, or after cancelling, is listed under the booking or order it was for.
+    const strayPayments = await this.prisma.payment.findMany({
+      where: { id: { in: rows.filter((r) => r.providerPaymentId && r.paymentId).map((r) => r.paymentId!) } },
+      select: { id: true, bookingId: true, orderId: true },
+    });
+    const about = new Map(strayPayments.map((p) => [p.id, p]));
+    for (const r of rows) {
+      const p = r.providerPaymentId && r.paymentId ? about.get(r.paymentId) : undefined;
+      if (p) { r.bookingId ??= p.bookingId; r.orderId ??= p.orderId; }
+    }
     const bookings = await this.prisma.booking.findMany({
       where: { id: { in: rows.map((r) => r.bookingId).filter((x): x is string => !!x) } },
       select: { id: true, wpRef: true, type: true, petName: true, scheduledAt: true, total: true, paymentMethod: true, customer: { select: { phone: true, profile: { select: { firstName: true, lastName: true } } } } },
@@ -73,7 +83,11 @@ export class RefundApprovalsService {
     const note = typeof input.note === 'string' ? input.note.trim().slice(0, 300) : null;
     try {
       if (!r.paymentId) throw new BadRequestException('No online payment was found for this booking. Refund it by hand.');
-      const refund = await this.payments.refund(r.paymentId, amount, r.reason);
+      const kept = r.providerPaymentId ? (await this.prisma.payment.findUnique({ where: { id: r.paymentId }, select: { providerPaymentId: true } }))?.providerPaymentId : null;
+      // Paid twice: the second payment goes back and the one we kept is left alone.
+      const extra = !!r.providerPaymentId && r.providerPaymentId !== kept;
+      if (extra && amount > Number(r.amountAsked)) throw new BadRequestException(`Cannot refund more than was paid (${rs(Number(r.amountAsked))})`);
+      const refund = extra ? await this.payments.refundExtra(r.providerPaymentId!, amount) : await this.payments.refund(r.paymentId, amount, r.reason);
       await this.prisma.refundRequest.update({
         where: { id },
         data: { status: 'paid', amount, providerRefundId: refund.providerRefundId, decidedBy: null, decidedByName: by.by, decidedAt: new Date(), note, failureReason: null },

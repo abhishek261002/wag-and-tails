@@ -499,7 +499,11 @@ export class PartnersService {
   async getMyJobs(partnerId: string, status?: string) {
     const myPct = await this.commissionPctOf(partnerId);
     const where: Record<string, unknown> = { partnerId };
+    // The app asks for this every 30 seconds: everything still to do, and finished jobs of the last 90 days only.
+    // The full history is under Earnings, "All jobs" (getEarningsJobs).
+    const since = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000);
     if (status) where['status'] = status;
+    else where['OR'] = [{ status: { notIn: ['completed', 'cancelled'] } }, { scheduledAt: { gte: since } }, { createdAt: { gte: since } }];
 
     const bookings = await this.prisma.booking.findMany({
       where,

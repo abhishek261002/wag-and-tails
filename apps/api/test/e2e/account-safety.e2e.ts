@@ -51,6 +51,24 @@ limited('one number can ask for 6 codes in 15 minutes', async () => {
   expect(blocked).toBe(2); // two were sent in the test above
 });
 
+it('a used refresh token works for one more minute, never after signing out', async () => {
+  const me = await signUp(PHONE2);
+  const refresh = (t: string) => api(null, 'POST', '/auth/refresh', { refreshToken: t });
+  const one = await refresh(me.refresh);
+  expect(one.s).toBe(200);
+  // The answer was lost on the way: the app asks again with the old one.
+  const again = await refresh(me.refresh);
+  expect(again.s).toBe(200);
+  sql(`update refresh_tokens set rotated_at = rotated_at - interval '2 minutes' where token='${me.refresh}'`);
+  expect((await refresh(me.refresh)).s).toBe(401);
+  // Signing out closes it at once, including the token exchanged a moment before.
+  const last = await refresh(again.b.tokens.refreshToken);
+  expect(last.s).toBe(200);
+  await api(last.b.tokens.accessToken, 'POST', '/auth/logout', { refreshToken: last.b.tokens.refreshToken });
+  expect((await refresh(last.b.tokens.refreshToken)).s).toBe(401);
+  expect((await refresh(again.b.tokens.refreshToken)).s).toBe(401);
+});
+
 it('deleting is refused without the word, for partners, and while a booking is open', async () => {
   const me = await signUp(PHONE);
   tok = me.tok; id = me.id;
