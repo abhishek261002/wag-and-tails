@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from './SafeAreaView';
 import { colors, spacing } from '@wag/design-tokens';
 import { Button } from './Button';
 import { Icon } from './Icon';

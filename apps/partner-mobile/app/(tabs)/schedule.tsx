@@ -1,26 +1,18 @@
-import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Switch } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Card, Badge, Icon, jobStatusLabel } from '@wag/ui-mobile';
+import React, { useState } from 'react';
+import { View, Text, StyleSheet, FlatList, Switch } from 'react-native';
+import { router } from 'expo-router';
+import { SafeAreaView } from '@wag/ui-mobile';
+import { Card, Badge, Icon, ListState, Loaded, Press, jobStatusLabel, useCached } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { format, isToday, isTomorrow, isYesterday, startOfDay } from 'date-fns';
 
 export default function ScheduleScreen() {
-  // null until the server answers, so a failed or slow request is never shown as "no jobs".
-  const [jobs, setJobs] = useState<any[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  // The same answer the Jobs tab keeps, so this tab opens complete. Asked again on each visit.
+  const { data, failed, refresh: load } = useCached<any[]>('jobs:mine', () => wagApi.partner.getMyJobs() as Promise<any[]>, { pollMs: 30_000 });
+  const jobs = data ?? null;
   // Cancelled jobs are noise for a partner planning the day, so they are hidden unless asked for.
   const [showCancelled, setShowCancelled] = useState(false);
-
-  const load = useCallback(() => {
-    setFailed(false);
-    wagApi.partner.getMyJobs().then((data) => setJobs(data as any[])).catch(() => setFailed(true));
-  }, []);
-
-  // Reload each time the tab is opened: a job may have been accepted, moved or finished since.
-  useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const cancelledCount = (jobs ?? []).filter((j) => j.status === 'cancelled').length;
   const visibleJobs = (jobs ?? []).filter((j) => showCancelled || j.status !== 'cancelled');
@@ -72,11 +64,8 @@ export default function ScheduleScreen() {
         )}
       </View>
 
-      {jobs === null ? (
-        <TouchableOpacity style={styles.empty} onPress={load} disabled={!failed} accessibilityRole="button">
-          <Text style={styles.emptyText}>{failed ? 'Could not load your schedule. Tap to try again.' : 'Loading...'}</Text>
-        </TouchableOpacity>
-      ) : sections.length === 0 ? (
+      <Loaded ready={jobs !== null} fill placeholder={<View style={styles.list}><ListState loading failed={failed} onRetry={load} what="your schedule" /></View>}>
+      {sections.length === 0 ? (
         <View style={styles.empty}>
           <Icon name="cal" size={36} color={colors.textDisabled} />
           <Text style={styles.emptyText}>{cancelledCount > 0 && !showCancelled ? 'No active jobs. Only cancelled ones.' : 'No scheduled jobs yet'}</Text>
@@ -96,7 +85,7 @@ export default function ScheduleScreen() {
             <View style={styles.daySection}>
               <Text style={styles.dayLabel}>{dateLabel(dateStr)}</Text>
               {(dayJobs as any[]).map((job) => (
-                <TouchableOpacity
+                <Press
                   key={job.bookingId}
                   onPress={() => router.push({ pathname: '/job/[id]', params: { id: job.bookingId } })}
                 >
@@ -121,12 +110,13 @@ export default function ScheduleScreen() {
                       </View>
                     )}
                   </Card>
-                </TouchableOpacity>
+                </Press>
               ))}
             </View>
           )}
         />
       )}
+      </Loaded>
     </SafeAreaView>
   );
 }

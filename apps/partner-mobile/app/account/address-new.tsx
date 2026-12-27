@@ -4,7 +4,7 @@ import {
   KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { router } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '@wag/ui-mobile';
 import * as Location from 'expo-location';
 import { Map, Camera, type CameraRef } from '@maplibre/maplibre-react-native';
 import { Button, Icon, Input, getMapStyle, BackArrow } from '@wag/ui-mobile';

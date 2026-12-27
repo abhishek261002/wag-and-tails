@@ -1,13 +1,14 @@
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Alert, AppState,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import * as Location from 'expo-location';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { PetAvatar, Button, Icon, inr, type IconName, ListState } from '@wag/ui-mobile';
+import { SafeAreaView } from '@wag/ui-mobile';
+import { PetAvatar, Button, Icon, inr, type IconName, ListState, Loaded, Appear, Reveal, Press, useCached } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
+import { useProfile } from '../../src/lib/profile';
 import { useModeStore } from '../../src/store/mode.store';
 import { syncJobTracking } from '../../src/lib/jobTracking';
 import { DuesBanner } from '../../src/components/DuesBanner';
@@ -66,42 +67,26 @@ type IncomingJob = {
 const INCOMING_JOB_TIMEOUT_MS = 20000;
 
 export default function JobsScreen() {
-  const { mode, isOnline, setMode, setOnline } = useModeStore();
-  const [openJobs, setOpenJobs] = useState<PartnerJobCard[]>([]);
-  const [myJobs, setMyJobs] = useState<PartnerJobCard[]>([]);
-  // Until the first answer arrives, "no jobs" would only be a guess.
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const { mode, setMode } = useModeStore();
+  // Remembered from the last answer, so the page opens complete and updates quietly. Both sides are kept: switching
+  // between Grooming and Walking needs no new request.
+  const profile = useProfile();
+  const open = useCached<PartnerJobCard[]>('jobs:open', () => wagApi.partner.getOpenJobs() as Promise<any>, { pollMs: 30_000 });
+  const mine = useCached<PartnerJobCard[]>('jobs:mine', () => wagApi.partner.getMyJobs() as Promise<any>, { pollMs: 30_000 });
+  const openJobs = useMemo(() => (open.data ?? []).filter((j) => j.type === mode), [open.data, mode]);
+  const myJobs = useMemo(() => (mine.data ?? []).filter((j) => j.type === mode), [mine.data, mode]);
+  const onlineKnown = profile.data !== undefined;
+  const isOnline = !!profile.data?.isOnline;
+  const loaded = open.data !== undefined && mine.data !== undefined;
+  // A failed refresh keeps the jobs already on screen; only a failed first load says so.
+  const failed = open.failed || mine.failed || (profile.failed && !onlineKnown);
+  // The real average from customer reviews; a partner with none yet sees "New", not an invented number.
+  const ratingText = !profile.data ? '–' : profile.data.reviewCount > 0 ? profile.data.rating.toFixed(1) : 'New';
   const [refreshing, setRefreshing] = useState(false);
   const [togglingOnline, setTogglingOnline] = useState(false);
   const [claimingId, setClaimingId] = useState<string | null>(null);
   const [incomingJob, setIncomingJob] = useState<IncomingJob | null>(null);
   const appStateRef = useRef(AppState.currentState);
-  // Whether the server has said if this partner is online. Until then the screen does not claim either.
-  const [onlineKnown, setOnlineKnown] = useState(false);
-  const onlineAsked = useRef(false);
-  // The real average from customer reviews; a partner with none yet sees "New", not an invented number.
-  const [ratingText, setRatingText] = useState('–');
-  const ratingAsked = useRef(false);
-
-  // `isOnline` is local-only UI state (never persisted), so a fresh app launch always starts it at `false` regardless
-  // of what the backend has recorded from a previous session. It is read from the server once, and again on every
-  // reload until it has answered (getOpenJobs() goes by the server's value).
-  const syncOnce = useCallback(() => {
-    if (!onlineAsked.current) {
-      onlineAsked.current = true;
-      wagApi.partner.getProfile()
-        .then((profile: any) => { setOnline(!!profile.isOnline); setOnlineKnown(true); })
-        .catch(() => { onlineAsked.current = false; });
-    }
-    if (!ratingAsked.current) {
-      ratingAsked.current = true;
-      wagApi.partner.getReviews()
-        .then((r) => setRatingText(r.count > 0 ? r.avg.toFixed(1) : 'New'))
-        .catch(() => { ratingAsked.current = false; });
-    }
-  }, [setOnline]);
-
   useEffect(() => {
     configurePartnerNotifications();
     const sub = AppState.addEventListener('change', (next) => {
@@ -111,7 +96,10 @@ export default function JobsScreen() {
   }, []);
 
   // Tell the server where this partner is whenever the Jobs screen opens, so the "km" on each job card is true today and
-  // not the last place a job took them. A slow or missing GPS fix never holds the list up (4 seconds at most).
+  // not the last place a job took them. The list never waits for it: it is asked for again once the new place is known.
+  const openRefresh = open.refresh;
+  const mineRefresh = mine.refresh;
+  const profileRefresh = profile.refresh;
   const lastFixAt = useRef(0);
   const shareLocation = useCallback(async () => {
     if (Date.now() - lastFixAt.current < 60_000) return;
@@ -124,32 +112,16 @@ export default function JobsScreen() {
         Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
         new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
       ]);
-      if (fix) await wagApi.partner.updateLocation(fix.coords.latitude, fix.coords.longitude);
-    } catch { /* no location: the list still loads, with the last known distances */ }
-  }, []);
+      if (!fix) return;
+      await wagApi.partner.updateLocation(fix.coords.latitude, fix.coords.longitude);
+      await openRefresh();
+    } catch { /* no location: the list still shows the last known distances */ }
+  }, [openRefresh]);
 
-  const load = useCallback(async () => {
-    setFailed(false);
-    syncOnce();
-    await shareLocation();
-    try {
-      const [open, mine] = await Promise.all([
-        wagApi.partner.getOpenJobs(),
-        wagApi.partner.getMyJobs(),
-      ]);
-      setOpenJobs((open as PartnerJobCard[]).filter((j) => j.type === (mode === 'grooming' ? 'grooming' : 'walking')));
-      setMyJobs((mine as PartnerJobCard[]).filter((j) => j.type === (mode === 'grooming' ? 'grooming' : 'walking')));
-      syncJobTracking(mine as PartnerJobCard[]); // all jobs, both tabs
-      setLoaded(true);
-    } catch {
-      // A failed refresh keeps the jobs already on screen; only a failed first load says so.
-      setFailed(true);
-    }
-  }, [mode, syncOnce, shareLocation]);
-
-  useEffect(() => { load(); }, [load]);
-  // Also reload every time the screen comes back into view (after finishing a job, say), not only on first open.
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  const load = useCallback(async () => { await Promise.all([openRefresh(), mineRefresh()]); }, [openRefresh, mineRefresh]);
+  const reload = () => Promise.all([load(), profileRefresh()]);
+  useFocusEffect(useCallback(() => { shareLocation(); }, [shareLocation]));
+  useEffect(() => { if (mine.data) syncJobTracking(mine.data); }, [mine.data]); // all jobs, both sides
 
   // Uber-style incoming-job popup: while online, a live socket connection
   // listens for jobs the backend is actively dispatching to this partner
@@ -239,16 +211,16 @@ export default function JobsScreen() {
     }
   };
 
-  const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
+  const onRefresh = async () => { setRefreshing(true); await reload(); setRefreshing(false); };
 
   const handleToggleOnline = async () => {
     setTogglingOnline(true);
     try {
       await wagApi.partner.setOnline(!isOnline);
-      setOnline(!isOnline);
+      profile.set((p) => ({ ...p!, isOnline: !isOnline }));
       load();
     } catch {
-      Alert.alert('Error', 'Could not update status. Check your connection.');
+      Alert.alert(isOnline ? 'Still online' : 'Still offline', 'We could not change it. Check your connection and try again.');
     } finally {
       setTogglingOnline(false);
     }
@@ -358,40 +330,39 @@ export default function JobsScreen() {
                 title="Open jobs"
                 sub={!onlineKnown ? '' : !isOnline ? 'Paused while you are offline' : loaded ? `${openJobs.length} near you right now` : ''}
               />
-              {!onlineKnown ? (
-                <ListState loading={!failed} failed={failed} onRetry={load} what="jobs" />
-              ) : !isOnline ? (
-                <Empty icon="brief" title="You are offline" sub="Go online to see jobs near you." />
-              ) : !loaded ? (
-                <ListState loading={!failed} failed={failed} onRetry={load} what="jobs" />
-              ) : openJobs.length === 0 ? (
-                <Empty icon="brief" title="No open jobs right now" sub="New jobs appear here the moment a customer books." />
-              ) : (
-                openJobs.map((job) => (
-                  <OpenJobCard
-                    key={job.bookingId}
-                    job={job}
-                    claiming={claimingId === job.bookingId}
-                    onClaim={() => handleClaim(job.bookingId, job.type)}
-                    onDecline={() => handleDecline(job.bookingId)}
-                  />
-                ))
-              )}
+              <Loaded ready={onlineKnown && (!isOnline || open.data !== undefined)} placeholder={<ListState loading failed={failed} onRetry={reload} what="jobs" />}>
+                {!isOnline ? (
+                  <Empty icon="brief" title="You are offline" sub="Go online to see jobs near you." />
+                ) : openJobs.length === 0 ? (
+                  <Empty icon="brief" title="No open jobs right now" sub="New jobs appear here the moment a customer books." />
+                ) : (
+                  openJobs.map((job) => (
+                    <Appear key={job.bookingId}>
+                      <OpenJobCard
+                        job={job}
+                        claiming={claimingId === job.bookingId}
+                        onClaim={() => handleClaim(job.bookingId, job.type)}
+                        onDecline={() => handleDecline(job.bookingId)}
+                      />
+                    </Appear>
+                  ))
+                )}
+              </Loaded>
 
               {/* Today's schedule */}
               <SectionHead title="Your jobs" sub={loaded ? `${activeJobs.length} assigned` : ''} />
-              {!loaded ? (
-                <ListState loading={!failed} failed={failed} onRetry={load} what="your jobs" />
-              ) : activeJobs.length === 0 ? (
-                <Empty icon="cal" title="No jobs assigned" sub="Claim an open job to see it here." />
-              ) : (
-                activeJobs.map((job) => <AssignedJobCard key={job.bookingId} job={job} />)
-              )}
+              <Loaded ready={mine.data !== undefined} placeholder={<ListState loading failed={mine.failed} onRetry={reload} what="your jobs" />}>
+                {activeJobs.length === 0 ? (
+                  <Empty icon="cal" title="No jobs assigned" sub="Claim an open job to see it here." />
+                ) : (
+                  activeJobs.map((job) => <AssignedJobCard key={job.bookingId} job={job} />)
+                )}
+              </Loaded>
             </View>
       </ScrollView>
 
-      {incomingJob && (
-        <View style={styles.incomingOverlay}>
+      <Reveal open={!!incomingJob} rise={40} style={styles.incomingOverlay}>
+        {incomingJob && (
           <View style={styles.incomingCard}>
             <View style={styles.incomingLabelRow}>
               <Icon name={incomingJob.type === 'grooming' ? 'scissors' : 'route'} size={15} color={colors.marigoldDark} />
@@ -414,8 +385,8 @@ export default function JobsScreen() {
               </Button>
             </View>
           </View>
-        </View>
-      )}
+        )}
+      </Reveal>
     </SafeAreaView>
   );
 }

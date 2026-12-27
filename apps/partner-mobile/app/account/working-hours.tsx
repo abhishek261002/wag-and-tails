@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Switch, ActivityIndicator } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, BottomSheet, Icon, showToast } from '@wag/ui-mobile';
+import React, { useMemo, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Switch } from 'react-native';
+import { SafeAreaView } from '@wag/ui-mobile';
+import { useCached, putCached, ListState, Button, BottomSheet, Icon, showToast } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
@@ -42,21 +42,23 @@ const MINUTE_ITEMS = Array.from({ length: 60 / STEP }, (_, i) => String(i * STEP
 const defaultSchedule = (): Schedule =>
   Object.fromEntries(DAYS.map((d) => [d, { active: true, start: DEFAULT_START, end: DEFAULT_END }]));
 
+const USUAL = defaultSchedule();
+
 export default function WorkingHoursScreen() {
-  const [schedule, setSchedule] = useState<Schedule>(defaultSchedule);
-  const [loaded, setLoaded] = useState(false);
+  // The saved hours. While they are not known the page shows no hours: saving the usual ones over them would lose them.
+  const { data: savedHours, failed, refresh } = useCached<Schedule>('hours', async () => {
+    const p: any = await wagApi.partner.getProfile();
+    if (!p?.availability?.length) return defaultSchedule();
+    const next: Schedule = Object.fromEntries(DAYS.map((d) => [d, { active: false, start: DEFAULT_START, end: DEFAULT_END }]));
+    for (const slot of p.availability) next[slot.day] = { active: true, start: slot.startTime, end: slot.endTime };
+    return next;
+  });
+  const [edited, setEdited] = useState<Schedule | null>(null);
+  const loaded = !!(edited ?? savedHours);
+  const schedule = edited ?? savedHours ?? USUAL;
+  const setSchedule = (change: (s: Schedule) => Schedule) => setEdited((e) => change(e ?? savedHours ?? USUAL));
   const [saving, setSaving] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
-
-  useEffect(() => {
-    wagApi.partner.getProfile().then((p: any) => {
-      if (p?.availability?.length > 0) {
-        const next: Schedule = Object.fromEntries(DAYS.map((d) => [d, { active: false, start: DEFAULT_START, end: DEFAULT_END }]));
-        for (const slot of p.availability) next[slot.day] = { active: true, start: slot.startTime, end: slot.endTime };
-        setSchedule(next);
-      }
-    }).catch(() => {}).finally(() => setLoaded(true));
-  }, []);
 
   const toggle = (day: string, on: boolean) => setSchedule((s) => ({ ...s, [day]: { ...s[day]!, active: on } }));
 
@@ -67,6 +69,7 @@ export default function WorkingHoursScreen() {
         day: d, startTime: schedule[d]!.start, endTime: schedule[d]!.end,
       }));
       await wagApi.partner.upsertAvailability(availability);
+      putCached('hours', schedule);
       showToast('Working hours saved');
       goBack('/(tabs)/account');
     } catch (err: any) {
@@ -95,7 +98,7 @@ export default function WorkingHoursScreen() {
       </View>
 
       {!loaded ? (
-        <ActivityIndicator color={colors.brandBrown} style={{ marginTop: spacing[10] }} />
+        <ListState loading failed={failed} onRetry={refresh} what="your working hours"><View /></ListState>
       ) : (
         <>
         <ScrollView contentContainerStyle={styles.content}>

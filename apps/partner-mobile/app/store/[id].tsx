@@ -1,32 +1,27 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Image, Animated } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Animated } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon, QuantityStepper, useCart, useFlyToCart, cartErrorMessage, MAX_PER_LINE, PageState, inr, BackArrow } from '@wag/ui-mobile';
+import { SafeAreaView } from '@wag/ui-mobile';
+import { Photo, Loaded, Bones, Bone, useCached, Button, Icon, QuantityStepper, useCart, useFlyToCart, cartErrorMessage, MAX_PER_LINE, PageState, inr, BackArrow } from '@wag/ui-mobile';
 import { cart } from '../../src/store/cart';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
+import { knownProduct } from '../../src/lib/products';
 import { goBack } from '../../src/lib/nav';
 
 export default function PartnerProductDetailScreen() {
   const { id: productId } = useLocalSearchParams<{ id: string }>();
-  const [product, setProduct] = useState<any>(null);
-  const [selectedVariant, setSelectedVariant] = useState<any>(null);
+  const { data, failed, refresh: load } = useCached<any>(productId ? `product:${productId}` : null, () => wagApi.store.getProduct(productId!));
+  // Opened from a list, the picture, name and price are known already; the sizes and the words follow.
+  const [known] = useState(() => (productId ? (knownProduct(productId) as any) : undefined));
+  const product = data ?? known ?? null;
+  const [picked, setPicked] = useState<string | null>(null);
+  const variants: any[] = product?.variants ?? [];
+  const selectedVariant: any = variants.find((v) => v.id === picked) ?? variants.find((v) => v.stockQty > 0) ?? variants[0] ?? null;
   const { count: cartCount, lines } = useCart(cart);
   const flyer = useFlyToCart();
   const imageRef = useRef<View>(null);
   useFocusEffect(useCallback(() => { cart.refresh().catch(() => {}); }, []));
-
-  const [failed, setFailed] = useState(false);
-  const load = useCallback(() => {
-    if (!productId) return;
-    setFailed(false);
-    wagApi.store.getProduct(productId).then((p) => {
-      setProduct(p);
-      if (p.variants?.length > 0) setSelectedVariant(p.variants.find((v) => v.stockQty > 0) ?? p.variants[0]);
-    }).catch(() => setFailed(true));
-  }, [productId]);
-  useEffect(() => { load(); }, [load]);
 
   // This size's quantity in the cart.
   const inCart = lines.find((l) => l.productId === product?.id && (l.variantId ?? null) === (selectedVariant?.id ?? null))?.quantity ?? 0;
@@ -75,7 +70,7 @@ export default function PartnerProductDetailScreen() {
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View ref={imageRef} collapsable={false} style={styles.imageContainer}>
           {image
-            ? <Image source={{ uri: image }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
+            ? <Photo uri={image} style={{ width: '100%', height: '100%' }} fit="contain" tint={colors.white} priority="high" />
             : <Icon name="bag" size={64} color={colors.textDisabled} />}
         </View>
 
@@ -97,6 +92,7 @@ export default function PartnerProductDetailScreen() {
           </View>
         )}
 
+        <Loaded ready={!!data || failed} placeholder={<MoreBones />}>
         {product.variants?.length > 1 && (
           <View style={styles.section}>
             <Text style={styles.sectionTitle}>Size / Variant</Text>
@@ -105,7 +101,7 @@ export default function PartnerProductDetailScreen() {
                 <TouchableOpacity
                   key={v.id}
                   style={[styles.variantChip, selectedVariant?.id === v.id && styles.variantChipActive]}
-                  onPress={() => setSelectedVariant(v)}
+                  onPress={() => setPicked(v.id)}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: selectedVariant?.id === v.id }}
                 >
@@ -123,6 +119,7 @@ export default function PartnerProductDetailScreen() {
             <Text style={styles.description}>{product.description}</Text>
           </View>
         )}
+        </Loaded>
       </ScrollView>
 
       <View style={styles.footer}>
@@ -150,6 +147,13 @@ export default function PartnerProductDetailScreen() {
     </SafeAreaView>
   );
 }
+
+/** Where the sizes and the description are about to be. */
+const MoreBones = () => (
+  <Bones what="the details" style={{ gap: 12, paddingTop: 4 }}>
+    <Bone w={110} h={15} /><Bone w="100%" h={12} /><Bone w="92%" h={12} /><Bone w="60%" h={12} />
+  </Bones>
+);
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.canvas },

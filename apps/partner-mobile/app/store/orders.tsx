@@ -1,8 +1,8 @@
-import React, { useCallback, useState } from 'react';
+import React from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Card, Badge, Icon, ListState, inr, orderStatusLabel, BackArrow } from '@wag/ui-mobile';
+import { router } from 'expo-router';
+import { SafeAreaView } from '@wag/ui-mobile';
+import { useCached, Card, Badge, Icon, ListState, inr, orderStatusLabel, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { format } from 'date-fns';
@@ -18,15 +18,8 @@ const STATUS_VARIANT: Record<string, 'success' | 'warning' | 'error' | 'info'> =
 };
 
 export default function PartnerOrdersScreen() {
-  const [orders, setOrders] = useState<any[] | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  const load = useCallback(() => {
-    setFailed(false);
-    wagApi.store.listOrders().then((data: any) => setOrders(data.data ?? data ?? [])).catch(() => setFailed(true));
-  }, []);
-  // On every return: an order's status may have changed.
-  useFocusEffect(load);
+  // Asked again on every return: an order's status may have changed.
+  const { data: orders, failed, refresh: load } = useCached<any[]>('orders', () => wagApi.store.listOrders().then((data: any) => data.data ?? data ?? []));
 
   return (
     <SafeAreaView style={styles.safe}>

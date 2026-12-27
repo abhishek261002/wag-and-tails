@@ -1,13 +1,16 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from '@wag/ui-mobile';
 import {
-  Button, Icon, CartRow, SavingsBanner, SuggestionStrip, useCart, useCartSuggestions, useHoldScroll,
+  Button, Icon, Skeleton, CartRow, SavingsBanner, SuggestionStrip, useCart, useCartSuggestions, useHoldScroll,
   cartSavings, cartErrorMessage, inr, type CartLine, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { cart } from '../../src/store/cart';
+import { OptionDrawerProvider } from '../../src/components/OptionDrawer';
+import { rememberProduct } from '../../src/lib/products';
 import { CartButton } from '../../src/components/CartButton';
 import { goBack, goTab } from '../../src/lib/nav';
 
@@ -36,7 +39,8 @@ export default function PartnerCartScreen() {
   };
 
   return (
-    // The footer covers the bottom safe area itself, so its white reaches the screen's edge.
+    <OptionDrawerProvider onCartPage>
+    {/* The footer covers the bottom safe area itself, so its white reaches the screen's edge. */}
     <SafeAreaView style={styles.safe} edges={lines.length > 0 ? ['top', 'left', 'right'] : undefined}>
       <View style={styles.topBar}>
         <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
@@ -58,7 +62,7 @@ export default function PartnerCartScreen() {
             products={suggestions}
             priceOf={(p) => Number(p.tradePrice)}
             priceColor={colors.success}
-            onOpen={(p) => openProduct(p.id)}
+            onOpen={(p) => { rememberProduct(p); openProduct(p.id); }}
             // The drawer of sizes can stay open a long while, so the page is held again at the moment the cart changes.
             renderAction={(p) => <CartButton product={p} onFly={() => {}} onBeforeChange={keep.hold} />}
             onTouch={keep.hold}
@@ -70,7 +74,7 @@ export default function PartnerCartScreen() {
               <Text style={styles.emptyText}>Could not load your cart. Tap to try again.</Text>
             </TouchableOpacity>
           ) : loading ? (
-            <ActivityIndicator style={styles.empty} color={colors.brandBrown} />
+            <Skeleton kind="rows" what="your cart" />
           ) : (
             <View style={styles.empty}>
               <Icon name="bag" size={44} color={colors.textDisabled} />
@@ -96,6 +100,7 @@ export default function PartnerCartScreen() {
         </View>
       )}
     </SafeAreaView>
+    </OptionDrawerProvider>
   );
 }
 

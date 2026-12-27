@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Animated, Easing, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
-import { reduceMotion } from '../hooks/useReduceMotion';
+import { reduceMotion } from './index';
 
 /**
  * Something that comes and goes (a small menu, a panel, a "please wait" cover): it fades in AND out, and keeps its

@@ -1,8 +1,8 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, Linking, KeyboardAvoidingView } from 'react-native';
 import { router } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon, Badge, SUPPORT_CONTACT, ListState, ticketStatusLabel, BackArrow } from '@wag/ui-mobile';
+import { SafeAreaView } from '@wag/ui-mobile';
+import { useCached, Button, Icon, Badge, SUPPORT_CONTACT, ListState, ticketStatusLabel, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import type { SupportTicket } from '@wag/api-client';
@@ -12,19 +12,11 @@ import { goBack } from '../../../src/lib/nav';
 const STATUS_VARIANT: Record<string, any> = { open: 'warning', in_progress: 'marigold', resolved: 'success' };
 
 export default function PartnerSupportScreen() {
-  const [tickets, setTickets] = useState<SupportTicket[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { data: tickets, failed, refresh: loadTickets } = useCached<SupportTicket[]>('tickets', () => wagApi.support.listTickets());
   const [showNewTicket, setShowNewTicket] = useState(false);
   const [subject, setSubject] = useState('');
   const [description, setDescription] = useState('');
   const [submitting, setSubmitting] = useState(false);
-
-  const loadTickets = useCallback(() => {
-    setFailed(false);
-    wagApi.support.listTickets().then(setTickets).catch(() => setFailed(true));
-  }, []);
-
-  useEffect(() => { loadTickets(); }, [loadTickets]);
 
   const submit = async () => {
     if (!subject.trim() || !description.trim()) {
@@ -39,7 +31,7 @@ export default function PartnerSupportScreen() {
       setShowNewTicket(false);
       router.push({ pathname: '/account/support/[id]', params: { id: ticket.id } } as any);
     } catch (err: any) {
-      Alert.alert('Error', err?.message ?? 'Could not submit');
+      Alert.alert('Not sent', err?.message ?? 'Check your connection and try again.');
     } finally { setSubmitting(false); }
   };
 

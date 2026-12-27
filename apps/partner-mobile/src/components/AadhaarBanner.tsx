@@ -1,25 +1,22 @@
-import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
-import { Icon } from '@wag/ui-mobile';
+import React from 'react';
+import { View, Text, StyleSheet } from 'react-native';
+import { router } from 'expo-router';
+import { Icon, Press, useCached } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
-import { wagApi } from '../lib/api';
+import { fetchAadhaarDone } from '../lib/profile';
 
 /** Partners who were verified before Aadhaar details were kept are asked once. Work is not blocked. */
 export function AadhaarBanner() {
-  const [missing, setMissing] = useState(false);
-  useFocusEffect(useCallback(() => {
-    wagApi.partner.aadhaarStatus().then((a) => setMissing(!a.done)).catch(() => {});
-  }, []));
-  if (!missing) return null;
+  const { data } = useCached<{ done: boolean }>('aadhaar', fetchAadhaarDone, { persist: true });
+  if (!data || data.done) return null;
   return (
-    <TouchableOpacity style={styles.box} onPress={() => router.push('/account/aadhaar' as any)} accessibilityRole="button">
+    <Press style={styles.box} onPress={() => router.push('/account/aadhaar' as any)} accessibilityRole="button">
       <Icon name="shield" size={20} color={colors.marigoldDark} />
       <View style={{ flex: 1 }}>
         <Text style={styles.title}>Add your Aadhaar details</Text>
         <Text style={styles.text}>Takes two minutes: your Aadhaar number and photos of the card. Tap to add.</Text>
       </View>
-    </TouchableOpacity>
+    </Press>
   );
 }
 

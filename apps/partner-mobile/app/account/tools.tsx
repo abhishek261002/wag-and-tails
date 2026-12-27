@@ -1,10 +1,10 @@
-import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Image, ActivityIndicator } from 'react-native';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { SafeAreaView } from '@wag/ui-mobile';
 import * as ImagePicker from 'expo-image-picker';
 import type { ToolMedia, ToolsResponse } from '@wag/api-client';
-import { Button, Icon } from '@wag/ui-mobile';
+import { Photo, Skeleton, useCached, Button, Icon } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
@@ -24,15 +24,10 @@ const sizeLabel = (b: number) => (b >= MB ? `${(b / MB).toFixed(1)} MB` : `${Mat
 export default function ToolsScreen() {
   const { onboarding } = useLocalSearchParams<{ onboarding?: string }>();
   const isOnboarding = onboarding === '1';
-  const [data, setData] = useState<ToolsResponse | null>(null);
-  const [error, setError] = useState(false);
+  const { data, failed, refresh: load } = useCached<ToolsResponse>('tools', () => wagApi.partner.tools());
+  const error = failed && !data;
   const [pending, setPending] = useState<Pending[]>([]);
   const running = useRef(false);
-
-  const load = useCallback(async () => {
-    try { setData(await wagApi.partner.tools()); setError(false); } catch { setError(true); }
-  }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
 
   const rules = data?.rules ?? { minPhotos: 3, maxPhotos: 10, maxVideos: 3 };
   const photos = data?.counts.photos ?? 0;
@@ -110,7 +105,7 @@ export default function ToolsScreen() {
           Add clear photos of the grooming tools you will use: clippers, scissors, brushes, dryer and towels. Our team checks them before approving you. Videos are optional.
         </Text>
 
-        {!data && !error && <ActivityIndicator style={{ marginTop: spacing[8] }} color={colors.brandBrown} />}
+        {!data && !error && <Skeleton kind="rows" what="your tools" />}
         {error && <TouchableOpacity onPress={load}><Text style={styles.error}>Could not load. Tap to try again.</Text></TouchableOpacity>}
 
         {!!data && (
@@ -130,14 +125,14 @@ export default function ToolsScreen() {
               {data.items.map((m) => (
                 <View key={m.id} style={styles.tile}>
                   {m.kind === 'image'
-                    ? <Image source={{ uri: resolveMediaUrl(m.url) ?? undefined }} style={styles.tileImg} />
+                    ? <Photo uri={resolveMediaUrl(m.url)} style={styles.tileImg} />
                     : <View style={styles.videoTile}><Text style={styles.play}>▶</Text><Text style={styles.videoLabel}>Video</Text><Text style={styles.videoSize}>{sizeLabel(m.sizeBytes)}</Text></View>}
                   <TouchableOpacity style={styles.x} onPress={() => remove(m)} accessibilityLabel="Remove"><Icon name="close" size={12} color={colors.white} /></TouchableOpacity>
                 </View>
               ))}
               {pending.map((p) => (
                 <View key={p.key} style={styles.tile}>
-                  {p.kind === 'image' ? <Image source={{ uri: p.uri }} style={[styles.tileImg, p.status === 'uploading' && { opacity: 0.45 }]} /> : <View style={styles.videoTile}><Text style={styles.play}>▶</Text><Text style={styles.videoLabel}>Video</Text></View>}
+                  {p.kind === 'image' ? <View style={[styles.tileImg, p.status === 'uploading' && { opacity: 0.45 }]}><Photo uri={p.uri} style={{ width: '100%', height: '100%' }} /></View> : <View style={styles.videoTile}><Text style={styles.play}>▶</Text><Text style={styles.videoLabel}>Video</Text></View>}
                   {p.status === 'uploading' ? (
                     <View style={styles.overlay}><ActivityIndicator color={colors.white} /></View>
                   ) : (

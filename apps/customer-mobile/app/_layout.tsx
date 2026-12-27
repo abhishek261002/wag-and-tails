@@ -10,15 +10,13 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold } from '@expo-google-fonts/inter';
 import { PlusJakartaSans_700Bold, PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sans';
 import { useAuthStore } from '../src/store/auth.store';
-import { OpeningScreen } from '../src/components/OpeningScreen';
-import { restoreCached } from '../src/lib/cached';
 import { warmHome } from '../src/lib/startup';
 import { useActiveSearchStore } from '../src/store/activeSearch.store';
 import { SearchBanner } from '../src/components/SearchBanner';
 import { usePushSetup } from '../src/lib/push';
 import { askFirstRunPermissions } from '../src/lib/firstRunPermissions';
 import { colors } from '@wag/design-tokens';
-import { configureMaps, applyOlaRequestKey, OfflineNotice, ToastHost, enableMotion, releaseMotion } from '@wag/ui-mobile';
+import { configureMaps, applyOlaRequestKey, OfflineNotice, ToastHost, enableMotion, releaseMotion, restoreCached, OpeningScreen } from '@wag/ui-mobile';
 
 // Ola Maps key for map tiles (a public, restricted key); without it maps fall back to OpenStreetMap tiles.
 configureMaps({ apiKey: process.env.EXPO_PUBLIC_OLA_MAPS_API_KEY || null });
@@ -100,7 +98,7 @@ export default function RootLayout() {
             <ToastHost />
           </>
         )}
-        <OpeningScreen ready={settled} onDrawn={hideNative} onFade={releaseMotion} onDone={() => setIntroDone(true)} />
+        <OpeningScreen art={require('../assets/opening.json')} ready={settled} onDrawn={hideNative} onFade={releaseMotion} onDone={() => setIntroDone(true)} />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

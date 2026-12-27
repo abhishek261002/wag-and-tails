@@ -2,7 +2,7 @@
 //
 // 1. The opening screen. The phone draws it before any of our JavaScript runs, so the loading bar has to be part of
 //    the system splash itself. Android 12+ plays an animated drawable there; older versions show a still one.
-//    The picture comes from assets/opening.json, which BrandLoading draws too, so the hand-over cannot be seen.
+//    The picture comes from assets/opening.json, which OpeningScreen draws too, so the hand-over cannot be seen.
 //    Everything stays inside the circle Android 12+ cuts the icon to (192 of the 288dp canvas).
 // 2. The page slide. react-native-screens' "ios_from_right" runs 200 ms at an even pace; files with the same names in
 //    the app replace the library's, so pages leave quickly and settle softly instead.
@@ -11,7 +11,8 @@
 const fs = require('fs');
 const path = require('path');
 const { withFinalizedMod, XML } = require('expo/config-plugins');
-const opening = require('../assets/opening.json');
+/** The app's own assets/opening.json, read when the build runs. */
+let opening;
 
 const NAME = 'splash_intro';
 const THEME = 'Theme.App.SplashScreen';
@@ -21,7 +22,7 @@ const NS = 'xmlns:android="http://schemas.android.com/apk/res/android"';
 // The bar arrives most of the way at once, then keeps creeping, so a slow start never looks stuck.
 const ARRIVE_MS = 700;
 const CREEP_MS = 5000;
-const ARRIVE_AT = opening.holdAt - 0.06;
+const arriveAt = () => opening.holdAt - 0.06;
 
 /** The bar is a round-ended line, so its drawn length is the trimmed part plus both ends. */
 const trim = (filled) => Number(((opening.bar.w * filled - opening.bar.h) / (opening.bar.w - opening.bar.h)).toFixed(4));
@@ -48,8 +49,8 @@ ${vector(barColor, opening.bar.h / opening.bar.w, '')}
   <target android:name="bar">
     <aapt:attr name="android:animation">
       <set android:ordering="sequentially">
-${step(0, trim(ARRIVE_AT), ARRIVE_MS, 'M0,0C0.2,0.6 0.3,1 1,1')}
-${step(trim(ARRIVE_AT), trim(opening.holdAt), CREEP_MS, 'M0,0C0.3,0.4 0.6,1 1,1')}
+${step(0, trim(arriveAt()), ARRIVE_MS, 'M0,0C0.2,0.6 0.3,1 1,1')}
+${step(trim(arriveAt()), trim(opening.holdAt), CREEP_MS, 'M0,0C0.3,0.4 0.6,1 1,1')}
       </set>
     </aapt:attr>
   </target>
@@ -73,6 +74,7 @@ function files(barColor) {
 
 module.exports = function withSmoothAndroid(config, { barColor = '#F07B2C' } = {}) {
   return withFinalizedMod(config, ['android', async (cfg) => {
+    opening = JSON.parse(fs.readFileSync(path.join(cfg.modRequest.projectRoot, 'assets/opening.json'), 'utf8'));
     const res = path.join(cfg.modRequest.platformProjectRoot, 'app/src/main/res');
     for (const [name, xml] of Object.entries(files(barColor))) {
       const file = path.join(res, name);

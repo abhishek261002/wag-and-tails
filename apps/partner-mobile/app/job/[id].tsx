@@ -1,8 +1,8 @@
-import React, { useEffect, useState, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking, Image, TextInput, KeyboardAvoidingView } from 'react-native';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking, TextInput, KeyboardAvoidingView } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, SlideToComplete, LiveMapView, Icon, useElapsedSeconds, inr, PageState, BackArrow } from '@wag/ui-mobile';
+import { SafeAreaView } from '@wag/ui-mobile';
+import { Button, Card, SlideToComplete, LiveMapView, Icon, useElapsedSeconds, inr, PageState, BackArrow, Photo, peekCached, putCached } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import { CollectPaymentCard } from '../../src/components/CollectPaymentCard';
@@ -16,9 +16,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function JobDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [booking, setBooking] = useState<any>(null);
+  // Opened again, the job is there at once and then updates itself. Kept only while the app is open.
+  const [booking, setBooking] = useState<any>(() => peekCached<any>(`job:${id}`) ?? null);
   const [failed, setFailed] = useState(false);
-  const [checklist, setChecklist] = useState<string[]>([]);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [beforeUploading, setBeforeUploading] = useState(false);
   const [afterPhotos, setAfterPhotos] = useState<string[]>([]);
@@ -41,19 +41,11 @@ export default function JobDetailScreen() {
     try {
       const b = await wagApi.bookings.get(id);
       setBooking(b);
+      putCached(`job:${id}`, b);
       // "On my way" onwards: keep sharing location even if the partner leaves the app. Otherwise (finished,
       // cancelled, not started) check whether any other job still needs it.
       if (LIVE_JOB_STATUSES.includes(b.status)) startJobTracking();
       else syncJobTracking();
-      // Build checklist from package inclusions + add-ons
-      const items: string[] = [];
-      if ((b as any).package?.items) {
-        (b as any).package.items.forEach((i: any) => items.push(i.description));
-      }
-      if ((b as any).addOns) {
-        (b as any).addOns.forEach((a: any) => items.push(a.name));
-      }
-      setChecklist(items);
       if (['assigned', 'accepted', 'partner_on_the_way', 'arrived', 'in_progress'].includes(b.status)) {
         wagApi.partner.problemInfo(id).then(setInfo).catch(() => {});
       }
@@ -63,6 +55,12 @@ export default function JobDetailScreen() {
   }, [id]);
 
   useEffect(() => { load(); }, [load]);
+
+  // The checklist: what the package includes, then the add-ons.
+  const checklist: string[] = [
+    ...(booking?.package?.items ?? []).map((i: any) => i.description),
+    ...(booking?.addOns ?? []).map((a: any) => a.name),
+  ];
 
   // Ticked checklist items and after-photos are kept on the phone as they are made, so leaving the job screen or closing the
   // app does not lose them. They are cleared when the job is completed.
@@ -203,6 +201,11 @@ export default function JobDetailScreen() {
   };
 
   const pickAfterPhoto = async () => {
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (!perm.granted) {
+      Alert.alert('Camera needed', 'Allow camera access to photograph the pet after the job.');
+      return;
+    }
     const result = await ImagePicker.launchCameraAsync({ quality: 0.7 });
     if (!result.canceled && result.assets[0]) {
       const uri = result.assets[0].uri;
@@ -248,7 +251,7 @@ export default function JobDetailScreen() {
       // Straight into directions, like a delivery app.
       router.push({ pathname: '/navigate/[id]', params: { id } } as any);
     } catch (err: any) {
-      Alert.alert('Error', err?.message);
+      Alert.alert('Could not update the job', errMsg(err, 'Check your connection and try again.'));
     } finally {
       setTransitioning(false);
     }
@@ -261,7 +264,7 @@ export default function JobDetailScreen() {
       await wagApi.partner.markArrived(id);
       await load();
     } catch (err: any) {
-      Alert.alert('Error', err?.message);
+      Alert.alert('Could not update the job', errMsg(err, 'Check your connection and try again.'));
     } finally {
       setTransitioning(false);
     }
@@ -302,6 +305,8 @@ export default function JobDetailScreen() {
   // also requires the end OTP the customer reads out once they have it.
   const canComplete = (checklist.length === 0 || checklist.every((i) => checked.has(i))) && afterPhotos.length > 0;
 
+  // Photos already sent, by their place on the phone: a wrong end code must not send them all again.
+  const sentPhotos = useRef(new Map<string, string>());
   const handleComplete = async () => {
     if (!id || endOtpInput.length < 4) return;
     setCompleting(true);
@@ -309,7 +314,12 @@ export default function JobDetailScreen() {
       // Device-local photo URIs are uploaded first; only stored URLs are sent to the server.
       const uploaded: string[] = [];
       for (const uri of afterPhotos) {
-        uploaded.push(await wagApi.partner.uploadJobPhoto(id, { uri, name: `after-${Date.now()}.jpg`, type: 'image/jpeg' }));
+        let url = sentPhotos.current.get(uri);
+        if (!url) {
+          url = await wagApi.partner.uploadJobPhoto(id, { uri, name: `after-${Date.now()}.jpg`, type: 'image/jpeg' });
+          sentPhotos.current.set(uri, url);
+        }
+        uploaded.push(url);
       }
       await wagApi.partner.completeJob(id, {
         otp: endOtpInput,
@@ -321,7 +331,7 @@ export default function JobDetailScreen() {
         { text: 'OK', onPress: () => goTab('/(tabs)/jobs') },
       ]);
     } catch (err: any) {
-      Alert.alert('Could not complete the job', err?.message ?? 'Check the code with the customer and try again.');
+      Alert.alert('Could not complete the job', errMsg(err, 'Check the code with the customer and try again.'));
     } finally {
       setCompleting(false);
     }
@@ -345,13 +355,16 @@ export default function JobDetailScreen() {
 
   const status = booking.status;
   const isGrooming = booking.type === 'grooming';
+  // The booking keeps a copy of the pet's notes; show each note once.
+  const profileNotes = (Array.isArray(booking.pet?.careNotes) ? booking.pet.careNotes : [])
+    .filter((n: any) => n?.note && !String(booking.petCareNotes ?? '').includes(String(n.note).trim()));
   const walkMinutes: number = booking.durationMinutes ?? 30;
   const clock = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
   return (
     <SafeAreaView style={styles.safe}><KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => goBack()}>
+        <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
           <BackArrow />
         </TouchableOpacity>
         <Text style={styles.pageTitle}>{isGrooming ? 'Grooming Job' : 'Walk Job'}</Text>
@@ -434,13 +447,13 @@ export default function JobDetailScreen() {
               <Text style={styles.careNoteText}>{(booking as any).notes}</Text>
             </View>
           )}
-          {Array.isArray((booking.pet as any)?.careNotes) && (booking.pet as any).careNotes.length > 0 && (
+          {profileNotes.length > 0 && (
             <View style={styles.careNote}>
               <View style={styles.careNoteTitleRow}>
                 <Icon name="doc" size={13} color={colors.warning} />
                 <Text style={styles.careNoteTitle}>Care notes for {booking.petName}</Text>
               </View>
-              {(booking.pet as any).careNotes.map((n: any) => (
+              {profileNotes.map((n: any) => (
                 <Text key={n.id} style={styles.careNoteText}>• {n.note}</Text>
               ))}
             </View>
@@ -550,7 +563,7 @@ export default function JobDetailScreen() {
             </Text>
             <View style={styles.photoRow}>
               {afterPhotos.map((uri, i) => (
-                <Image key={i} source={{ uri }} style={styles.photoThumb} />
+                <Photo key={uri} uri={uri} style={styles.photoThumb} />
               ))}
               <TouchableOpacity style={styles.addPhotoBtn} onPress={pickAfterPhoto} accessibilityLabel="Add after photo">
                 <Text style={{ fontSize: 24, color: colors.textMuted }}>+</Text>
@@ -594,7 +607,7 @@ export default function JobDetailScreen() {
               <Text style={styles.otpSubtitle}>Take a clear before-photo of the pet. It is required before the session can start.</Text>
               <View style={styles.photoRow}>
                 {((booking.beforePhotos ?? []) as string[]).map((u: string, i: number) => (
-                  <Image key={i} source={{ uri: resolveMediaUrl(u) }} style={styles.photoThumb} />
+                  <Photo key={u} uri={resolveMediaUrl(u)} style={styles.photoThumb} />
                 ))}
                 <TouchableOpacity style={styles.addPhotoBtn} onPress={takeBeforePhoto} disabled={beforeUploading} accessibilityLabel="Add before photo">
                   <Text style={{ fontSize: 24, color: colors.textMuted }}>{beforeUploading ? '…' : '+'}</Text>
@@ -619,9 +632,7 @@ export default function JobDetailScreen() {
 
           {status === 'in_progress' && (
             <>
-              {booking.paymentStatus !== 'paid' ? (
-                <CollectPaymentCard bookingId={id!} amount={Number(booking.total)} onCollected={load} />
-              ) : !canComplete ? (
+              {!canComplete ? (
                 <View style={styles.cannotComplete}>
                   <View style={styles.cannotCompleteRow}>
                     <Icon name="alert" size={14} color={colors.warning} />
@@ -632,6 +643,8 @@ export default function JobDetailScreen() {
                     </Text>
                   </View>
                 </View>
+              ) : booking.paymentStatus !== 'paid' ? (
+                <CollectPaymentCard bookingId={id!} amount={Number(booking.total)} onCollected={load} />
               ) : (
                 <View style={styles.otpCard}>
                   <Text style={styles.otpTitle}>Ask the customer for their end code</Text>

@@ -1,37 +1,33 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '@wag/ui-mobile';
 import { Button, ListState, showToast, BackArrow, Icon } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
+import { useProfile } from '../../src/lib/profile';
 import { useServiceCities } from '../../src/lib/cities';
 
 // Jobs are dispatched to every online, mode-matched partner in the customer's city, not by distance, so a partner
 // just picks which of the website's cities they work in.
 export default function ServiceCityScreen() {
   const { cities, failed, reload } = useServiceCities();
-  const [current, setCurrent] = useState<string | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const { data: profile, refresh: refreshProfile } = useProfile();
+  const current = profile?.city ?? null;
+  const [picked, setPicked] = useState<string | null>(null);
+  const selected = picked ?? current;
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    wagApi.partner.getProfile().then((p: any) => {
-      const c = p?.city ?? null;
-      setCurrent(c); setSelected(c);
-    }).catch(() => {});
-  }, []);
 
   const save = async () => {
     if (!selected) return;
     setSaving(true);
     try {
       await wagApi.partner.updateProfile({ city: selected });
-      setCurrent(selected);
+      await refreshProfile();
       showToast(`Service city set to ${selected}`);
       goBack('/(tabs)/account');
     } catch (err: any) {
-      Alert.alert('Error', err?.message ?? 'Could not save');
+      Alert.alert('Could not save', err?.message ?? 'Check your connection and try again.');
     } finally { setSaving(false); }
   };
 
@@ -50,7 +46,7 @@ export default function ServiceCityScreen() {
             <TouchableOpacity
               key={c}
               style={[styles.option, selected === c && styles.optionActive]}
-              onPress={() => setSelected(c)}
+              onPress={() => setPicked(c)}
               accessibilityRole="radio"
               accessibilityState={{ selected: selected === c }}
             >
@@ -60,7 +56,7 @@ export default function ServiceCityScreen() {
           ))}
         </View>
         <View style={styles.infoBox}>
-          <Text style={styles.infoText}>Current: {current ?? 'Not set'}</Text>
+          <Text style={styles.infoText}>Current: {current ?? (profile ? 'Not set' : '…')}</Text>
         </View>
         <Button onPress={save} loading={saving} fullWidth disabled={!selected || selected === current}>Save City</Button>
       </ScrollView>

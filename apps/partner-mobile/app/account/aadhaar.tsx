@@ -1,9 +1,9 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Image, TextInput, ActivityIndicator, KeyboardAvoidingView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, TextInput, ActivityIndicator, KeyboardAvoidingView } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '@wag/ui-mobile';
 import * as ImagePicker from 'expo-image-picker';
-import { Button, Icon, showToast, BackArrow } from '@wag/ui-mobile';
+import { Appear, Photo, Skeleton, putCached, Button, Icon, showToast, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
@@ -68,6 +68,7 @@ export default function AadhaarScreen() {
     setBusy('save');
     try {
       await wagApi.partner.saveAadhaarNumber(number, true);
+      putCached('aadhaar', { done: true }, true); // the reminder on the other pages goes at once
       showToast('Aadhaar details saved');
       forward();
     } catch (err: any) {
@@ -75,11 +76,12 @@ export default function AadhaarScreen() {
     } finally { setBusy(null); }
   };
 
-  const PhotoBox = ({ side }: { side: Side }) => {
+  // A plain function, not a component: a component made here would be new at every redraw and its picture would flash.
+  const photoBox = (side: Side) => {
     const has = status?.[side];
     return (
       <TouchableOpacity style={[styles.photo, has && styles.photoDone]} onPress={() => choose(side)} disabled={busy !== null} accessibilityRole="button" accessibilityLabel={`Add Aadhaar ${side} photo`}>
-        {busy === side ? <ActivityIndicator color={colors.brandBrown} /> : local[side] ? <Image source={{ uri: local[side] }} style={styles.thumb} /> : <Icon name={has ? 'check' : 'cam'} size={28} color={has ? colors.success : colors.textMuted} />}
+        {busy === side ? <ActivityIndicator color={colors.brandBrown} /> : local[side] ? <Photo uri={local[side]} style={styles.thumb} /> : <Icon name={has ? 'check' : 'cam'} size={28} color={has ? colors.success : colors.textMuted} />}
         <Text style={styles.photoText}>{has ? `${side === 'front' ? 'Front' : 'Back'} added. Tap to replace` : `Add ${side} of the card`}</Text>
       </TouchableOpacity>
     );
@@ -94,7 +96,8 @@ export default function AadhaarScreen() {
       </View>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {next ? <Text style={styles.hint}>Step 2 of 2 · Verify your identity</Text> : null}
-        {!status && !error ? <ActivityIndicator color={colors.brandBrown} /> : null}
+        {!status && !error ? <Skeleton kind="rows" what="your Aadhaar details" /> : (
+        <>
         {status?.done ? (
           <View style={[styles.card, { borderColor: colors.success }]}>
             <Text style={styles.cardTitle}>All saved</Text>
@@ -105,10 +108,11 @@ export default function AadhaarScreen() {
         )}
 
         <Text style={styles.label}>Photos of your Aadhaar card</Text>
-        <View style={styles.photos}><PhotoBox side="front" /><PhotoBox side="back" /></View>
+        <View style={styles.photos}>{photoBox('front')}{photoBox('back')}</View>
 
-        {!status?.done ? (
-          <>
+        {/* Asked for only once we know the number is not saved yet, so it never shows and then goes. */}
+        {status && !status.done ? (
+          <Appear style={{ gap: spacing[3] }}>
             <Text style={styles.label}>Aadhaar number</Text>
             <TextInput
               style={styles.input}
@@ -125,7 +129,7 @@ export default function AadhaarScreen() {
               <View style={[styles.box, consent && styles.boxOn]}>{consent ? <Icon name="check" size={14} color={colors.white} /> : null}</View>
               <Text style={styles.consentText}>I agree that Wag & Tails keeps my Aadhaar number and card photos, encrypted, only to verify who I am. Only the verification team can see them, and they are deleted if my application is rejected.</Text>
             </TouchableOpacity>
-          </>
+          </Appear>
         ) : null}
 
         {error ? <Text style={styles.error} accessibilityRole="alert">{error}</Text> : null}
@@ -136,6 +140,8 @@ export default function AadhaarScreen() {
             <Text style={styles.laterText}>I'll do this later</Text>
           </TouchableOpacity>
         ) : null}
+        </>
+        )}
       </ScrollView>
     </KeyboardAvoidingView></SafeAreaView>
   );

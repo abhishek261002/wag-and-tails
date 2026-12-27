@@ -1,11 +1,12 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Linking, Alert, AppState, ScrollView } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon, SUPPORT_CONTACT } from '@wag/ui-mobile';
+import { SafeAreaView } from '@wag/ui-mobile';
+import { Appear, Button, Icon, SUPPORT_CONTACT } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { useAuthStore } from '../../src/store/auth.store';
 import { wagApi } from '../../src/lib/api';
+import { askToDeleteAccount } from '../../src/lib/deleteAccount';
 import { rememberApproval } from '../../src/lib/approval';
 
 const SUPPORT_PHONE = SUPPORT_CONTACT.phoneUrl.replace('tel:', '');
@@ -82,19 +83,19 @@ export default function PendingApprovalScreen() {
         <Text style={styles.checkNote} accessibilityLiveRegion="polite">{checkNote}</Text>
 
         {aadhaarMissing && (
-          <View style={[styles.card, styles.warnCard]}>
+          <Appear><View style={[styles.card, styles.warnCard]}>
             <Text style={styles.cardTitle}>One more step: your Aadhaar details</Text>
             <Text style={styles.cardText}>We cannot approve your application until you add your Aadhaar number and photos of the front and back of the card.</Text>
             <Button onPress={() => router.push('/account/aadhaar' as any)} fullWidth style={{ marginTop: spacing[3] }}>Add Aadhaar details</Button>
-          </View>
+          </View></Appear>
         )}
 
         {missingPhotos > 0 && (
-          <View style={[styles.card, styles.warnCard]}>
+          <Appear><View style={[styles.card, styles.warnCard]}>
             <Text style={styles.cardTitle}>One more step: show us your tools</Text>
             <Text style={styles.cardText}>We cannot approve your application until you add {missingPhotos} more photo{missingPhotos === 1 ? '' : 's'} of the grooming tools you will use.</Text>
             <Button onPress={() => router.push('/account/tools?onboarding=1' as any)} fullWidth style={{ marginTop: spacing[3] }}>Add tool photos</Button>
-          </View>
+          </View></Appear>
         )}
 
         <View style={styles.card}>
@@ -112,6 +113,7 @@ export default function PendingApprovalScreen() {
         </View>
 
         <Text style={styles.logout} onPress={handleLogout}>Log out</Text>
+        <Text style={styles.logout} onPress={askToDeleteAccount}>Delete my account</Text>
       </ScrollView>
     </SafeAreaView>
   );

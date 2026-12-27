@@ -2,14 +2,14 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { View, Text, StyleSheet, TouchableOpacity, Alert, Linking, Platform, ActivityIndicator, AppState, useWindowDimensions } from 'react-native';
 import { WagPip } from '../../modules/wag-pip';
 import { useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '@wag/ui-mobile';
 import * as Speech from 'expo-speech';
 import { useKeepAwake } from 'expo-keep-awake';
 import {
   NavigationTracker, cumulativeDistances, routeAhead, routeFromResponse, formatDistance, formatDuration,
   type Maneuver, type NavState, type RouteInfo,
 } from '@wag/shared-types';
-import { Button, Icon, LiveMapView } from '@wag/ui-mobile';
+import { Button, Icon, LiveMapView, peekCached } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { useJobLocationBroadcast } from '../../src/hooks/useJobLocationBroadcast';
@@ -26,7 +26,7 @@ export default function NavigateScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   useKeepAwake();
 
-  const [booking, setBooking] = useState<any>(null);
+  const [booking, setBooking] = useState<any>(() => peekCached<any>(`job:${id}`) ?? null);
   const [route, setRoute] = useState<RouteInfo | null>(null);
   const [state, setState] = useState<NavState | null>(null);
   const [follow, setFollow] = useState(true);
@@ -55,7 +55,7 @@ export default function NavigateScreen() {
     const sub = AppState.addEventListener('change', (s) => { if (s === 'active') WagPip.setEnabled(true); });
     return () => { sub.remove(); WagPip.setEnabled(false); };
   }, []);
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const inPip = windowWidth < 330;
 
   const destination = booking?.address ? { lat: booking.address.lat, lng: booking.address.lng, label: 'Customer' } : null;
@@ -179,7 +179,7 @@ export default function NavigateScreen() {
           route={ahead}
           follow={follow && !!position}
           onUserPan={() => setFollow(false)}
-          height={560}
+          height={windowHeight}
         />
       </View>
 

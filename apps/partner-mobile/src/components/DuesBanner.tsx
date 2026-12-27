@@ -1,12 +1,11 @@
-import React, { useCallback, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Alert } from 'react-native';
-import { useFocusEffect } from 'expo-router';
 import type { DuesStatus } from '@wag/shared-types';
-import { Button, Icon, inr } from '@wag/ui-mobile';
+import { Button, Icon, inr, useCached } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../lib/api';
-import { payWithProvider } from '../lib/razorpay';
-
+import { isUncertain, isUnconfirmed, payDues } from '../lib/payAgain';
+import { useAuthStore } from '../store/auth.store';
 
 /**
  * Commission the partner owes the company for jobs paid directly to them (pay-after-service). At the
@@ -14,37 +13,27 @@ import { payWithProvider } from '../lib/razorpay';
  * the payment. `banner` shows only when it matters; `card` always shows the balance and limit.
  */
 export function DuesBanner({ variant, onChanged }: { variant: 'banner' | 'card'; onChanged?: () => void }) {
-  const [dues, setDues] = useState<DuesStatus | null>(null);
+  const { data: dues, set: setDues } = useCached<DuesStatus>('dues', () => wagApi.partner.getDues(), { persist: true });
+  const userId = useAuthStore((st) => st.userId) ?? '';
   const [paying, setPaying] = useState(false);
-
-  const load = useCallback(() => {
-    wagApi.partner.getDues().then(setDues).catch(() => {});
-  }, []);
-  useFocusEffect(load);
+  // Paid already, but the server has not confirmed it: offer to check again, never to pay again.
+  const [checking, setChecking] = useState(false);
+  useEffect(() => { isUnconfirmed(`dues:${userId}`).then(setChecking); }, [userId, dues]);
 
   const pay = async () => {
     if (!dues || dues.due <= 0) return;
     setPaying(true);
     try {
-      const order = await wagApi.partner.createDuesOrder();
-      const res = await payWithProvider({
-        keyId: order.keyId,
-        providerOrderId: order.providerOrderId,
-        amountInr: order.amount,
-        description: 'Wag & Tails commission dues',
-      });
-      const next = await wagApi.partner.confirmDuesPayment({
-        commissionPaymentId: order.commissionPaymentId,
-        providerPaymentId: res.providerPaymentId,
-        signature: res.signature,
-      });
+      const next = await payDues(userId);
       setDues(next);
+      setChecking(false);
       onChanged?.();
       Alert.alert('Payment received', next.blocked ? 'Some dues remain.' : 'Thank you. You can accept jobs again.');
     } catch (err: any) {
+      setChecking(isUncertain(err));
       // Cancelling the provider checkout is not an error worth alarming about.
       const msg = err?.response?.data?.message ?? err?.description ?? err?.message;
-      if (msg) Alert.alert('Payment not completed', String(msg));
+      if (msg) Alert.alert(isUncertain(err) ? 'Still checking' : 'Payment not completed', String(msg));
     } finally {
       setPaying(false);
     }
@@ -86,7 +75,7 @@ export function DuesBanner({ variant, onChanged }: { variant: 'banner' | 'card';
       </View>
       {dues.due > 0 && (
         <Button onPress={pay} loading={paying} fullWidth size="sm" style={{ marginTop: spacing[3] }}>
-          {`Pay ${inr(dues.due)} now`}
+          {checking ? 'Payment made. Check again' : `Pay ${inr(dues.due)} now`}
         </Button>
       )}
     </View>

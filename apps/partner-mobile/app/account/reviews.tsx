@@ -1,25 +1,19 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
-import { Icon, ListState, BackArrow } from '@wag/ui-mobile';
+import { useCached, Icon, ListState, BackArrow } from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
 import { format } from 'date-fns';
 import { goBack } from '../../src/lib/nav';
 
 export default function ReviewsScreen() {
-  const [reviews, setReviews] = useState<any[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [stats, setStats] = useState<{ avg: number; count: number } | null>(null);
-
-  const load = useCallback(() => {
-    setFailed(false);
-    wagApi.partner.getReviews().then((data: any) => {
-      setReviews(data.reviews ?? data ?? []);
-      if (data.avg !== undefined) setStats({ avg: data.avg, count: data.count });
-    }).catch(() => setFailed(true));
-  }, []);
-  useEffect(() => { load(); }, [load]);
+  const { data, failed, refresh: load } = useCached<{ reviews: any[]; stats: { avg: number; count: number } | null }>('reviews', async () => {
+    const d: any = await wagApi.partner.getReviews();
+    return { reviews: d.reviews ?? d ?? [], stats: d.avg !== undefined ? { avg: d.avg, count: d.count } : null };
+  });
+  const reviews = data?.reviews;
+  const stats = data?.stats;
 
   return (
     <SafeAreaView style={styles.safe}>

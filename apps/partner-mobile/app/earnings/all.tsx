@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '@wag/ui-mobile';
 import { format } from 'date-fns';
 import type { EarningsItem, EarningsJobsPage } from '@wag/shared-types';
-import { BottomSheet, Icon, inr } from '@wag/ui-mobile';
+import { peekCached, putCached, Skeleton, BottomSheet, Icon, inr } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
+import { useProfile } from '../../src/lib/profile';
 import { goBack } from '../../src/lib/nav';
 import { EarningsJobRow, JobBreakdownSheet, ymd } from '../../src/components/EarningsParts';
 
@@ -16,7 +17,7 @@ const monthName = (m: string) => format(ymd(`${m}-01`), 'MMMM yyyy');
 // Every job the partner has finished, newest first: filter by grooming or walking and by month.
 export default function AllJobsScreen() {
   const params = useLocalSearchParams<{ kind?: string }>();
-  const [modes, setModes] = useState<string[]>([]);
+  const modes = useProfile().data?.modes ?? [];
   const [kind, setKind] = useState<Kind>(params.kind === 'walking' ? 'walking' : params.kind === 'grooming' ? 'grooming' : 'all');
   const [month, setMonth] = useState<string | null>(null);
   const [meta, setMeta] = useState<EarningsJobsPage | null>(null);
@@ -27,10 +28,6 @@ export default function AllJobsScreen() {
   const [open, setOpen] = useState<EarningsItem | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  useEffect(() => {
-    wagApi.partner.getProfile().then((p: any) => setModes(p?.modes ?? [])).catch(() => {});
-  }, []);
-
   const fetchPage = useCallback((k: Kind, m: string | null, page: number) => {
     return wagApi.partner.getEarningsJobs({ ...(k === 'all' ? {} : { type: k }), ...(m ? { month: m } : {}), page });
   }, []);
@@ -38,9 +35,13 @@ export default function AllJobsScreen() {
   useEffect(() => {
     let alive = true;
     setFailed(false);
-    setMeta(null);
+    // A filter looked at before opens with what it had, and then updates.
+    const key = `earnings:all:${kind}:${month ?? ''}`;
+    const had = peekCached<EarningsJobsPage>(key) ?? null;
+    setMeta(had);
+    setItems(had?.items ?? []);
     fetchPage(kind, month, 1)
-      .then((r) => { if (alive) { setMeta(r); setItems(r.items); } })
+      .then((r) => { putCached(key, r); if (alive) { setMeta(r); setItems(r.items); } })
       .catch(() => { if (alive) setFailed(true); });
     return () => { alive = false; };
   }, [kind, month, fetchPage, attempt]);
@@ -96,12 +97,12 @@ export default function AllJobsScreen() {
           </TouchableOpacity>
         </View>
 
-        {failed ? (
+        {failed && !meta ? (
           <TouchableOpacity style={styles.empty} onPress={() => setAttempt((a) => a + 1)} accessibilityRole="button">
             <Text style={styles.emptyText}>Could not load your jobs. Tap to try again.</Text>
           </TouchableOpacity>
         ) : !meta ? (
-          <ActivityIndicator style={{ marginTop: spacing[8] }} color={colors.brandBrown} />
+          <Skeleton kind="rows" what="your jobs" />
         ) : items.length === 0 ? (
           <View style={styles.empty}><Text style={styles.emptyText}>No finished jobs here yet.</Text></View>
         ) : (

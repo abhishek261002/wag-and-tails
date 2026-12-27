@@ -1,20 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { router } from 'expo-router';
 import { format } from 'date-fns';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
-import { Icon, RowItem } from '@wag/ui-mobile';
-import { wagApi } from '../../src/lib/api';
+import { Icon, RowItem, TextBone } from '@wag/ui-mobile';
+import { askToDeleteAccount } from '../../src/lib/deleteAccount';
+import { useProfile } from '../../src/lib/profile';
 import { useAuthStore } from '../../src/store/auth.store';
 
 export default function PartnerAccountScreen() {
-  const [profile, setProfile] = useState<any>(null);
-  const { clearTokens } = useAuthStore();
-
-  useEffect(() => {
-    wagApi.partner.getProfile().then(setProfile).catch(() => {});
-  }, []);
+  const { data: profile } = useProfile();
+  const clearTokens = useAuthStore((s) => s.clearTokens);
 
   const handleLogout = () => {
     Alert.alert('Log out', 'Are you sure?', [
@@ -23,15 +20,12 @@ export default function PartnerAccountScreen() {
     ]);
   };
 
-  const name = profile?.user?.profile
-    ? `${profile.user.profile.firstName} ${profile.user.profile.lastName}`
-    : 'Partner';
-  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w: string) => w.charAt(0).toUpperCase()).join('') || 'P';
+  const name = profile?.name ?? '';
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w: string) => w.charAt(0).toUpperCase()).join('');
   const reviewCount: number = profile?.reviewCount ?? 0;
   const modes: string[] = profile?.modes ?? [];
   const roles = [modes.includes('grooming') && 'Groomer', modes.includes('walking') && 'Walker'].filter(Boolean) as string[];
-  const sinceDate = profile?.approvedAt ?? profile?.createdAt;
-  const since = sinceDate ? format(new Date(sinceDate), 'MMM yyyy') : '–';
+  const since = profile?.since ? format(new Date(profile.since), 'MMM yyyy') : '–';
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -42,12 +36,12 @@ export default function PartnerAccountScreen() {
           <View style={styles.brandCard}>
             <View style={styles.avatar}><Text style={styles.avatarText}>{initials}</Text></View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.name} numberOfLines={1}>{name}</Text>
+              {profile ? <Text style={styles.name} numberOfLines={1}>{name}</Text> : <TextBone style={styles.name} w={140} color="rgba(255,255,255,0.18)" />}
               <View style={styles.heroStatRow}>
                 <Icon name="star" size={14} color={colors.marigold} variant="fill" />
-                {reviewCount > 0 ? (
+                {!profile ? <Text style={styles.ratingSub}> </Text> : reviewCount > 0 ? (
                   <>
-                    <Text style={styles.ratingNum}>{Number(profile.rating).toFixed(1)}</Text>
+                    <Text style={styles.ratingNum}>{profile.rating.toFixed(1)}</Text>
                     <Text style={styles.ratingSub}>· {reviewCount} {reviewCount === 1 ? 'review' : 'reviews'}</Text>
                   </>
                 ) : (
@@ -66,8 +60,8 @@ export default function PartnerAccountScreen() {
             </View>
           </View>
           <View style={styles.tiles}>
-            <Tile value={String(profile?.completedJobs ?? 0)} label="Jobs done" />
-            <Tile value={String(reviewCount)} label="Reviews" />
+            <Tile value={profile ? String(profile.completedJobs) : '–'} label="Jobs done" />
+            <Tile value={profile ? String(reviewCount) : '–'} label="Reviews" />
             <Tile value={since} label="Partner since" />
           </View>
         </View>
@@ -92,6 +86,7 @@ export default function PartnerAccountScreen() {
         <MenuSection title="Support">
           <RowItem icon="help" title="Help & Support" onPress={() => router.push('/account/support' as any)} />
           <RowItem icon="doc" title="Terms of Service" onPress={() => router.push('/account/terms' as any)} />
+          <RowItem icon="close" title="Delete my account" onPress={askToDeleteAccount} />
         </MenuSection>
 
         <TouchableOpacity style={styles.logoutBtn} onPress={handleLogout}>

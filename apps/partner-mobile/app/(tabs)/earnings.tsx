@@ -1,12 +1,13 @@
-import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import React, { useCallback, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import { router } from 'expo-router';
 import { format } from 'date-fns';
 import type { EarningsItem, EarningsWeek, PartnerEarnings } from '@wag/shared-types';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Card, Icon, inr, payoutStatusLabel, showToast } from '@wag/ui-mobile';
+import { SafeAreaView } from '@wag/ui-mobile';
+import { Button, Card, Icon, inr, payoutStatusLabel, showToast, useCached, Loaded, Bones, Bone, ListState } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
+import { useProfile } from '../../src/lib/profile';
 import { DuesBanner } from '../../src/components/DuesBanner';
 import { EarningsJobRow, JobBreakdownSheet, WeekBars, ymd } from '../../src/components/EarningsParts';
 import { useModeStore } from '../../src/store/mode.store';
@@ -15,53 +16,47 @@ type Kind = 'grooming' | 'walking';
 
 export default function EarningsScreen() {
   const storedMode = useModeStore((s) => s.mode);
-  const [earnings, setEarnings] = useState<PartnerEarnings | null>(null);
-  const [week, setWeek] = useState<EarningsWeek | null>(null);
-  const [modes, setModes] = useState<string[]>([]);
-  const [rating, setRating] = useState<number | null>(null);
+  const profile = useProfile();
+  const modes = profile.data?.modes ?? [];
+  const rating = profile.data && profile.data.reviewCount > 0 ? profile.data.rating : null;
   const [kind, setKind] = useState<Kind | null>(null);
   const [offset, setOffset] = useState(0);
   const [requesting, setRequesting] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const [weekLoading, setWeekLoading] = useState(false);
   const [open, setOpen] = useState<EarningsItem | null>(null);
 
   // Partners who do both grooming and walking get a tab for each; the others see only their own kind.
   const both = modes.includes('grooming') && modes.includes('walking');
   const shown: Kind = kind ?? (both ? storedMode : modes.includes('walking') && !modes.includes('grooming') ? 'walking' : 'grooming');
 
-  const loadWeek = useCallback((k: Kind, off: number) => {
-    setWeekLoading(true);
-    wagApi.partner.getEarningsWeek(off, k).then(setWeek).catch(() => {}).finally(() => setWeekLoading(false));
-  }, []);
-
-  const load = useCallback(() => {
-    setFailed(false);
-    wagApi.partner.getEarnings().then(setEarnings).catch(() => setFailed(true));
-    wagApi.partner.getProfile().then((p: any) => {
-      setModes(p?.modes ?? []);
-      setRating(p?.reviewCount > 0 ? Number(p.rating) : null);
-    }).catch(() => {});
-  }, []);
-
-  // Tab screens stay mounted, so reload each time this one is opened: a job may have been finished since.
-  useFocusEffect(useCallback(() => { load(); loadWeek(shown, offset); }, [load, loadWeek, shown, offset]));
+  // Asked again each time this tab is opened: a job may have been finished since.
+  const money = useCached<PartnerEarnings>('earnings', () => wagApi.partner.getEarnings());
+  const weekKey = profile.data || profile.failed ? `earnings:week:${shown}:${offset}` : null;
+  const thisWeek = useCached<EarningsWeek>(weekKey, () => wagApi.partner.getEarningsWeek(offset, shown));
+  const earnings = money.data;
+  // Another week or side stays quiet: the last one is shown, a little dimmed, until the new one is here.
+  const lastWeek = useRef<EarningsWeek | undefined>(undefined);
+  if (thisWeek.data) lastWeek.current = thisWeek.data;
+  const week = thisWeek.data ?? lastWeek.current;
+  const weekLoading = !thisWeek.data;
+  const failed = money.failed || thisWeek.failed;
+  const load = useCallback(() => { money.refresh(); thisWeek.refresh(); profile.refresh(); }, [money.refresh, thisWeek.refresh, profile.refresh]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pickKind = (k: Kind) => { setKind(k); setOffset(0); };
 
   const handleRequestPayout = async () => {
-    if (!earnings?.pending || earnings.pending <= 0) {
+    const pending = earnings?.pending ?? 0;
+    if (pending <= 0) {
       Alert.alert('Nothing to withdraw', 'You have no pending earnings to request.');
       return;
     }
-    Alert.alert('Request Payout', `Request ${inr(earnings.pending)} payout to your registered bank account?`, [
+    Alert.alert('Request Payout', `Request ${inr(pending)} payout to your registered bank account?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Request',
         onPress: async () => {
           setRequesting(true);
           try {
-            await wagApi.partner.requestPayout(earnings.pending);
+            await wagApi.partner.requestPayout(pending);
             showToast('Payout requested. It takes 2-3 business days');
             load();
           } catch (err: any) {
@@ -95,22 +90,15 @@ export default function EarningsScreen() {
                 accessibilityState={{ selected: shown === k }}
               >
                 <Text style={[styles.tabName, shown === k && styles.tabOnText]}>{k === 'grooming' ? 'Grooming' : 'Walking'}</Text>
-                {week && <Text style={[styles.tabAmount, shown === k && styles.tabOnText]}>{inr(week.typeTotals[k])}</Text>}
+                <Text style={[styles.tabAmount, shown === k && styles.tabOnText]}>{week ? inr(week.typeTotals[k]) : ' '}</Text>
               </TouchableOpacity>
             ))}
           </View>
         )}
 
         {/* Never show ₹0 for money that has not loaded: a partner would read it as lost earnings. */}
-        {!earnings || !week ? (
-          failed ? (
-            <TouchableOpacity style={styles.empty} onPress={() => { load(); loadWeek(shown, offset); }} accessibilityRole="button">
-              <Text style={styles.emptyText}>Could not load your earnings. Tap to try again.</Text>
-            </TouchableOpacity>
-          ) : (
-            <ActivityIndicator style={{ marginTop: spacing[10] }} color={colors.brandBrown} />
-          )
-        ) : (
+        <Loaded ready={!!earnings && !!week} placeholder={failed ? <ListState loading failed onRetry={load} what="your earnings" /> : <EarningsBones />}>
+        {earnings && week && (
           <>
             <View style={[styles.hero, weekLoading && { opacity: 0.7 }]}>
               <View style={styles.heroTop}>
@@ -236,11 +224,19 @@ export default function EarningsScreen() {
             <Text style={styles.footnote}>Tap any job to see what the customer paid and how it was split.</Text>
           </>
         )}
+        </Loaded>
       </ScrollView>
       <JobBreakdownSheet item={open} onDismiss={() => setOpen(null)} />
     </SafeAreaView>
   );
 }
+
+/** Grey shapes in the places of the week, the money waiting and the three numbers. */
+const EarningsBones = () => (
+  <Bones what="your earnings" style={{ gap: spacing[3] }}>
+    <Bone w="100%" h={236} r={24} /><Bone w="100%" h={68} r={radii.xl} /><Bone w="100%" h={66} r={radii.xl} /><Bone w="100%" h={150} r={radii.lg} />
+  </Bones>
+);
 
 function statusColor(status: string) {
   const map: Record<string, string> = {

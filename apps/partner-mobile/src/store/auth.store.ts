@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
+import { clearCached } from '@wag/ui-mobile';
 
 interface AuthState {
   accessToken: string | null;
@@ -65,7 +66,11 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   clearTokens: async () => {
-    await import('../lib/push').then((m) => m.unregisterPush()).catch(() => {});
+    // Started before the tokens go (it needs them) but not waited for longer than a moment on a weak signal.
+    await Promise.race([
+      import('../lib/push').then((m) => m.unregisterPush()).catch(() => {}),
+      new Promise((r) => setTimeout(r, 1500)),
+    ]);
     await import('../lib/api').then((m) => m.wagApi.realtime.close()).catch(() => {});
     await import('../lib/jobTracking').then((m) => m.stopJobTracking()).catch(() => {});
     await Promise.all([
@@ -75,7 +80,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     ]);
     // The next person to sign in must not see this account's cart.
     await import('./cart').then((m) => m.cart.reset()).catch(() => {});
-    // ...nor this account's Grooming/Walking tab or online switch.
+    // ...nor what its pages last showed, or its Grooming/Walking tab.
+    await clearCached().catch(() => {});
     await import('./mode.store').then((m) => m.useModeStore.getState().reset()).catch(() => {});
     set({ accessToken: null, refreshToken: null, userId: null, isAuthenticated: false });
   },

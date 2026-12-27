@@ -27,6 +27,8 @@ export function releaseMotion() {
   waiting.clear();
 }
 const still = () => !enabled || reduced;
+/** "Remove animations" is on in the phone's settings. Ask at the moment something is about to move. */
+export const reduceMotion = () => reduced;
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 

@@ -62,7 +62,7 @@
           }
         }
       ],
-      "./plugins/withSmoothAndroid",
+      "../../packages/ui-mobile/plugins/withSmoothAndroid",
       "@maplibre/maplibre-react-native",
       "expo-image"
     ],

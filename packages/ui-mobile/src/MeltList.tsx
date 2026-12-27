@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Appear, Loaded } from '@wag/ui-mobile';
+import { Appear, Loaded } from './index';
 
 /**
  * `Loaded` for a part that fills the screen, such as a FlatList: the placeholder melts away on top while the content

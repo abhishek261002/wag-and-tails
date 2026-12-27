@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View, type DimensionValue, type StyleProp, type TextStyle } from 'react-native';
-import { Bone } from '@wag/ui-mobile';
+import { Bone } from './index';
 
 /** A grey bar standing in for one line in this text style. It takes exactly that line's room, at any font size. */
 export function TextBone({ style, w, color }: { style: StyleProp<TextStyle>; w: DimensionValue; color?: string }) {

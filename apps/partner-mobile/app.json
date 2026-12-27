@@ -5,6 +5,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "backgroundColor": "#FBF7F2",
     "ios": {
       "bundleIdentifier": "in.wagandtails.partner",
       "infoPlist": {
@@ -61,11 +62,17 @@
           "image": "./assets/splash.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#4B1E01"
+          "backgroundColor": "#4B1E01",
+          "ios": {
+            "image": "./assets/splash-ios.png",
+            "imageWidth": 288
+          }
         }
       ],
+      "../../packages/ui-mobile/plugins/withSmoothAndroid",
       "@maplibre/maplibre-react-native",
-      "./plugins/withPictureInPicture"
+      "./plugins/withPictureInPicture",
+      "expo-image"
     ],
     "scheme": "wagandtailspartner",
     "extra": {
