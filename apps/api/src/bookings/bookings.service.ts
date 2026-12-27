@@ -10,6 +10,7 @@ import { ModuleRef } from '@nestjs/core';
 import { RoutingService } from '../routing/routing.service.js';
 import { encodePolyline } from '../common/navigation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { isReviewPartner, realPartnersOnly } from '../auth/review-accounts.js';
 import { customerHistory } from './customer-history.js';
 import { DispatchService, dispatchState, directRequestTtlMinutes } from './dispatch.service.js';
 import { isLocationFilteringEnabled } from '../common/feature-flags.js';
@@ -160,7 +161,7 @@ export class BookingsService {
     const bad = (m: string): never => {
       throw new UnprocessableEntityException({ code: 'PARTNER_NOT_AVAILABLE', message: m });
     };
-    if (!p || p.status !== 'approved') return bad('This partner is not available');
+    if (!p || p.status !== 'approved' || (await isReviewPartner(this.prisma, partnerId))) return bad('This partner is not available');
     const [settings, dues] = await Promise.all([loadSettings(this.prisma), loadDues(this.prisma, [partnerId])]);
     if (isOverLimit(dues.get(partnerId) ?? 0, limitFor(p.commissionLimitOverride, settings))) return bad('This partner is not taking new jobs right now');
     if (!p.modes.includes(ctx.type)) return bad(`This partner does not offer ${ctx.type}`);
@@ -231,6 +232,7 @@ export class BookingsService {
     const cities = bookingCities(address.city, await websiteCityName(this.prisma, typeof q.cityId === 'string' ? q.cityId.slice(0, 80) : null));
     const partners = await this.prisma.partnerProfile.findMany({
       where: {
+        ...realPartnersOnly(),
         status: 'approved',
         modes: { has: q.type },
         petSpecies: { has: pet.species },

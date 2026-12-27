@@ -4,6 +4,7 @@ import { Cron } from '@nestjs/schedule';
 import { randomBytes } from 'crypto';
 import { Prisma, type Booking, type PaymentMethod } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { isReviewPartner } from '../auth/review-accounts.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { WpClientService } from './wp-client.service.js';
@@ -295,7 +296,7 @@ export class WpIngestService {
     const name = p?.user?.profile ? `${p.user.profile.firstName} ${p.user.profile.lastName}`.trim() : 'a groomer';
     const dues = p ? (await loadDues(this.prisma, [want])).get(want) ?? 0 : 0;
     const settings = p ? await loadSettings(this.prisma) : null;
-    const ok = !!p && p.status === 'approved' && p.modes.includes('grooming') && (p.petSpecies as string[]).includes(species)
+    const ok = !!p && p.status === 'approved' && !(await isReviewPartner(this.prisma, want)) && p.modes.includes('grooming') && (p.petSpecies as string[]).includes(species)
       && servesCity(p.city, cities) && !(p.employmentType !== 'team' && settings && isOverLimit(dues, limitFor(p.commissionLimitOverride, settings)))
       && !(await busyPartners(this.prisma, [want], spanOf(job), await gapMinutesFor(this.prisma, job), { withRequests: true })).size;
     return ok

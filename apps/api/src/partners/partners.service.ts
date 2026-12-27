@@ -8,6 +8,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { reviewJobsOnly } from '../auth/review-accounts.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { MessagingService } from '../messaging/messaging.service.js';
@@ -259,6 +260,7 @@ export class PartnersService {
           },
           // Jobs a customer reserved for another partner are invisible to everyone else.
           claimableBy(partnerId),
+          await reviewJobsOnly(this.prisma, partnerId),
           // A job this partner released goes to the others, not back to them (the desk can still assign them by hand).
           { statusHistory: { none: { changedBy: partnerId, note: { startsWith: RELEASED_NOTE } } } },
         ],
@@ -400,10 +402,11 @@ export class PartnersService {
 
     // Conditional update: of any number of partners tapping "Accept" at once, exactly one row matches.
     const startOtp = generateOtp();
+    const review = await reviewJobsOnly(this.prisma, partnerId);
     const claimed = await whilePartnerFree(this.prisma, partnerId, bookingId,
       (f) => `You have a job at ${f.jobAt}. With ${f.gapMinutes} minutes to travel you are free from ${f.freeFrom}.`,
       (tx) => tx.booking.updateMany({
-        where: { id: bookingId, status: 'needs_partner', partnerId: null, ...claimableBy(partnerId) },
+        where: { id: bookingId, status: 'needs_partner', partnerId: null, ...claimableBy(partnerId), ...review },
         data: { partnerId, status: 'assigned', startOtp, reconfirmBy: null, lateFlaggedAt: null },
       }));
     if (claimed.count === 0) {

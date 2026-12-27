@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import { Injectable, Logger, BadRequestException, ForbiddenException, NotFoundException, ConflictException } from '@nestjs/common';
 import { createPaymentProvider, type PaymentProvider } from './payment-provider.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { realPartnersOnly } from '../auth/review-accounts.js';
 import { MapsLocationService } from '../maps-location/maps-location.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { isLocationFilteringEnabled } from '../common/feature-flags.js';
@@ -272,6 +273,7 @@ export class PaymentsService {
       // booking's city (or with no city set, matching this no-filtering mode). Offline partners are not rung.
       const groomers = await this.prisma.partnerProfile.findMany({
         where: {
+          ...realPartnersOnly(),
           status: 'approved',
           isOnline: true,
           modes: { has: 'grooming' },

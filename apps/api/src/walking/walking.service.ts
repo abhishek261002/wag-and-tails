@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { reviewJobsOnly } from '../auth/review-accounts.js';
 import { MapsLocationService } from '../maps-location/maps-location.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
@@ -129,10 +130,11 @@ export class WalkingService {
     // Conditional update: of several walkers accepting at once, exactly one row matches. A walk
     // reserved for someone else never matches.
     const startOtp = generateOtp();
+    const review = await reviewJobsOnly(this.prisma, partnerId);
     const claimed = await whilePartnerFree(this.prisma, partnerId, bookingId,
       (f) => `You have a job at ${f.jobAt}. With ${f.gapMinutes} minutes to travel you are free from ${f.freeFrom}.`,
       (tx) => tx.booking.updateMany({
-        where: { id: bookingId, status: { in: open as any }, partnerId: null, ...claimableBy(partnerId) },
+        where: { id: bookingId, status: { in: open as any }, partnerId: null, ...claimableBy(partnerId), ...review },
         data: { partnerId, status: 'accepted', startOtp },
       }));
     if (claimed.count === 0) {

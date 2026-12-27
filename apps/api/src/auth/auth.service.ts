@@ -2,7 +2,8 @@ import { Injectable, UnauthorizedException, ConflictException, ForbiddenExceptio
 import { JwtService } from '@nestjs/jwt';
 import { prepareSignup } from './customer-signup.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { OtpService, reviewCode } from './otp.service.js';
+import { OtpService } from './otp.service.js';
+import { reviewApp } from './review-accounts.js';
 import * as bcrypt from 'bcryptjs';
 import { v4 as uuidv4 } from 'uuid';
 import { addDays } from 'date-fns';
@@ -27,6 +28,8 @@ export class AuthService {
   }
 
   async verifyOtp(phone: string, otp: string) {
+    // Each store reviewers' code opens its own app only.
+    if (reviewApp(phone) === 'partner') throw new ForbiddenException('This number is a partner account. Please use the Wag & Tails Partner app.');
     const existing = await this.prisma.user.findUnique({ where: { phone } });
 
     if (existing) {
@@ -64,6 +67,7 @@ export class AuthService {
     const phone = typeof body.phone === 'string' ? body.phone.trim() : '';
     const otp = typeof body.otp === 'string' ? body.otp.trim() : '';
     if (!phone || !otp) throw new BadRequestException('Phone number and code are required');
+    if (reviewApp(phone) === 'partner') throw new ForbiddenException('This number cannot be used here.');
     // Validate everything before spending the one-time code, so a typo in the form does not force a new OTP.
     const data = prepareSignup(body);
 
@@ -119,12 +123,14 @@ export class AuthService {
    * partner: team accounts keep their password. A new number gets a short-lived proof to finish signing up with.
    */
   async verifyPartnerOtp(phone: string, otp: string) {
-    // The store reviewers' fixed code is for the customer app only.
-    if (reviewCode(phone)) throw new ForbiddenException('This number cannot be used to log in here.');
+    // Each store reviewers' code opens its own app only.
+    if (reviewApp(phone) === 'customer') throw new ForbiddenException('This number cannot be used to log in here.');
     const valid = await this.otpService.verifyOtp(phone, otp);
     if (!valid) throw new UnauthorizedException('Invalid or expired OTP');
     const existing = await this.prisma.user.findUnique({ where: { phone } });
     if (!existing) {
+      // The reviewers' account is made by us; its code never opens a sign-up.
+      if (reviewApp(phone)) throw new ForbiddenException('This number cannot be used to log in here. Please contact us.');
       // Its own secret, so this can never be used as a sign-in token.
       const signupToken = this.jwtService.sign({ phone, purpose: 'partner_signup' }, { expiresIn: '1h', secret: partnerSignupSecret() });
       return { isNewUser: true as const, signupToken };

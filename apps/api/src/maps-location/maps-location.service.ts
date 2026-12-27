@@ -1,5 +1,6 @@
 import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { realPartnersOnly } from '../auth/review-accounts.js';
 import { isLocationFilteringEnabled } from '../common/feature-flags.js';
 import { servesCity } from '../common/city.js';
 import { createPlacesProvider, type PlacesProvider } from './places.provider.js';
@@ -52,7 +53,7 @@ export class MapsLocationService {
     // In production: use PostGIS ST_DWithin with raw query
     // For local dev: load all online partners and filter by haversine
     const partners = await this.prisma.partnerProfile.findMany({
-      where: { isOnline: true, status: 'approved' },
+      where: { isOnline: true, status: 'approved', ...realPartnersOnly() },
       select: {
         userId: true,
         modes: true,
@@ -105,7 +106,7 @@ export class MapsLocationService {
   // meaningful "distance" concept once matching isn't radius-based.
   async findPartnersInCity(names: string[]): Promise<NearbyPartner[]> {
     const partners = await this.prisma.partnerProfile.findMany({
-      where: { isOnline: true, status: 'approved', city: { not: null } },
+      where: { isOnline: true, status: 'approved', city: { not: null }, ...realPartnersOnly() },
       select: {
         userId: true,
         modes: true,

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { isReviewPartner, realPartnersOnly } from '../auth/review-accounts.js';
 import { WpJobsService } from './wp-jobs.service.js';
 import { isOverLimit, limitFor, loadDues, loadSettings } from '../commission/queries.js';
 import { istToDate } from './wp-link.js';
@@ -34,7 +35,7 @@ export class WpDeskService {
     const b = await this.bookingByRef(ref);
     const city = b.address?.city ?? '';
     const partners = await this.prisma.partnerProfile.findMany({
-      where: { status: 'approved', modes: { has: b.type }, petSpecies: { has: b.petSpecies }, city: { equals: city, mode: 'insensitive' } },
+      where: { ...realPartnersOnly(), status: 'approved', modes: { has: b.type }, petSpecies: { has: b.petSpecies }, city: { equals: city, mode: 'insensitive' } },
       include: { user: { include: { profile: true } } },
     });
     const ids = partners.map((p) => p.userId);
@@ -78,7 +79,7 @@ export class WpDeskService {
     if (!cityRow) return { partners: [] };
     const at = istToDate(q.date, q.start);
     const partners = await this.prisma.partnerProfile.findMany({
-      where: { status: 'approved', modes: { has: 'grooming' }, petSpecies: { has: species }, city: { equals: cityRow.name, mode: 'insensitive' } },
+      where: { ...realPartnersOnly(), status: 'approved', modes: { has: 'grooming' }, petSpecies: { has: species }, city: { equals: cityRow.name, mode: 'insensitive' } },
       include: { user: { include: { profile: true } } },
       take: 60,
     });
@@ -115,7 +116,7 @@ export class WpDeskService {
     if (b.partnerId === partnerId) return { ok: true, unchanged: true };
     if (b.deskGroomer) throw new ConflictException(`${b.deskGroomer} has this booking. Remove them first, then choose a partner.`);
     const p = await this.prisma.partnerProfile.findUnique({ where: { userId: partnerId } });
-    if (!p || p.status !== 'approved') throw new BadRequestException('This partner is not approved');
+    if (!p || p.status !== 'approved' || (await isReviewPartner(this.prisma, partnerId))) throw new BadRequestException('This partner is not approved');
     if (!p.modes.includes(b.type) || !(p.petSpecies as string[]).includes(b.petSpecies)) throw new BadRequestException(`This partner does not take ${b.petSpecies} ${b.type} jobs`);
 
     // Checked before the current partner is taken off, and again (with a lock) when the job is given.

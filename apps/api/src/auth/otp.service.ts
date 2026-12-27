@@ -5,6 +5,7 @@ import { randomInt } from 'crypto';
 import { authLimitsOff } from './auth-limits.js';
 import { WpClientService } from '../wp/wp-client.service.js';
 import { toPluginPhone } from '../wp/wp-link.js';
+import { reviewCode } from './review-accounts.js';
 
 const OTP_LENGTH = 6;
 const OTP_EXPIRY_MINUTES = 10;
@@ -17,16 +18,6 @@ const tooMany = (message: string) => new HttpException({ statusCode: 429, code: 
 
 function generateOtp(): string {
   return Array.from({ length: OTP_LENGTH }, () => randomInt(0, 10)).join('');
-}
-
-/**
- * App store reviewers cannot receive our WhatsApp codes, so one number can have a fixed code: REVIEW_LOGIN_PHONE
- * (+91…) and REVIEW_LOGIN_CODE (6 digits). It signs in to the customer app only (see AuthService), and wrong codes are
- * counted as for anyone else. Leave either one empty to switch it off.
- */
-export function reviewCode(phone: string): string | null {
-  const code = process.env['REVIEW_LOGIN_CODE'] ?? '';
-  return !!process.env['REVIEW_LOGIN_PHONE'] && phone === process.env['REVIEW_LOGIN_PHONE'] && /^\d{6}$/.test(code) ? code : null;
 }
 
 @Injectable()
