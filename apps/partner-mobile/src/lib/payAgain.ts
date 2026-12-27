@@ -13,6 +13,7 @@ export const isUncertain = (err: unknown): err is PaymentUncertainError => err i
 
 // Payments the payment window reported as made and the server has not confirmed yet, by store order or dues.
 // Kept on the phone, so closing the page or the app cannot turn "check again" back into "pay again".
+type Payer = { contact: string; email: string; name: string };
 interface Paid { paymentId: string; method: 'upi' | 'card'; proof: ProviderPayment }
 const PAID_KEY = 'wag_partner_unconfirmed_payments';
 let paidList: Record<string, Paid> | null = null;
@@ -47,11 +48,11 @@ async function confirmPaid<T>(key: string, paid: Paid, confirm: (paid: Paid) => 
   throw new PaymentUncertainError();
 }
 
-async function pay<T>(key: string, method: Paid['method'], description: string, createOrder: () => Promise<{ paymentId: string; amount: number; providerOrderId: string; keyId: string | null }>, confirm: (paid: Paid) => Promise<T>): Promise<T> {
+async function pay<T>(key: string, method: Paid['method'], description: string, createOrder: () => Promise<{ paymentId: string; amount: number; providerOrderId: string; keyId: string | null; payer?: Payer }>, confirm: (paid: Paid) => Promise<T>): Promise<T> {
   const already = (await unconfirmed())[key];
   if (already) return confirmPaid(key, already, confirm);
   const order = await createOrder();
-  const proof = await payWithProvider({ keyId: order.keyId, providerOrderId: order.providerOrderId, amountInr: order.amount, description });
+  const proof = await payWithProvider({ keyId: order.keyId, providerOrderId: order.providerOrderId, amountInr: order.amount, description, payer: order.payer });
   const paid: Paid = { paymentId: order.paymentId, method, proof };
   await remember(key, paid);
   return confirmPaid(key, paid, confirm);
@@ -64,7 +65,7 @@ async function pay<T>(key: string, method: Paid['method'], description: string, 
 export const payForStoreOrder = (order: { id: string; orderNumber?: string }, method: 'upi' | 'card' = 'upi') =>
   pay(
     `order:${order.id}`, method, `Order ${order.orderNumber ?? ''}`.trim(),
-    async () => { const o = await wagApi.payments.createStoreOrderPayment(order.id); return { paymentId: o.payment.id, amount: Number(o.payment.amount), providerOrderId: o.providerOrderId, keyId: o.keyId }; },
+    async () => { const o = await wagApi.payments.createStoreOrderPayment(order.id); return { paymentId: o.payment.id, amount: Number(o.payment.amount), providerOrderId: o.providerOrderId, keyId: o.keyId, payer: o.payer }; },
     (paid) => wagApi.payments.confirm(paid.paymentId, { method: paid.method, providerPaymentId: paid.proof.providerPaymentId, signature: paid.proof.signature }),
   );
 
@@ -72,6 +73,6 @@ export const payForStoreOrder = (order: { id: string; orderNumber?: string }, me
 export const payDues = (userId: string) =>
   pay(
     `dues:${userId}`, 'upi', 'Wag & Tails commission dues',
-    async () => { const o = await wagApi.partner.createDuesOrder(); return { paymentId: o.commissionPaymentId, amount: o.amount, providerOrderId: o.providerOrderId, keyId: o.keyId }; },
+    async () => { const o = await wagApi.partner.createDuesOrder(); return { paymentId: o.commissionPaymentId, amount: o.amount, providerOrderId: o.providerOrderId, keyId: o.keyId, payer: o.payer }; },
     (paid) => wagApi.partner.confirmDuesPayment({ commissionPaymentId: paid.paymentId, providerPaymentId: paid.proof.providerPaymentId, signature: paid.proof.signature }),
   );

@@ -119,6 +119,9 @@ export function mapWpConfig(cfg: WpConfig): MappedConfig {
 
   const walkPlans: MappedWalkPlan[] = [];
   for (const w of cfg.walkPlans ?? []) {
+    // The website also sells walk subscriptions ("Monthly Plan (Once a Day 30mins)", ₹4,000). Their price is for a whole
+    // month, so it must never become the price of one 30-minute walk in the app.
+    if (/month|week|year|annual|subscription|daily|days?\b|package/i.test(str(w?.name))) { warnings.push(`Walk plan "${str(w?.name)}" is a subscription, not one walk; not used in the app`); continue; }
     const mins = num(/(\d+)/.exec(`${str(w?.name)} ${str(w?.id)}`)?.[1]);
     const price = num(w?.price);
     if (!mins || mins <= 0 || price === null || price <= 0) { warnings.push(`Walk plan "${str(w?.name) || str(w?.id)}" has no length in minutes or no price; skipped`); continue; }

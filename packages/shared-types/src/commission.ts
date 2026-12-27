@@ -90,6 +90,7 @@ export interface EarningsJobsPage {
 export interface DuesPayOrder {
   commissionPaymentId: string;
   providerOrderId: string;
+  payer?: { contact: string; email: string; name: string };
   amount: number;
   /** Provider public key for the checkout SDK; null with the development mock provider. */
   keyId: string | null;

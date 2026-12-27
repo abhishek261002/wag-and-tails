@@ -9,7 +9,8 @@ interface PayInput {
   providerOrderId: string;
   amountInr: number;
   description: string;
-  prefill?: { email?: string; contact?: string; name?: string };
+  /** The signed-in person's own details, sent by the server with each payment. */
+  payer?: { contact: string; email: string; name: string };
 }
 
 /**
@@ -35,7 +36,9 @@ export async function payWithProvider(input: PayInput): Promise<ProviderPayment>
     order_id: input.providerOrderId,
     name: 'Wag & Tails',
     description: input.description,
-    prefill: input.prefill,
+    // Always this account's number: Razorpay otherwise asks for one and offers it again to the next account on the phone.
+    ...(input.payer?.contact ? { prefill: input.payer, readonly: { contact: true } } : {}),
+    remember_customer: false,
     theme: { color: '#5B3A29' },
   });
   return { providerPaymentId: res.razorpay_payment_id, signature: res.razorpay_signature };

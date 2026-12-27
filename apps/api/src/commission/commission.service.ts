@@ -449,7 +449,7 @@ export class CommissionService {
     if (!Number.isFinite(pay) || pay < 1 || pay > due) throw new BadRequestException(`Enter an amount between ₹1 and ₹${due}`);
     const { orderId } = await this.payments.createProviderOrder(pay, `dues_${partnerId.slice(0, 8)}`);
     const cp = await this.prisma.commissionPayment.create({ data: { partnerId, amount: pay, providerOrderId: orderId } });
-    return { commissionPaymentId: cp.id, providerOrderId: orderId, amount: pay, keyId: this.payments.publicKey };
+    return { commissionPaymentId: cp.id, providerOrderId: orderId, amount: pay, keyId: this.payments.publicKey, payer: await this.payments.payerOf(partnerId) };
   }
 
   async confirmDuesPayment(partnerId: string, input: { commissionPaymentId?: string; providerPaymentId?: string; signature?: string }) {

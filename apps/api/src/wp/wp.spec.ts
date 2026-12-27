@@ -92,6 +92,12 @@ describe('mapWpConfig', () => {
     expect(m.warnings.join(' ')).toMatch(/Long walk/);
   });
 
+  it('never takes a monthly subscription as the price of one walk', () => {
+    const live = mapWpConfig({ walkPlans: [{ id: 'a', name: 'Monthly Walk Morning & Evening 30mins each (2 Bath & Dry service Free)', price: 6000 }, { id: 'b', name: 'Monthly Plan (Once a Day 30mins ) + 2 Bath & Dry Service Free', price: 4000 }, { id: 'w30', name: '30-minute walk', price: 199 }] });
+    expect(live.walkPlans).toEqual([{ durationMinutes: 30, price: 199 }]);
+    expect(live.warnings.join(' ')).toMatch(/subscription/);
+  });
+
   it('maps reward rules with safe defaults', () => {
     expect(m.rewards).toEqual({ enabled: true, bookingRate: 10, orderRate: 0, pointValue: 1, minRedeem: 100, maxPct: 100, signupBonus: 100 });
   });

@@ -92,7 +92,13 @@ export class PaymentsService {
           data: { ...key, userId, amount, currency: 'INR', method: 'pending', status: 'pending', providerPaymentId: providerOrderId, providerOrderIds: [providerOrderId] },
         });
 
-    return { payment, providerOrderId, keyId: this.provider.publicKey };
+    return { payment, providerOrderId, keyId: this.provider.publicKey, payer: await this.payerOf(userId) };
+  }
+
+  /** Who is paying, for the payment window: it then never asks for a number, or shows the one it saw last on this phone. */
+  async payerOf(userId: string) {
+    const u = await this.prisma.user.findUnique({ where: { id: userId }, select: { phone: true, email: true, profile: { select: { firstName: true, lastName: true } } } });
+    return { contact: u?.phone ?? '', email: u?.email ?? '', name: `${u?.profile?.firstName ?? ''} ${u?.profile?.lastName ?? ''}`.trim() };
   }
 
   async confirmPayment(user: { sub: string; role: string }, paymentId: string, method: string, providerPaymentId?: string, signature?: string) {

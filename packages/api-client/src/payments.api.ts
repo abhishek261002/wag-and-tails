@@ -1,8 +1,16 @@
 import type { ApiClient } from './client.js';
 
+export interface PayerDetails {
+  contact: string;
+  email: string;
+  name: string;
+}
+
 export interface PaymentOrder {
   payment: { id: string; status: string; amount: number };
   providerOrderId: string;
+  /** The signed-in person, for the payment window. Missing from older servers. */
+  payer?: PayerDetails;
   /** Provider public key for the checkout SDK; null with the development mock provider. */
   keyId: string | null;
 }

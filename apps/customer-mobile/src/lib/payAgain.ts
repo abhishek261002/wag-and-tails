@@ -30,6 +30,7 @@ export const isUncertain = (err: unknown): err is PaymentUncertainError => err i
 
 // Payments the payment window reported as made and the server has not confirmed yet, by booking or store order.
 // Kept on the phone, so closing the page or the app cannot turn "check again" back into "pay again".
+type Payer = { contact: string; email: string; name: string };
 interface Paid { paymentId: string; method: 'upi' | 'card'; proof: ProviderPayment }
 const PAID_KEY = 'wag_unconfirmed_payments';
 let paidList: Record<string, Paid> | null = null;
@@ -64,7 +65,7 @@ async function confirmPaid(key: string, paid: Paid) {
   throw new PaymentUncertainError();
 }
 
-async function pay(key: string, method: Paid['method'], description: string, createOrder: () => Promise<{ payment: any; providerOrderId: string; keyId: string | null }>) {
+async function pay(key: string, method: Paid['method'], description: string, createOrder: () => Promise<{ payment: any; providerOrderId: string; keyId: string | null; payer?: Payer }>) {
   const already = (await unconfirmed())[key];
   if (already) return confirmPaid(key, already);
   const order = await createOrder();
@@ -73,6 +74,7 @@ async function pay(key: string, method: Paid['method'], description: string, cre
     providerOrderId: order.providerOrderId,
     amountInr: Number(order.payment.amount),
     description,
+    payer: order.payer,
   });
   const paid: Paid = { paymentId: order.payment.id, method, proof };
   await remember(key, paid);
