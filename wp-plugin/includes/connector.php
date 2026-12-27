@@ -432,12 +432,11 @@ function wt_conn_job_notify( $b, $status, $in ) {
 	if ( 'assigned' === $status ) {
 		wt_whatsapp( $b['phone'], 'groomer_assigned', array( $first, $b['id'], $name, wt_fmt_date( $b['date'] ), $b['slot'] ), sprintf( 'Hi %s, %s is your groomer for %s on %s at %s.', $first, $name, $b['id'], wt_fmt_date( $b['date'] ), $b['slot'] ) );
 	} elseif ( 'on_the_way' === $status ) {
-		$code = preg_replace( '/\D/', '', (string) ( $in['startCode'] ?? '' ) );
 		$link = (string) ( $b['job']['trackUrl'] ?? '' );
-		wt_whatsapp( $b['phone'], 'groomer_on_way', array( $first, $name, $link ? $link : '-', $code ? $code : '-' ), sprintf( 'Hi %s, %s is on the way. Track: %s. Share start code %s when they arrive.', $first, $name, $link, $code ) );
-	} elseif ( 'in_progress' === $status && ! empty( $in['endCode'] ) ) {
-		$code = preg_replace( '/\D/', '', (string) $in['endCode'] );
-		wt_whatsapp( $b['phone'], 'groom_end_code', array( $first, $code ), sprintf( 'Hi %s, grooming has started. When it is done, share end code %s with %s.', $first, $code, $name ) );
+		if ( '' === $link ) {
+			$link = home_url( '/' ); // live tracking is off: My bookings shows the code
+		}
+		wt_whatsapp( $b['phone'], 'groomer_on_way', array( $first, $name, $link ), sprintf( 'Hi %s, %s is on the way. Track them and see your start code here: %s', $first, $name, $link ) );
 	}
 }
 

@@ -57,6 +57,10 @@ export class TrackController {
       position: moving && p?.currentLat != null ? { lat: p.currentLat, lng: p.currentLng, at: p.lastSeenAt } : null,
       home: ACTIVE.includes(b.status) && b.address && b.address.lat !== 0 ? { lat: b.address.lat, lng: b.address.lng } : null,
       etaMins,
+      // The number the customer gives the groomer. This page is where people without the app find it: the WhatsApp
+      // message only carries the link, because Meta refuses templates that hand over a code (Dec 2026).
+      code: moving || b.status === 'arrived' ? b.startOtp && { kind: 'start', value: b.startOtp }
+        : b.status === 'in_progress' ? b.endOtp && { kind: 'end', value: b.endOtp } : null,
     };
   }
 
@@ -88,15 +92,16 @@ h1{font-size:18px;margin:4px 0 12px;color:var(--brand)}@media (prefers-color-sch
 .ph{width:56px;height:56px;border-radius:50%;object-fit:cover;background:var(--line)}
 .btn{display:inline-block;margin-top:10px;padding:10px 16px;border-radius:999px;background:var(--brand);color:#fff;text-decoration:none;font-weight:600}
 #map{height:320px;border-radius:16px;border:1px solid var(--line);display:none;margin-bottom:12px}
+.code{font-size:40px;font-weight:800;letter-spacing:10px;color:var(--accent);margin:6px 0}
 .steps{display:flex;gap:6px;margin-top:12px}.steps span{flex:1;height:6px;border-radius:3px;background:var(--line)}.steps span.on{background:var(--accent)}
 </style></head><body><div class="wrap">
 <h1>Wag &amp; Tails · Grooming</h1>
 <div class="card"><div class="muted" id="ref"></div><div class="status" id="label">Loading…</div><div class="eta" id="eta"></div>
 <div class="steps"><span></span><span></span><span></span><span></span><span></span></div></div>
+<div class="card" id="code" style="display:none"><div style="font-weight:700" id="ctitle"></div><div class="code" id="cval"></div><div class="muted" id="chelp"></div></div>
 <div id="map"></div>
 <div class="card" id="groomer" style="display:none"><div class="row"><img class="ph" id="gph" alt=""><div><div id="gname" style="font-weight:700"></div><div class="muted" id="grate"></div></div></div><a class="btn" id="gcall" style="display:none">Call groomer</a></div>
 <div class="card muted" id="when"></div>
-<p class="muted">Share your start code with the groomer only when they arrive at your door.</p>
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -111,6 +116,8 @@ function draw(d){
  if(d.groomer){el('groomer').style.display='block';el('gname').textContent=d.groomer.name;el('grate').textContent=d.groomer.rating?('★ '+d.groomer.rating.toFixed(1)):'';
   if(d.groomer.photo){el('gph').src=d.groomer.photo}else{el('gph').style.visibility='hidden'}
   if(d.groomer.phone){el('gcall').href='tel:'+d.groomer.phone;el('gcall').style.display='inline-block'}else{el('gcall').style.display='none'}}
+ var c=d.code;el('code').style.display=c?'block':'none';
+ if(c){el('cval').textContent=c.value;el('ctitle').textContent=c.kind==='end'?'Your end code':'Your start code';el('chelp').textContent=c.kind==='end'?'Give this to your groomer only when the groom is finished and you are happy.':'Give this to your groomer only when they are at your door.'}
  if(d.position&&window.L){el('map').style.display='block';
   if(!map){map=L.map('map');L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map)}
   var p=[d.position.lat,d.position.lng];if(!me){me=L.circleMarker(p,{radius:9,color:'#F28C28',fillOpacity:.9}).addTo(map)}else{me.setLatLng(p)}
