@@ -1,27 +1,26 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, Alert } from 'react-native';
+import { router, useLocalSearchParams } from 'expo-router';
+import { SafeAreaView } from '../../../src/components/Screen';
 import { PetAvatar, Card, Icon, ListState, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
 import { loadBookingConfig } from '../../../src/lib/website';
+import { useCached } from '../../../src/lib/cached';
+import { warmPackages } from '../../../src/lib/groomingSteps';
 import type { Pet } from '@wag/shared-types';
 import { goBack } from '../../../src/lib/nav';
 
 export default function SelectPetScreen() {
   const { petId: preselected } = useLocalSearchParams<{ petId?: string }>();
-  const [pets, setPets] = useState<Pet[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  // Asked again on every return, so a pet added from here shows up straight away.
+  const { data: pets, failed, refresh: load } = useCached('pets', () => wagApi.pets.list(), { persist: true });
+  const [busy, setBusy] = useState<string | null>(null);
   const { updateGroomingDraft } = useBookingStore();
 
-  const load = useCallback(() => {
-    setFailed(false);
-    wagApi.pets.list().then(setPets).catch(() => setFailed(true));
-  }, []);
-  // On every return, so a pet added from here shows up straight away.
-  useFocusEffect(load);
+  // Which steps follow depends on the website's set-up: have it ready before a pet is tapped.
+  useEffect(() => { loadBookingConfig().catch(() => {}); }, []);
 
   // Auto-advance if petId pre-selected
   // Once only: coming back to this screen must not jump forward again.
@@ -34,9 +33,25 @@ export default function SelectPetScreen() {
   }, [preselected, pets]);
 
   const selectPet = async (pet: Pet) => {
-    updateGroomingDraft({ petId: pet.id, pet, assignmentMode: 'any', requestedPartnerId: null, requestedPartnerName: null, requestedPartnerDiscountPct: null, usePoints: false });
+    if (busy) return;
+    const other = useBookingStore.getState().groomingDraft.petId !== pet.id;
+    updateGroomingDraft({
+      // Another pet: nothing written or chosen for the last one may follow along.
+      ...(other ? { notes: '', packageId: null, package: null, addOnIds: [], addOns: [], couponCode: null, discount: 0, scheduledAt: null } : {}),
+      petId: pet.id, pet, assignmentMode: 'any', requestedPartnerId: null, requestedPartnerName: null, requestedPartnerDiscountPct: null, usePoints: false,
+    });
     // With the website connected, prices and free times depend on the city, so the address comes first.
-    const cfg = await loadBookingConfig();
+    setBusy(pet.id);
+    let cfg;
+    try {
+      cfg = await loadBookingConfig();
+    } catch {
+      Alert.alert('Could not reach the server', 'Check your connection and try again.');
+      return;
+    } finally {
+      setBusy(null);
+    }
+    if (!cfg.connected) warmPackages(pet.id);
     router.push(cfg.connected ? '/booking/grooming/select-address' : '/booking/grooming/select-package');
   };
 
@@ -75,7 +90,7 @@ export default function SelectPetScreen() {
                 </View>
               )}
             </View>
-            <Icon name="chev" size={20} color={colors.textDisabled} />
+            {busy === pet.id ? <ActivityIndicator size="small" color={colors.brandBrown} /> : <Icon name="chev" size={20} color={colors.textDisabled} />}
           </TouchableOpacity>
         )}
         ListEmptyComponent={

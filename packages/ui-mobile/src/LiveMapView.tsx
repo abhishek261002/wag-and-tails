@@ -32,28 +32,6 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
   const cameraRef = useRef<CameraRef>(null);
   const style = useMemo(() => getMapStyle(), []);
 
-  // The marker glides to each new fix instead of jumping, so movement looks continuous.
-  const [shown, setShown] = useState<{ lat: number; lng: number } | null>(partner ? { lat: partner.lat, lng: partner.lng } : null);
-  const shownRef = useRef(shown);
-  const rafRef = useRef<number | null>(null);
-  useEffect(() => {
-    if (!partner) { shownRef.current = null; setShown(null); return; }
-    const from = shownRef.current;
-    const to = { lat: partner.lat, lng: partner.lng };
-    if (!from) { shownRef.current = to; setShown(to); return; }
-    const start = Date.now();
-    const tick = () => {
-      const t = Math.min(1, (Date.now() - start) / MOVE_MS);
-      const cur = { lat: from.lat + (to.lat - from.lat) * t, lng: from.lng + (to.lng - from.lng) * t };
-      shownRef.current = cur;
-      setShown(cur);
-      rafRef.current = t < 1 ? requestAnimationFrame(tick) : null;
-    };
-    if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
-    rafRef.current = requestAnimationFrame(tick);
-    return () => { if (rafRef.current != null) cancelAnimationFrame(rafRef.current); };
-  }, [partner?.lat, partner?.lng]);
-
   // Frame both ends, unless we are following the partner around in navigation mode.
   useEffect(() => {
     if (follow || !cameraRef.current) return;
@@ -151,15 +129,7 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
             <View><Icon name="pin" size={34} color={colors.error} /></View>
           </Marker>
         )}
-        {partner && shown && (
-          <Marker id="wag-partner" lngLat={[shown.lng, shown.lat]} anchor="center">
-            {partnerPhotoUrl && !follow ? (
-              <View style={styles.photoRing}><Image source={{ uri: partnerPhotoUrl }} style={styles.photo} /></View>
-            ) : (
-              <View style={follow ? styles.followDot : styles.partnerBadge}>{!follow && <Icon name="paw" size={18} color={colors.brandBrown} />}</View>
-            )}
-          </Marker>
-        )}
+        {partner && <PartnerMarker partner={partner} follow={follow} photoUrl={partnerPhotoUrl} />}
       </Map>
       {(etaSeconds != null || distanceKm != null) && (
         <View style={styles.distancePill}>
@@ -169,6 +139,39 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
         </View>
       )}
     </View>
+  );
+}
+
+/** By itself, so gliding redraws only the marker and not the whole map with its lines. */
+function PartnerMarker({ partner, follow, photoUrl }: { partner: { lat: number; lng: number }; follow: boolean; photoUrl?: string | null }) {
+  // The marker glides to each new fix instead of jumping, so movement looks continuous.
+  const [shown, setShown] = useState({ lat: partner.lat, lng: partner.lng });
+  const shownRef = useRef(shown);
+  const rafRef = useRef<number | null>(null);
+  useEffect(() => {
+    const from = shownRef.current;
+    const to = { lat: partner.lat, lng: partner.lng };
+    if (from.lat === to.lat && from.lng === to.lng) return;
+    const start = Date.now();
+    const tick = () => {
+      const t = Math.min(1, (Date.now() - start) / MOVE_MS);
+      const cur = { lat: from.lat + (to.lat - from.lat) * t, lng: from.lng + (to.lng - from.lng) * t };
+      shownRef.current = cur;
+      setShown(cur);
+      rafRef.current = t < 1 ? requestAnimationFrame(tick) : null;
+    };
+    if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(tick);
+    return () => { if (rafRef.current != null) cancelAnimationFrame(rafRef.current); };
+  }, [partner.lat, partner.lng]);
+  return (
+    <Marker id="wag-partner" lngLat={[shown.lng, shown.lat]} anchor="center">
+      {photoUrl && !follow ? (
+        <View style={styles.photoRing}><Image source={{ uri: photoUrl }} style={styles.photo} /></View>
+      ) : (
+        <View style={follow ? styles.followDot : styles.partnerBadge}>{!follow && <Icon name="paw" size={18} color={colors.brandBrown} />}</View>
+      )}
+    </Marker>
   );
 }
 

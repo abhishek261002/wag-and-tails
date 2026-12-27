@@ -124,7 +124,9 @@ export class ApiClient {
     if (axios.isAxiosError(error)) {
       const data = error.response?.data;
       return {
-        message: (typeof data?.message === 'string' ? data.message : null) ?? error.message ?? 'Network error',
+        // People read this. Without an answer axios only offers "Network Error" or "timeout of 30000ms exceeded".
+        message: (typeof data?.message === 'string' ? data.message : null)
+          ?? (error.response ? 'Something went wrong. Please try again.' : 'Could not reach the server. Check your connection and try again.'),
         statusCode: error.response?.status ?? 0,
         errors: data?.errors ?? null,
         // Machine-readable reason (SLOT_TAKEN, PRICE_CHANGED, PARTNER_NOT_AVAILABLE …). Screens also read it as

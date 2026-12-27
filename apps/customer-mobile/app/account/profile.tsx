@@ -1,14 +1,15 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, KeyboardAvoidingView, Platform, ActivityIndicator, Image,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import * as ImagePicker from 'expo-image-picker';
-import { Button, DateField, Icon, Input, showToast } from '@wag/ui-mobile';
+import { Skeleton, Button, DateField, Icon, Input, showToast } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
+import { peekCached } from '../../src/lib/cached';
 
 interface Form { fullName: string; email: string; dob: string }
 
@@ -40,13 +41,16 @@ export default function ProfileScreen() {
     setAvatar(me?.profile?.avatarUrl ?? null);
   };
 
+  const typing = useRef(false);
+  useState(() => { const me = peekCached<any>('me'); if (me) { apply(me); setLoaded(true); } });
   useFocusEffect(useCallback(() => {
     let cancelled = false;
-    wagApi.users.me().then((me) => { if (!cancelled) { apply(me); setLoaded(true); } }).catch(() => { if (!cancelled) setLoaded(true); });
+    wagApi.users.me().then((me) => { if (!cancelled) { if (!typing.current) apply(me); setLoaded(true); } }).catch(() => { if (!cancelled) setLoaded(true); });
     return () => { cancelled = true; };
   }, []));
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => { setForm((f) => ({ ...f, [k]: v })); setErrors((e) => ({ ...e, [k]: undefined })); };
+  typing.current = form.fullName !== saved.fullName || form.email !== saved.email || form.dob !== saved.dob;
   const dirty = form.fullName !== saved.fullName || form.email !== saved.email || form.dob !== saved.dob;
 
   const validate = () => {
@@ -108,7 +112,7 @@ export default function ProfileScreen() {
         </View>
 
         {!loaded ? (
-          <ActivityIndicator style={{ marginTop: spacing[10] }} color={colors.brandBrown} />
+          <View style={{ paddingHorizontal: spacing[5], paddingTop: spacing[4] }}><Skeleton kind="rows" what="your details" /></View>
         ) : (
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <View style={styles.avatarWrap}>

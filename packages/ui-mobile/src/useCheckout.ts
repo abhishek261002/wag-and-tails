@@ -26,6 +26,8 @@ interface Options<Q extends CheckoutQuote> {
   lines: CartLine[];
   /** True while cart changes are still on their way to the server. */
   saving: boolean;
+  /** The addresses the phone already knows, so the page opens with one in place while the real list loads. */
+  initialAddresses?: CheckoutAddress[];
   /** An applied coupon stopped being valid (for example after the cart changed). */
   onCouponDropped?: (code: string, reason: string) => void;
 }
@@ -36,6 +38,8 @@ const refusal = (quote: CheckoutQuote, code: string): string => {
   return listed && !listed.eligible ? offerBlocker(listed) : quote.couponError;
 };
 
+const firstChoice = (list: CheckoutAddress[]) => (list.find((a) => a.isDefault) ?? list[0])?.id ?? null;
+
 const messageOf = (err: any): string => {
   const message = err?.response?.data?.message ?? err?.message;
   return typeof message === 'string' && message ? message : 'Could not work out the total. Please try again.';
@@ -45,13 +49,15 @@ const messageOf = (err: any): string => {
  * What a checkout screen needs: the saved addresses and the chosen one, and the shop's price for that address, cart
  * and coupon. A price is only handed out while it still matches all three, so an old total is never charged.
  */
-export function useCheckout<Q extends CheckoutQuote>({ loadAddresses, getQuote, lines, saving, onCouponDropped }: Options<Q>) {
+export function useCheckout<Q extends CheckoutQuote>({ loadAddresses, getQuote, lines, saving, initialAddresses, onCouponDropped }: Options<Q>) {
   const calls = useRef({ loadAddresses, getQuote, onCouponDropped });
   calls.current = { loadAddresses, getQuote, onCouponDropped };
 
-  const [addresses, setAddresses] = useState<CheckoutAddress[] | null>(null);
+  const [addresses, setAddresses] = useState<CheckoutAddress[] | null>(initialAddresses ?? null);
   const [addressesFailed, setAddressesFailed] = useState(false);
-  const [addressId, setAddressId] = useState<string | null>(null);
+  const [addressId, setAddressId] = useState<string | null>(() => firstChoice(initialAddresses ?? []));
+  // Until the customer picks one, the first real list decides: the remembered one may have an old default.
+  const picked = useRef(false);
   const known = useRef<Set<string> | null>(null);
 
   /** Call whenever the screen comes into view: an address added meanwhile is picked straight away. */
@@ -65,8 +71,8 @@ export function useCheckout<Q extends CheckoutQuote>({ loadAddresses, getQuote, 
       setAddressesFailed(false);
       setAddressId((current) => {
         if (added.length) return added[added.length - 1]!.id;
-        if (current && list.some((a) => a.id === current)) return current;
-        return (list.find((a) => a.isDefault) ?? list[0])?.id ?? null;
+        if (current && (before || picked.current) && list.some((a) => a.id === current)) return current;
+        return firstChoice(list);
       });
     } catch {
       setAddressesFailed(true);
@@ -140,17 +146,22 @@ export function useCheckout<Q extends CheckoutQuote>({ loadAddresses, getQuote, 
     refreshQuote();
   };
 
+  const quoting = !!addressId && !!lines.length && !quote && !quoteError;
+  const selectAddress = (id: string) => { picked.current = true; setAddressId(id); };
+
   return {
     addresses,
     addressesFailed,
     address: addresses?.find((a) => a.id === addressId) ?? null,
-    selectAddress: setAddressId,
+    selectAddress,
     reloadAddresses,
     quote,
-    /** The listed coupons stay on screen while the same cart is priced again (after removing a coupon). */
-    offers: (result && result.base === base ? result.quote.offers : undefined) ?? [],
+    /** The last price, kept on screen while a new one is worked out. Never charge this: use `quote`. */
+    shownQuote: quote ?? (quoting && result ? result.quote : null),
+    /** The listed coupons stay on screen while the order is priced again. */
+    offers: (result && (result.base === base || quoting) ? result.quote.offers : undefined) ?? [],
     quoteError,
-    quoting: !!addressId && !!lines.length && !quote && !quoteError,
+    quoting,
     refreshQuote,
     coupon,
     applying,

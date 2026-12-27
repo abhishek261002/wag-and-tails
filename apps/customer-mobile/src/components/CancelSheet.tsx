@@ -1,9 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Linking } from 'react-native';
 import type { CancelQuote, CancellationPolicyText } from '@wag/api-client';
-import { BottomSheet, Button, Icon, SUPPORT_CONTACT } from '@wag/ui-mobile';
+import { Bone, Bones, BottomSheet, Button, Icon, Loaded, SUPPORT_CONTACT } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../lib/api';
+import { peekCached, putCached } from '../lib/cached';
+import { Chosen } from './OptionRow';
+import { TextBone } from './TextBone';
 
 /**
  * Everything about cancelling lives in these drawers, so the booking page itself stays clean:
@@ -35,12 +38,13 @@ function Verdict({ tone, headline, body }: { tone: Tone; headline: string; body:
 
 /** The policy text, fetched once. */
 export function usePolicy(active: boolean) {
-  const [policy, setPolicy] = useState<CancellationPolicyText | null>(null);
+  const [policy, setPolicy] = useState<CancellationPolicyText | null>(() => peekCached<CancellationPolicyText>('cancellation-policy') ?? null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (!active || policy) return;
     let alive = true;
-    wagApi.bookings.cancellationPolicy().then((p) => alive && setPolicy(p)).catch(() => alive && setFailed(true));
+    setFailed(false);
+    wagApi.bookings.cancellationPolicy().then((p) => { putCached('cancellation-policy', p); if (alive) setPolicy(p); }).catch(() => alive && setFailed(true));
     return () => { alive = false; };
   }, [active, policy]);
   return { policy, failed };
@@ -48,10 +52,9 @@ export function usePolicy(active: boolean) {
 
 export function PolicyBody({ policy, failed }: { policy: CancellationPolicyText | null; failed: boolean }) {
   if (failed) return <Text style={styles.policyText}>We could not load the policy. Please check your connection and try again.</Text>;
-  if (!policy) return <Text style={styles.policyText}>Loading…</Text>;
   return (
-    <View>
-      {policy.sections.map((s) => (
+    <Loaded ready={!!policy} placeholder={<PolicyBones />}>
+      {policy?.sections.map((s) => (
         <View key={s.title} style={{ marginTop: spacing[4] }}>
           <Text style={styles.policyHead}>{s.title}</Text>
           {s.lines.map((l) => (
@@ -62,7 +65,20 @@ export function PolicyBody({ policy, failed }: { policy: CancellationPolicyText 
           ))}
         </View>
       ))}
-    </View>
+    </Loaded>
+  );
+}
+
+function PolicyBones() {
+  return (
+    <Bones what="the policy">
+      {[0, 1, 2].map((i) => (
+        <View key={i} style={{ marginTop: spacing[4] }}>
+          <TextBone style={styles.policyHead} w="50%" />
+          <View style={{ gap: 8, marginTop: spacing[2] }}><Bone w="95%" h={12} /><Bone w="88%" h={12} /><Bone w="60%" h={12} /></View>
+        </View>
+      ))}
+    </Bones>
   );
 }
 
@@ -101,20 +117,29 @@ interface CancelSheetProps {
   quote: CancelQuote | null;
   /** 'booking' or 'walk', for the title. */
   noun?: string;
+  /** What is already known says only the team can cancel this: the drawer opens at that size from the start. */
+  teamOnly?: boolean;
   onClose: () => void;
   onConfirm: (reason: string) => Promise<void> | void;
 }
 
 /** The cancel drawer: charge or free, refund, required reason, confirm. */
-export function CancelSheet({ visible, quote, noun = 'booking', onClose, onConfirm }: CancelSheetProps) {
+export function CancelSheet({ visible, quote: latest, noun = 'booking', teamOnly = false, onClose, onConfirm }: CancelSheetProps) {
   const [reason, setReason] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (visible) { setReason(null); setBusy(false); } }, [visible]);
 
-  // The app cannot cancel in this state: only the team can.
-  if (quote && !quote.canCancel) {
-    return <TeamSheet visible={visible} title={`Cancel this ${noun}?`} headline={quote.headline} body={quote.body} onClose={onClose} />;
-  }
+  // While the drawer slides away it keeps what it said, instead of going back to its placeholder.
+  const kept = useRef(latest);
+  if (visible) kept.current = latest;
+  const quote = kept.current;
+  // Its height is decided when it opens and stays, whatever the answer turns out to be.
+  const short = useRef(teamOnly);
+  const wasVisible = useRef(false);
+  if (visible && !wasVisible.current) short.current = teamOnly;
+  wasVisible.current = visible;
+  // The app cannot cancel in this state: only the team can. The same drawer says so, so nothing closes and reopens.
+  const team = quote ? !quote.canCancel : short.current;
 
   const tone: Tone = quote?.outcome === 'fee' ? 'charge' : 'free';
   const confirm = async () => {
@@ -124,13 +149,17 @@ export function CancelSheet({ visible, quote, noun = 'booking', onClose, onConfi
   };
 
   return (
-    <BottomSheet visible={visible} onDismiss={onClose} snapPoints="90%">
+    <BottomSheet visible={visible} onDismiss={onClose} snapPoints={short.current ? '70%' : '90%'}>
       <View style={{ flex: 1 }}>
         <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
           <Text style={styles.title}>Cancel this {noun}?</Text>
-          {!quote ? (
-            <Text style={styles.verdictBody}>Checking the cancellation details…</Text>
-          ) : (
+          <Loaded ready={!!quote} placeholder={<QuoteBones team={team} />}>
+          {quote && !quote.canCancel ? (
+            <>
+              <Verdict tone="team" headline={quote.headline} body={quote.body} />
+              <PolicyLink />
+            </>
+          ) : quote ? (
             <>
               <Verdict tone={tone} headline={quote.headline} body={quote.body} />
               {quote.lines.length > 0 && (
@@ -166,21 +195,59 @@ export function CancelSheet({ visible, quote, noun = 'booking', onClose, onConfi
                   const on = r === reason;
                   return (
                     <TouchableOpacity key={r} onPress={() => setReason(r)} style={[styles.reason, on && styles.reasonOn]} accessibilityRole="radio" accessibilityState={{ selected: on }}>
-                      <View style={[styles.radio, on && styles.radioOn]}>{on ? <View style={styles.radioDot} /> : null}</View>
+                      <View style={[styles.radio, on && styles.radioOn]}><Chosen on={on} style={styles.radioDot} /></View>
                       <Text style={[styles.reasonText, on && { fontWeight: '800' }]}>{r}</Text>
                     </TouchableOpacity>
                   );
                 })}
               </View>
             </>
-          )}
+          ) : null}
+          </Loaded>
         </ScrollView>
-        <View style={styles.footer}>
+        {team ? <TeamButtons /> : <View style={styles.footer}>
           <Button variant="outline" onPress={onClose} style={{ flex: 1 }}>Keep {noun}</Button>
           <Button variant="destructive" onPress={confirm} loading={busy} disabled={!quote || !reason} style={{ flex: 1.4 }}>Cancel {noun}</Button>
-        </View>
+        </View>}
       </View>
     </BottomSheet>
+  );
+}
+
+function TeamButtons() {
+  return (
+    <View style={styles.footerCol}>
+      <Button fullWidth onPress={() => Linking.openURL(SUPPORT_CONTACT.phoneUrl)} leftIcon={<Icon name="phone" size={16} color={colors.white} />}>Call our team</Button>
+      <Button variant="outline" fullWidth onPress={() => Linking.openURL(SUPPORT_CONTACT.whatsappUrl)} leftIcon={<Icon name="chat" size={16} color={colors.brandBrown} />} style={{ marginTop: spacing[2] }}>WhatsApp us</Button>
+    </View>
+  );
+}
+
+/** The drawer's layout while the server works out what cancelling costs. */
+function QuoteBones({ team }: { team: boolean }) {
+  return (
+    <Bones what="the cancellation details">
+      <View style={[styles.verdict, { backgroundColor: colors.biscuitLighter }]}>
+        <Bone w={22} h={22} r={11} style={{ marginTop: 1 }} />
+        <View style={{ flex: 1 }}><TextBone style={styles.verdictTitle} w="60%" /><TextBone style={styles.verdictBody} w="95%" /><TextBone style={[styles.verdictBody, { marginTop: 0 }]} w="70%" /></View>
+      </View>
+      {!team && (
+        <>
+          <View style={styles.bill}>
+            {[0, 1, 2].map((i) => (
+              <View key={i} style={styles.billRow}><TextBone style={styles.billLabel} w={110} /><TextBone style={styles.billValue} w={60} /></View>
+            ))}
+          </View>
+          <View style={styles.policyRow}><TextBone style={styles.policyLink} w={130} /></View>
+          <TextBone style={[styles.ask, { marginBottom: 0 }]} w={190} />
+          <View style={{ gap: spacing[2], marginTop: spacing[3] }}>
+            {[0, 1, 2, 3].map((i) => (
+              <View key={i} style={styles.reason}><Bone w={20} h={20} r={10} /><TextBone style={styles.reasonText} w={i % 2 ? '45%' : '60%'} /></View>
+            ))}
+          </View>
+        </>
+      )}
+    </Bones>
   );
 }
 
@@ -202,10 +269,7 @@ export function TeamSheet({ visible, title, headline, body, onClose }: TeamSheet
           <Verdict tone="team" headline={headline} body={body} />
           <PolicyLink />
         </ScrollView>
-        <View style={styles.footerCol}>
-          <Button fullWidth onPress={() => Linking.openURL(SUPPORT_CONTACT.phoneUrl)} leftIcon={<Icon name="phone" size={16} color={colors.white} />}>Call our team</Button>
-          <Button variant="outline" fullWidth onPress={() => Linking.openURL(SUPPORT_CONTACT.whatsappUrl)} leftIcon={<Icon name="chat" size={16} color={colors.brandBrown} />} style={{ marginTop: spacing[2] }}>WhatsApp us</Button>
-        </View>
+        <TeamButtons />
       </View>
     </BottomSheet>
   );

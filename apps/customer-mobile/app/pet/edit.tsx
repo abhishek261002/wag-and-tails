@@ -4,12 +4,13 @@ import {
   TextInput, Alert, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { Button, Input, BottomSheet, DateField, Icon, PageState, showToast, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { BREEDS_BY_SPECIES, CORE_VACCINES_BY_SPECIES, DEFAULT_VACCINE_BY_SPECIES, SPECIES_LABEL } from '@wag/shared-types';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
+import { peekCached } from '../../src/lib/cached';
 
 const todayIso = () => {
   const d = new Date();
@@ -18,7 +19,7 @@ const todayIso = () => {
 
 export default function EditPetScreen() {
   const { id: petId } = useLocalSearchParams<{ id: string }>();
-  const [pet, setPet] = useState<any>(null);
+  const [pet, setPet] = useState<any>(() => peekCached(`pet:${petId}`) ?? null);
   const [saving, setSaving] = useState(false);
   const [breedOpen, setBreedOpen] = useState(false);
   const [breedSearch, setBreedSearch] = useState('');
@@ -33,7 +34,8 @@ export default function EditPetScreen() {
     setFailed(false);
     wagApi.pets.get(petId).then(setPet).catch(() => setFailed(true));
   }, [petId]);
-  useEffect(() => { load(); }, [load]);
+  // The pet's page has just asked the server; a second answer here could overwrite what is being typed.
+  useEffect(() => { if (!pet) load(); }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Pets with no vaccination answer yet can add one here (optional).
   const needsVaccination = pet?.vaccinationStatus === 'unknown';
@@ -81,7 +83,7 @@ export default function EditPetScreen() {
           <View style={{ width: 50 }} />
         </View>
 
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
           <Field label="Name" value={pet.name} onChange={(v) => setPet({ ...pet, name: v })} />
           <View style={styles.field}>
             <Text style={styles.fieldLabel}>{SPECIES_LABEL[pet.species as 'dog' | 'cat'] ?? 'Pet'} breed</Text>

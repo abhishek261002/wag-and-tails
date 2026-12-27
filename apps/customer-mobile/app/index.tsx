@@ -1,22 +1,9 @@
 import { Redirect } from 'expo-router';
 import { useAuthStore } from '../src/store/auth.store';
-import { View, ActivityIndicator } from 'react-native';
-import { colors } from '@wag/design-tokens';
 
+/** The opening screen covers the app until it is known who is signed in, so there is nothing to show here. */
 export default function Index() {
   const { isAuthenticated, isLoading } = useAuthStore();
-
-  if (isLoading) {
-    return (
-      <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.canvas }}>
-        <ActivityIndicator size="large" color={colors.brandBrown} />
-      </View>
-    );
-  }
-
-  if (isAuthenticated) {
-    return <Redirect href="/(tabs)/home" />;
-  }
-
-  return <Redirect href="/(auth)/login" />;
+  if (isLoading) return null;
+  return <Redirect href={isAuthenticated ? '/(tabs)/home' : '/(auth)/login'} />;
 }

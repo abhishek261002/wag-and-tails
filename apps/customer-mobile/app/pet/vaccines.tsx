@@ -1,13 +1,14 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, RefreshControl } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { format } from 'date-fns';
 import { CORE_VACCINES_BY_SPECIES, summarizeVaccinations, type PetDetail } from '@wag/shared-types';
-import { BottomSheet, Button, DateField, Icon, Input } from '@wag/ui-mobile';
+import { Skeleton, BottomSheet, Button, DateField, Icon, Input } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
+import { useRemembered } from '../../src/lib/cached';
 
 const fmt = (d: string | null | undefined) => (d ? format(new Date(d), 'd MMM yyyy') : '—');
 const today = () => format(new Date(), 'yyyy-MM-dd');
@@ -15,7 +16,7 @@ const today = () => format(new Date(), 'yyyy-MM-dd');
 /** A pet's vaccination records (from the prototype's Vaccinations screen), with a sheet to add a new one. */
 export default function VaccinesScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [pet, setPet] = useState<PetDetail | null>(null);
+  const [pet, setPet] = useRemembered<PetDetail>(`pet:${id}`);
   const [error, setError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -90,7 +91,7 @@ export default function VaccinesScreen() {
 
       {!pet ? (
         error ? <TouchableOpacity onPress={load}><Text style={styles.error}>Could not load. Tap to try again.</Text></TouchableOpacity>
-              : <ActivityIndicator style={{ marginTop: spacing[10] }} color={colors.brandBrown} />
+              : <View style={{ paddingHorizontal: spacing[5], paddingTop: spacing[4] }}><Skeleton kind="rows" what="the vaccinations" /></View>
       ) : (
         <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.marigold} />} showsVerticalScrollIndicator={false}>
           {summary && (summary.state === 'overdue' || summary.state === 'due_soon') && (

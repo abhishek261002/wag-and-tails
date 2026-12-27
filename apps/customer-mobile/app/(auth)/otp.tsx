@@ -1,108 +1,103 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   View, Text, StyleSheet, TextInput, TouchableOpacity,
-  Alert, KeyboardAvoidingView, Platform,
+  Alert, Keyboard, KeyboardAvoidingView,
 } from 'react-native';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, BackArrow, Icon } from '@wag/ui-mobile';
+import { SafeAreaView } from '../../src/components/Screen';
+import { Button, BackArrow, Icon, showToast } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { useAuthStore } from '../../src/store/auth.store';
 import { goBack } from '../../src/lib/nav';
+import { warmHome } from '../../src/lib/startup';
+import { useAfterSlide } from '../../src/lib/afterSlide';
 
 const OTP_LENGTH = 6;
 
 export default function OtpScreen() {
   const { phone, mode } = useLocalSearchParams<{ phone: string; mode?: string }>();
-  const [otp, setOtp] = useState<string[]>(Array(OTP_LENGTH).fill(''));
+  const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
-  const [requestingOtp, setRequestingOtp] = useState(false);
-  const [resendTimer, setResendTimer] = useState(30);
+  const [sending, setSending] = useState<'sending' | 'sent' | 'failed'>('sending');
+  const [resendAt, setResendAt] = useState(0);
+  const [left, setLeft] = useState(0);
   const [mockOtp, setMockOtp] = useState<string | null>(null);
-  const inputs = useRef<(TextInput | null)[]>([]);
+  const [error, setError] = useState('');
+  const box = useRef<TextInput>(null);
+  /** The code last sent for checking by itself: each one is tried once, then it is the customer's button. */
+  const tried = useRef('');
+  const busy = useRef(false);
+  const slid = useAfterSlide();
   const { setTokens } = useAuthStore();
 
-  useEffect(() => {
-    if (phone) sendOtp();
-  }, []);
+  useEffect(() => { if (phone) sendOtp(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // The keyboard waits for the page to finish sliding in.
+  useEffect(() => { if (slid) box.current?.focus(); }, [slid]);
 
+  // Counted against the clock, so it is still right after a visit to WhatsApp.
   useEffect(() => {
-    if (resendTimer > 0) {
-      const t = setTimeout(() => setResendTimer((s) => s - 1), 1000);
-      return () => clearTimeout(t);
-    }
-  }, [resendTimer]);
+    const tick = () => setLeft(Math.max(0, Math.ceil((resendAt - Date.now()) / 1000)));
+    tick();
+    if (!resendAt) return;
+    const t = setInterval(tick, 500);
+    return () => clearInterval(t);
+  }, [resendAt]);
 
   const sendOtp = async () => {
-    setRequestingOtp(true);
+    setSending('sending');
+    setError('');
     try {
       const res = await wagApi.auth.requestOtp({ phone: phone! });
       // In mock mode the backend returns the OTP for testing
-      if ((res as any).otp) {
-        setMockOtp((res as any).otp);
-      }
-      setResendTimer(30);
+      if ((res as any).otp) setMockOtp((res as any).otp);
+      setSending('sent');
+      setResendAt(Date.now() + 30_000);
     } catch (err: any) {
-      Alert.alert('Code not sent', err?.statusCode === 429 ? err.message : 'Failed to send OTP. Please try again.');
-    } finally {
-      setRequestingOtp(false);
+      setSending('failed');
+      setResendAt(0);
+      setError(err?.statusCode === 429 ? err.message : 'We could not send the code. Please try again.');
     }
   };
 
-  const handleChange = (value: string, index: number) => {
-    if (value.length > 1) {
-      // Paste scenario
-      const digits = value.replace(/\D/g, '').slice(0, OTP_LENGTH);
-      const next = Array(OTP_LENGTH).fill('');
-      digits.split('').forEach((d, i) => { next[i] = d; });
-      setOtp(next);
-      inputs.current[Math.min(digits.length, OTP_LENGTH - 1)]?.focus();
-      return;
-    }
-    const next = [...otp];
-    next[index] = value;
-    setOtp(next);
-    if (value && index < OTP_LENGTH - 1) {
-      inputs.current[index + 1]?.focus();
-    }
+  const change = (value: string) => {
+    const digits = value.replace(/\D/g, '').slice(0, OTP_LENGTH);
+    setCode(digits);
+    setError('');
+    if (digits.length === OTP_LENGTH && tried.current !== digits) verify(digits);
   };
 
-  const handleKeyPress = (key: string, index: number) => {
-    if (key === 'Backspace' && !otp[index] && index > 0) {
-      inputs.current[index - 1]?.focus();
-    }
-  };
-
-  const handleVerify = async () => {
-    const code = otp.join('');
-    if (code.length < OTP_LENGTH) return;
-
+  const verify = async (digits: string) => {
+    if (digits.length < OTP_LENGTH || busy.current) return;
+    busy.current = true;
+    tried.current = digits;
     setLoading(true);
     try {
-      const res: any = await wagApi.auth.verifyOtp({ phone: phone!, otp: code });
+      const res: any = await wagApi.auth.verifyOtp({ phone: phone!, otp: digits });
       if (res.isNewUser) {
         // No account for this number yet: collect name, city and pets. register() re-verifies (and consumes) this
         // same code. Someone who chose "Log in" with a new number is told, and carries on creating an account.
-        router.push({ pathname: '/(auth)/register', params: { phone: phone!, otp: code, fromLogin: mode === 'login' ? '1' : '' } });
+        router.push({ pathname: '/(auth)/register', params: { phone: phone!, otp: digits, fromLogin: mode === 'login' ? '1' : '' } });
       } else {
         // Returning customer: the OTP check already logged them in. Someone who chose "Sign up" is told so.
         if (res.user.role !== 'customer') {
           Alert.alert('Wrong app', 'This number belongs to a service partner account. Please use the Wag & Tails Partner app.');
           return;
         }
+        Keyboard.dismiss();
         await setTokens(res.tokens.accessToken, res.tokens.refreshToken, res.user.id, res.user.role);
-        if (mode === 'signup') Alert.alert('Welcome back!', 'You already have an account with this number, so we logged you in.');
+        // Home is fetched while the button still turns, so it opens complete.
+        await warmHome(1500);
         router.replace('/(tabs)/home');
+        if (mode === 'signup') showToast('Welcome back! You already have an account, so we logged you in.');
       }
     } catch (err: any) {
-      Alert.alert(err?.statusCode === 429 ? 'Too many tries' : err?.statusCode === 403 ? 'Cannot log in' : 'Invalid OTP', err?.message ?? 'Please check the code and try again.');
+      setError(err?.message ?? 'Please check the code and try again.');
     } finally {
+      busy.current = false;
       setLoading(false);
     }
   };
-
-  const pinValue = otp.join('');
 
   // Opened without a number (reload or stale deep link): start from the login screen.
   if (!phone) return <Redirect href="/(auth)/login" />;
@@ -117,7 +112,7 @@ export default function OtpScreen() {
 
           <Text style={styles.title}>Verify your number</Text>
           <Text style={styles.subtitle}>
-            We sent a 6-digit code on WhatsApp to{'\n'}
+            {sending === 'sent' ? 'We sent a 6-digit code on WhatsApp to' : sending === 'sending' ? 'Sending a 6-digit code on WhatsApp to' : 'We could not send a code on WhatsApp to'}{'\n'}
             <Text style={styles.phone}>{phone}</Text>
           </Text>
 
@@ -127,29 +122,34 @@ export default function OtpScreen() {
             </View>
           )}
 
-          {/* OTP Input Boxes */}
+          {/* One field under six boxes: typing, pasting and filling in from the keyboard all land in the same place. */}
           <View style={styles.otpRow}>
-            {Array(OTP_LENGTH).fill(null).map((_, i) => (
-              <TextInput
-                key={i}
-                ref={(ref) => { inputs.current[i] = ref; }}
-                style={[styles.otpBox, otp[i] ? styles.otpBoxFilled : null]}
-                maxLength={OTP_LENGTH}
-                keyboardType="number-pad"
-                value={otp[i]}
-                onChangeText={(v) => handleChange(v, i)}
-                onKeyPress={({ nativeEvent }) => handleKeyPress(nativeEvent.key, i)}
-                selectTextOnFocus
-                accessibilityLabel={`OTP digit ${i + 1}`}
-              />
+            {Array.from({ length: OTP_LENGTH }, (_, i) => (
+              <View key={i} style={[styles.otpBox, (code[i] || i === code.length) && styles.otpBoxFilled, !code[i] && { backgroundColor: colors.white }]} importantForAccessibility="no-hide-descendants">
+                <Text style={styles.otpDigit}>{code[i] ?? ''}</Text>
+              </View>
             ))}
+            <TextInput
+              ref={box}
+              style={styles.otpField}
+              value={code}
+              onChangeText={change}
+              maxLength={OTP_LENGTH}
+              keyboardType="number-pad"
+              autoComplete="one-time-code"
+              textContentType="oneTimeCode"
+              caretHidden
+              accessibilityLabel="6-digit code"
+            />
           </View>
+          {/* Always takes its line, so a message moves nothing. */}
+          <Text style={styles.otpError} accessibilityLiveRegion="polite">{error || ' '}</Text>
 
           <Button
-            onPress={handleVerify}
+            onPress={() => verify(code)}
             fullWidth
             loading={loading}
-            disabled={pinValue.length < OTP_LENGTH}
+            disabled={code.length < OTP_LENGTH}
             style={styles.verifyBtn}
           >
             Verify & Continue
@@ -157,10 +157,12 @@ export default function OtpScreen() {
 
           <View style={styles.resendRow}>
             <Text style={styles.resendLabel}>Didn't receive the code? </Text>
-            {resendTimer > 0 ? (
-              <Text style={styles.timerText}>Resend in {resendTimer}s</Text>
+            {sending === 'sending' ? (
+              <Text style={styles.timerText}>Sending…</Text>
+            ) : left > 0 ? (
+              <Text style={styles.timerText}>Resend in {left}s</Text>
             ) : (
-              <TouchableOpacity onPress={sendOtp} disabled={requestingOtp}>
+              <TouchableOpacity onPress={sendOtp} hitSlop={10}>
                 <Text style={styles.resendLink}>Resend OTP</Text>
               </TouchableOpacity>
             )}
@@ -186,12 +188,13 @@ const styles = StyleSheet.create({
   phone: { fontWeight: '700', color: colors.textPrimary },
   devBanner: { backgroundColor: colors.infoLight, borderRadius: radii.md, padding: spacing[3], marginBottom: spacing[5] },
   devText: { fontFamily: 'Inter', fontSize: typography.fontSize.sm, color: colors.info, fontWeight: '600' },
-  otpRow: { flexDirection: 'row', gap: spacing[2], justifyContent: 'center', marginBottom: spacing[8] },
+  otpRow: { flexDirection: 'row', gap: spacing[2], justifyContent: 'center', marginBottom: spacing[2] },
+  otpField: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0.02, color: 'transparent' },
+  otpError: { fontFamily: 'Inter', fontSize: 13, lineHeight: 18, color: colors.error, textAlign: 'center', marginBottom: spacing[4] },
+  otpDigit: { fontFamily: 'Inter', fontSize: typography.fontSize.xl, fontWeight: '700', color: colors.textPrimary },
   otpBox: {
     width: 48, height: 56, borderRadius: radii.md, borderWidth: 2,
-    borderColor: colors.borderLight, textAlign: 'center',
-    fontSize: typography.fontSize.xl, fontWeight: '700',
-    color: colors.textPrimary, backgroundColor: colors.white,
+    borderColor: colors.borderLight, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.white,
   },
   otpBoxFilled: { borderColor: colors.marigold, backgroundColor: colors.marigoldBg },
   verifyBtn: { marginBottom: spacing[5] },

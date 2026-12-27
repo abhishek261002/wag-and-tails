@@ -1,63 +1,90 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Modal, Animated, Easing, TouchableOpacity, Pressable } from 'react-native';
-import { router } from 'expo-router';
+import { AppState, View, Text, StyleSheet, Modal, Animated, Easing, TouchableOpacity, Pressable } from 'react-native';
+import { router, useIsFocused } from 'expo-router';
 import { format } from 'date-fns';
 import type { Pet } from '@wag/shared-types';
 import { Icon, PetAvatar } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { resolveMediaUrl } from '../lib/api';
+import { reduceMotion } from '../hooks/useReduceMotion';
 
 // Once per app launch: the pop-up is a reminder on opening the app, not on every visit to the home tab.
 let shownThisLaunch = false;
+const launchedAt = Date.now();
+/** Room for the opening screen, plus a moment to look at the page, before anything opens over it. */
+const AFTER_LAUNCH_MS = 4500;
+const AFTER_PETS_MS = 1200;
 
 const isPending = (p: Pet) => p.vaccination?.state === 'overdue' || p.vaccination?.state === 'due_soon';
 
 /**
- * Shown when the app opens and any pet has a vaccination overdue or due soon. Springs in, the syringe badge pulses,
- * and each pet links to its vaccination records.
+ * Shown when the app opens and any pet has a vaccination overdue or due soon. Fades and grows in, the syringe badge
+ * pulses, and each pet links to its vaccination records. Only opens while the home tab is in view.
  */
-export function VaccinationPopup({ pets }: { pets: Pet[] }) {
-  const [visible, setVisible] = useState(false);
-  const pending = pets.filter(isPending);
-  const scale = useRef(new Animated.Value(0.85)).current;
-  const fade = useRef(new Animated.Value(0)).current;
+export const VaccinationPopup = React.memo(function VaccinationPopup({ pets }: { pets: Pet[] }) {
+  // The pets it opened with: a refresh behind it must not change its size.
+  const [pending, setPending] = useState<Pet[] | null>(null);
+  const focused = useIsFocused();
+  const latest = useRef(pets);
+  latest.current = pets;
+  const show = useRef(new Animated.Value(0)).current;
   const pulse = useRef(new Animated.Value(1)).current;
+  const closing = useRef(false);
+  const due = pets.some(isPending);
 
   useEffect(() => {
-    if (shownThisLaunch || pending.length === 0) return;
-    shownThisLaunch = true;
-    // A short delay so the home page paints first.
-    const t = setTimeout(() => setVisible(true), 600);
+    if (shownThisLaunch || !due || !focused) return;
+    let t: ReturnType<typeof setTimeout>;
+    const tryOpen = () => {
+      const list = latest.current.filter(isPending);
+      if (shownThisLaunch || list.length === 0) return;
+      // Behind a system question (permissions) or in the background: wait for the customer to be back.
+      if (AppState.currentState !== 'active') { t = setTimeout(tryOpen, 1000); return; }
+      shownThisLaunch = true;
+      setPending(list);
+    };
+    t = setTimeout(tryOpen, Math.max(AFTER_PETS_MS, launchedAt + AFTER_LAUNCH_MS - Date.now()));
     return () => clearTimeout(t);
-  }, [pending.length]);
+  }, [due, focused]);
 
   useEffect(() => {
-    if (!visible) return;
-    scale.setValue(0.85);
-    fade.setValue(0);
-    Animated.parallel([
-      Animated.spring(scale, { toValue: 1, friction: 6, tension: 80, useNativeDriver: true }),
-      Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: true }),
-    ]).start();
+    if (!pending) return;
+    closing.current = false;
+    if (reduceMotion()) { show.setValue(1); return; }
+    show.setValue(0);
+    Animated.timing(show, { toValue: 1, duration: 240, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
     const loop = Animated.loop(Animated.sequence([
       Animated.timing(pulse, { toValue: 1.12, duration: 600, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
       Animated.timing(pulse, { toValue: 1, duration: 600, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
     ]));
     loop.start();
     return () => loop.stop();
-  }, [visible, scale, fade, pulse]);
+  }, [pending, show, pulse]);
 
-  if (!visible || pending.length === 0) return null;
+  if (!pending) return null;
 
-  const close = () => setVisible(false);
-  const openPet = (p: Pet) => { close(); router.push({ pathname: '/pet/vaccines', params: { id: p.id } }); };
+  // Leaves the way it came, and only then opens the next page, so the two do not move at once.
+  const close = (then?: () => void) => {
+    if (closing.current) return;
+    closing.current = true;
+    const done = () => { setPending(null); then?.(); };
+    if (reduceMotion()) { done(); return; }
+    Animated.timing(show, { toValue: 0, duration: 160, easing: Easing.in(Easing.quad), useNativeDriver: true }).start(done);
+  };
+  const openPet = (p: Pet) => close(() => router.push({ pathname: '/pet/vaccines', params: { id: p.id } }));
   const anyOverdue = pending.some((p) => p.vaccination?.state === 'overdue');
 
   return (
-    <Modal transparent visible animationType="none" onRequestClose={close} statusBarTranslucent>
-      <Animated.View style={[styles.backdrop, { opacity: fade }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="Close" />
-        <Animated.View style={[styles.card, { transform: [{ scale }] }]} accessibilityViewIsModal>
+    <Modal transparent visible animationType="none" onRequestClose={() => close()} statusBarTranslucent>
+      <View style={styles.page}>
+        <Animated.View style={[styles.backdrop, { opacity: show }]}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => close()} accessibilityLabel="Close" />
+        </Animated.View>
+        <Animated.View
+          needsOffscreenAlphaCompositing
+          style={[styles.card, { opacity: show, transform: [{ scale: show.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1] }) }] }]}
+          accessibilityViewIsModal
+        >
           <Animated.View style={[styles.badge, anyOverdue ? styles.badgeWarn : styles.badgeSoon, { transform: [{ scale: pulse }] }]}>
             <Icon name="syringe" size={26} color={colors.white} />
           </Animated.View>
@@ -88,17 +115,18 @@ export function VaccinationPopup({ pets }: { pets: Pet[] }) {
           <TouchableOpacity style={styles.primary} onPress={() => openPet(pending[0]!)} accessibilityRole="button">
             <Text style={styles.primaryText}>Update records</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.secondary} onPress={close} accessibilityRole="button">
+          <TouchableOpacity style={styles.secondary} onPress={() => close()} accessibilityRole="button">
             <Text style={styles.secondaryText}>Remind me later</Text>
           </TouchableOpacity>
         </Animated.View>
-      </Animated.View>
+      </View>
     </Modal>
   );
-}
+});
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, backgroundColor: 'rgba(28,16,6,0.55)', alignItems: 'center', justifyContent: 'center', padding: spacing[6] },
+  backdrop: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(28,16,6,0.55)' },
+  page: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing[6] },
   card: { width: '100%', maxWidth: 360, backgroundColor: colors.white, borderRadius: radii['2xl'], paddingHorizontal: spacing[5], paddingBottom: spacing[4], paddingTop: spacing[8], alignItems: 'center' },
   badge: { position: 'absolute', top: -30, width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: colors.white },
   badgeWarn: { backgroundColor: colors.error },

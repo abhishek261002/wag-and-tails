@@ -1,16 +1,17 @@
 import React, { useCallback, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, KeyboardAvoidingView, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, KeyboardAvoidingView } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import {
-  Icon, AddressCard, AddressSheet, OrderSummaryCard, PaymentMethodCard, BillCard, CheckoutFooter,
+  Icon, Skeleton, AddressCard, AddressSheet, OrderSummaryCard, PaymentMethodCard, BillCard, CheckoutFooter,
   useCart, useCheckout, buildBill, type PaymentChoice, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { cart as storeCart } from '../../src/store/cart';
 import { StoreCoupons } from '../../src/components/StoreCoupons';
 import { goBack, goTab, dismissFlow } from '../../src/lib/nav';
-import { payWithProvider } from '../../src/lib/razorpay';
+import { isUncertain, payForStoreOrder } from '../../src/lib/payAgain';
+import { useHoldPage } from '../../src/hooks/useHoldPage';
 import { PolicySheet } from '../../src/components/CancelSheet';
 
 export default function CheckoutScreen() {
@@ -46,17 +47,7 @@ export default function CheckoutScreen() {
   const bill = quote ? buildBill(lines, quote) : null;
   const waiting = !address ? 'Select a delivery address to see the total.' : saving ? 'Saving your cart…' : 'Working out your total…';
 
-  const payForOrder = async (order: { id: string; orderNumber?: string }) => {
-    const pay = await wagApi.payments.createStoreOrderPayment(order.id);
-    const res = await payWithProvider({
-      keyId: pay.keyId,
-      providerOrderId: pay.providerOrderId,
-      amountInr: Number(pay.payment.amount),
-      description: `Order ${order.orderNumber ?? ''}`.trim(),
-    });
-    await wagApi.payments.confirm(pay.payment.id, { method: method === 'card' ? 'card' : 'upi', providerPaymentId: res.providerPaymentId, signature: res.signature });
-  };
-
+  useHoldPage(placing);
   const placeOrder = async () => {
     if (!address || !quote) return;
     setPlacing(true);
@@ -64,10 +55,11 @@ export default function CheckoutScreen() {
       const order = await wagApi.store.checkout(address.id, method, coupon ?? undefined, quote.woo ? Number(quote.total) : undefined);
       if (method !== 'cod') {
         try {
-          await payForOrder(order);
-        } catch {
+          await payForStoreOrder(order, method === 'card' ? 'card' : 'upi');
+        } catch (err) {
           // The order stays open for a while; the order page has a "Pay now" button.
-          Alert.alert('Payment not completed', 'Your order is saved. You can pay for it from the order page.');
+          if (isUncertain(err)) Alert.alert('We are checking your payment', "Your order is saved and your payment was made, but we could not confirm it yet. Please don't pay again.");
+          else Alert.alert('Payment not completed', 'Your order is saved. You can pay for it from the order page.');
         }
       }
       dismissFlow();
@@ -104,7 +96,7 @@ export default function CheckoutScreen() {
           {cartFailed ? (
             <TouchableOpacity onPress={loadCart} accessibilityRole="button"><Text style={styles.emptyText}>Could not load your cart. Tap to try again.</Text></TouchableOpacity>
           ) : loading || placing ? (
-            <ActivityIndicator color={colors.brandBrown} />
+            <View style={{ alignSelf: 'stretch', paddingHorizontal: spacing[5] }}><Skeleton kind="rows" what="your order" /></View>
           ) : (
             <>
               <Icon name="bag" size={44} color={colors.textDisabled} />

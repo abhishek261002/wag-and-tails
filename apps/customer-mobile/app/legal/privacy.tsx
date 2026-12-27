@@ -1,6 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { colors, spacing } from '@wag/design-tokens';
 import { goBack } from '../../src/lib/nav';
 import { BackArrow } from '@wag/ui-mobile';

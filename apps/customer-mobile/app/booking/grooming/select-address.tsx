@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../../src/components/Screen';
 import { Button, Icon, ListState, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
@@ -9,9 +9,11 @@ import { useBookingStore } from '../../../src/store/booking.store';
 import { useBookingConfig, websiteCity, websiteAreasOf } from '../../../src/lib/website';
 import type { WebsiteCity } from '@wag/api-client';
 import { goBack } from '../../../src/lib/nav';
+import { useRemembered } from '../../../src/lib/cached';
+import { warmPackages } from '../../../src/lib/groomingSteps';
 
 export default function SelectAddressScreen() {
-  const [addresses, setAddresses] = useState<any[] | null>(null);
+  const [addresses, setAddresses] = useRemembered<any[]>('addresses');
   const [failed, setFailed] = useState(false);
   const { groomingDraft, updateGroomingDraft } = useBookingStore();
   const cfg = useBookingConfig();
@@ -33,6 +35,7 @@ export default function SelectAddressScreen() {
       cityName: city?.name ?? null,
     });
     setChoose(null);
+    if (cfg?.connected) warmPackages(groomingDraft.petId, city?.id);
     // Connected: address was asked first, packages (with this city's prices) come next.
     router.push(cfg?.connected ? '/booking/grooming/select-package' : '/booking/grooming/groomer-note');
   };

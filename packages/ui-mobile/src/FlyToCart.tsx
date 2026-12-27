@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, StyleSheet, Animated, Easing, Image, AccessibilityInfo } from 'react-native';
+import React, { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { View, StyleSheet, Animated, Easing, AccessibilityInfo } from 'react-native';
+import { Image } from 'expo-image';
 import { colors } from '@wag/design-tokens';
 import { Icon } from './Icon';
 
@@ -31,7 +32,7 @@ export function useFlyToCart() {
   const targetRef = useRef<View>(null);
   const originRef = useRef<View>(null);
   const bounce = useRef(new Animated.Value(1)).current;
-  const [flights, setFlights] = useState<Flight[]>([]);
+  const sky = useRef<Sky>(null);
   const nextId = useRef(0);
   const reduceMotion = useRef(false);
 
@@ -62,21 +63,29 @@ export function useFlyToCart() {
     ]);
     if (!from || !to) return pop();
     const id = ++nextId.current;
-    setFlights((f) => [...f, { id, imageUrl, from: { x: from.x - origin.x, y: from.y - origin.y }, to: { x: to.x - origin.x, y: to.y - origin.y } }]);
+    sky.current?.launch({ id, imageUrl, from: { x: from.x - origin.x, y: from.y - origin.y }, to: { x: to.x - origin.x, y: to.y - origin.y } });
   }, [pop]);
 
-  const land = useCallback((id: number) => {
-    setFlights((f) => f.filter((x) => x.id !== id));
-    pop();
-  }, [pop]);
-
-  const overlay = (
+  const overlay = useMemo(() => (
     <View ref={originRef} style={StyleSheet.absoluteFill} pointerEvents="none" collapsable={false}>
-      {flights.map((f) => <Flyer key={f.id} flight={f} onDone={land} />)}
+      <Flights ref={sky} onLand={pop} />
     </View>
-  );
+  ), [pop]);
 
   return { targetRef, bounce, fly, overlay };
+}
+
+interface Sky { launch: (flight: Flight) => void }
+
+/** Keeps the copies in the air by itself, so the screen underneath is not redrawn as one lifts off or lands. */
+function Flights({ ref, onLand }: { ref: React.Ref<Sky>; onLand: () => void }) {
+  const [flights, setFlights] = useState<Flight[]>([]);
+  useImperativeHandle(ref, () => ({ launch: (flight) => setFlights((f) => [...f, flight]) }), []);
+  const land = useCallback((id: number) => {
+    setFlights((f) => f.filter((x) => x.id !== id));
+    onLand();
+  }, [onLand]);
+  return <>{flights.map((f) => <Flyer key={f.id} flight={f} onDone={land} />)}</>;
 }
 
 function Flyer({ flight, onDone }: { flight: Flight; onDone: (id: number) => void }) {
@@ -106,17 +115,17 @@ function Flyer({ flight, onDone }: { flight: Flight; onDone: (id: number) => voi
 
   return (
     <Animated.View
+      // Shrinks into the cart rather than fading: a see-through view with a shadow flickers on Android.
       style={[styles.flyer, {
-        opacity: t.interpolate({ inputRange: [0, 0.06, 0.88, 1], outputRange: [0, 1, 1, 0.2] }),
         transform: [
           { translateX: t.interpolate({ inputRange: path.input, outputRange: path.x }) },
           { translateY: t.interpolate({ inputRange: path.input, outputRange: path.y }) },
-          { scale: t.interpolate({ inputRange: [0, 0.18, 0.55, 1], outputRange: [0.5, 1.15, 0.85, 0.25] }) },
+          { scale: t.interpolate({ inputRange: [0, 0.18, 0.55, 1], outputRange: [0.4, 1.15, 0.85, 0.2] }) },
         ],
       }]}
     >
       {flight.imageUrl
-        ? <Image source={{ uri: flight.imageUrl }} style={styles.image} resizeMode="cover" />
+        ? <Image source={{ uri: flight.imageUrl }} style={styles.image} contentFit="cover" cachePolicy="memory-disk" transition={0} />
         : <Icon name="bag" size={24} color={colors.brandBrown} />}
     </Animated.View>
   );

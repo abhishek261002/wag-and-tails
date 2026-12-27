@@ -1,29 +1,29 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image } from 'react-native';
+import React, { useMemo } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { router } from 'expo-router';
-import type { Product } from '@wag/shared-types';
-import { Icon, inr, Appear, Press } from '@wag/ui-mobile';
+import { Bone, Bones, Icon, inr, Loaded, Photo, Press } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../lib/api';
+import { useCached, warmCached } from '../lib/cached';
+import { useBackOnline } from '../hooks/useBackOnline';
+import { TextBone } from './TextBone';
 
 const COUNT = 7;
 
+/** The store's own first page, so the Store tab and this strip share one answer. */
+const getFront = () => wagApi.store.listProducts({ page: 1, pageSize: 20 });
+/** Asks again, for pull-to-refresh on the home page. */
+export const refreshHomeProducts = () => warmCached('store:front', getFront, true);
+
 /** A short strip of store products on the home page, with "See all" going to the Store tab. Hidden if the store is empty. */
-export function ProductCarousel() {
-  const [products, setProducts] = useState<Product[]>([]);
-
-  useEffect(() => {
-    let alive = true;
-    wagApi.store.listProducts({ page: 1, pageSize: COUNT })
-      .then((r) => { if (alive) setProducts((r.data ?? []).filter((p) => p.isActive !== false).slice(0, COUNT)); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, []);
-
-  if (products.length === 0) return null;
+export const ProductCarousel = React.memo(function ProductCarousel() {
+  const { data, refresh } = useCached('store:front', getFront, { persist: true });
+  useBackOnline(refresh);
+  const products = useMemo(() => (data?.data ?? []).filter((p) => p.isActive !== false).slice(0, COUNT), [data]);
 
   return (
-    <Appear order={1}>
+    <Loaded ready={data !== undefined} placeholder={<StripBones />}>
+      {products.length > 0 && (<>
       <View style={styles.head}>
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>Shop for your pet</Text>
@@ -47,7 +47,7 @@ export function ProductCarousel() {
               accessibilityLabel={`${p.name}, ${inr(Number(p.retailPrice))}`}
             >
               <View style={styles.imgBox}>
-                {img ? <Image source={{ uri: img }} style={styles.img} resizeMode="cover" /> : <Icon name="bag" size={26} color={colors.textDisabled} />}
+                <Photo uri={img} style={styles.img} fallback={<Icon name="bag" size={26} color={colors.textDisabled} />} />
                 {off > 0 && <View style={styles.off}><Text style={styles.offText}>{off}% off</Text></View>}
               </View>
               <Text style={styles.name} numberOfLines={2}>{p.name}</Text>
@@ -60,7 +60,27 @@ export function ProductCarousel() {
           <Text style={styles.moreText}>See all</Text>
         </TouchableOpacity>
       </ScrollView>
-    </Appear>
+      </>)}
+    </Loaded>
+  );
+});
+
+function StripBones() {
+  return (
+    <Bones what="products">
+      <View style={styles.head}>
+        <View style={{ flex: 1 }}><TextBone style={styles.title} w={150} /><TextBone style={styles.sub} w={190} /></View>
+      </View>
+      <View style={[styles.row, styles.bones]}>
+        {[0, 1, 2, 3].map((i) => (
+          <View key={i} style={styles.card}>
+            <Bone w="100%" h={76} r={radii.md} />
+            <TextBone style={styles.name} w="85%" />
+            <TextBone style={styles.price} w="50%" />
+          </View>
+        ))}
+      </View>
+    </Bones>
   );
 }
 
@@ -71,6 +91,7 @@ const styles = StyleSheet.create({
   sub: { fontFamily: 'Inter', fontSize: 12.5, color: colors.textMuted, marginTop: 2 },
   seeAll: { fontFamily: 'Inter', fontSize: 14, fontWeight: '800', color: colors.marigoldDark },
   row: { gap: spacing[3], paddingRight: spacing[2] },
+  bones: { flexDirection: 'row', overflow: 'hidden' },
   card: { width: CARD_W, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.borderLight, borderRadius: radii.lg, padding: spacing[2] },
   imgBox: { height: 76, borderRadius: radii.md, backgroundColor: colors.biscuitLighter, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   img: { width: '100%', height: '100%' },

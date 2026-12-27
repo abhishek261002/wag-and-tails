@@ -1,17 +1,18 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { inr, BackArrow } from '@wag/ui-mobile';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
+import { Skeleton, inr, BackArrow } from '@wag/ui-mobile';
 import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import type { WebsiteBooking } from '@wag/api-client';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
 import { errorMessage } from '../../src/lib/website';
+import { useRemembered } from '../../src/lib/cached';
 
 // Bookings made on wagandtails.in or by phone with the same mobile number (one identity, ground rule 4).
 export default function WebsiteBookingsScreen() {
-  const [list, setList] = useState<WebsiteBooking[] | null>(null);
+  const [list, setList] = useRemembered<WebsiteBooking[]>('website-bookings');
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -32,7 +33,7 @@ export default function WebsiteBookingsScreen() {
       {!list ? (
         error ? (
           <TouchableOpacity onPress={load} accessibilityRole="button" style={{ padding: spacing[5] }}><Text style={styles.error}>{error}. Tap to try again.</Text></TouchableOpacity>
-        ) : <ActivityIndicator color={colors.brandBrown} style={{ marginTop: spacing[8] }} />
+        ) : <View style={{ paddingHorizontal: spacing[5], paddingTop: spacing[4] }}><Skeleton kind="rows" what="your bookings" /></View>
       ) : (
         <FlatList
           data={list}

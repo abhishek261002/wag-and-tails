@@ -1,9 +1,9 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking,
 } from 'react-native';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { Button, Card, Badge, Icon, useElapsedSeconds, PageState, inr, paymentLabel, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
@@ -15,7 +15,8 @@ import { CodeTile } from '../../src/components/CodeTile';
 import { WalkRouteCard } from '../../src/components/WalkRouteCard';
 import { CancelSheet, TeamSheet } from '../../src/components/CancelSheet';
 import type { BookingMoney, CancelQuote } from '@wag/api-client';
-import { canPayNow, heldUntil, payForBooking } from '../../src/lib/payAgain';
+import { canPayNow, heldUntil, isUnconfirmed, isUncertain, payForBooking } from '../../src/lib/payAgain';
+import { useBooking } from '../../src/hooks/useBooking';
 
 
 const STATUS_LABELS: Record<string, string> = {
@@ -44,8 +45,7 @@ const RESCHEDULABLE = ['confirmed', 'needs_partner', 'assigned'];
 
 export default function BookingDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [booking, setBooking] = useState<any>(null);
-  const [failed, setFailed] = useState(false);
+  const { booking, failed, load } = useBooking(id, (b) => (UNDER_WAY.includes(b.status) ? 5_000 : ['needs_partner', 'searching_partner'].includes(b.status) ? 10_000 : ['confirmed', 'pending_payment'].includes(b.status) ? 30_000 : 0));
   const [sheet, setSheet] = useState<'cancel' | 'reschedule' | null>(null);
   const [quote, setQuote] = useState<CancelQuote | null>(null);
   const [money, setMoney] = useState<BookingMoney | null>(null);
@@ -55,43 +55,26 @@ export default function BookingDetailScreen() {
   const [redispatching, setRedispatching] = useState(false);
   const [pick, setPick] = useState<PartnerChoiceValue>({ assignmentMode: 'any', requestedPartnerId: null, requestedPartnerName: null, requestedPartnerDiscountPct: null });
 
-  const load = useCallback(async () => {
+  // What cancelling or moving costs right now (also tells us if the partner is late), where a refund stands, and the
+  // customer's own rating: asked for beside the booking. What is shown stays until the new answer is in.
+  const beside = useCallback((b: any) => {
     if (!id) return;
-    setFailed(false);
-    try {
-      const b = await wagApi.bookings.get(id);
-      setBooking(b);
-      // What cancelling or moving costs right now (also tells us if the partner is late). Not needed for finished bookings.
-      if (CANCELLABLE.includes(b.status)) wagApi.bookings.cancelQuote(id).then(setQuote).catch(() => setQuote(null));
-      else setQuote(null);
-      // A cancelled booking: where the refund or charge stands.
-      if (b.status === 'cancelled') wagApi.bookings.money(id).then(setMoney).catch(() => setMoney(null));
-      else setMoney(null);
-      if (b.status === 'completed') wagApi.bookings.getReview(id).then((r) => setMyReview(r ? { rating: r.rating } : null)).catch(() => setMyReview(null));
-      else setMyReview(null);
-    } catch {
-      setFailed(true);
-    }
+    if (CANCELLABLE.includes(b.status)) wagApi.bookings.cancelQuote(id).then(setQuote).catch(() => {});
+    else setQuote(null);
+    if (b.status === 'cancelled') wagApi.bookings.money(id).then(setMoney).catch(() => {});
+    else setMoney(null);
+    if (b.status === 'completed') wagApi.bookings.getReview(id).then((r) => setMyReview(r ? { rating: r.rating } : null)).catch(() => {});
+    else setMyReview(null);
   }, [id]);
-
-  useEffect(() => { load(); }, [load]);
-  // Coming back from the rating screen: pick up the new review so the button turns into the stars.
-  useFocusEffect(useCallback(() => { if (booking?.status === 'completed') load(); }, [booking?.status, load]));
-
-  // While a partner is being found, keep the screen current (their answer or the request expiring).
-  const searching = booking && ['needs_partner', 'searching_partner'].includes(booking.status) && !booking.partnerId && !booking.deskGroomer;
-  useEffect(() => {
-    if (!searching) return;
-    const t = setInterval(load, 10_000);
+  const latest = useRef<any>(null);
+  latest.current = booking;
+  useEffect(() => { if (booking) beside(booking); }, [booking, beside]);
+  // On every return (from rating or moving the booking, say), and now and then: a charge can start as the time nears.
+  useFocusEffect(useCallback(() => {
+    if (latest.current) beside(latest.current);
+    const t = setInterval(() => { if (latest.current) beside(latest.current); }, 30_000);
     return () => clearInterval(t);
-  }, [searching, load]);
-
-  const underWay = !!booking && UNDER_WAY.includes(booking.status);
-  useEffect(() => {
-    if (!underWay) return;
-    const t = setInterval(load, 5_000);
-    return () => clearInterval(t);
-  }, [underWay, load]);
+  }, [beside]));
 
   // A walk's end code is held back until the booked time has passed, as on the live walk screen.
   const walkSeconds = useElapsedSeconds(booking?.sessionStartedAt, booking?.type === 'walking' && booking?.status === 'in_progress');
@@ -114,6 +97,7 @@ export default function BookingDetailScreen() {
   };
 
   // A walk nobody has accepted yet is still only a request.
+  const searching = booking && ['needs_partner', 'searching_partner'].includes(booking.status) && !booking.partnerId && !booking.deskGroomer;
   const isRequest = booking?.type === 'walking' && booking?.status === 'searching_partner';
   const cancelLabel = isRequest ? 'Cancel Request' : 'Cancel Booking';
 
@@ -135,23 +119,30 @@ export default function BookingDetailScreen() {
   };
 
   // The groomer gave the job back: the customer picks what happens next.
-  const [choosingNext, setChoosingNext] = useState(false);
+  const [choosingNext, setChoosingNext] = useState<'find_someone' | 'cancel' | null>(null);
   const chooseAfterWithdrawal = async (choice: 'find_someone' | 'new_time' | 'cancel') => {
     if (!id) return;
     if (choice === 'new_time') { router.push({ pathname: '/booking/reschedule', params: { id } } as any); return; }
-    setChoosingNext(true);
+    if (choice === 'cancel' && !(await new Promise<boolean>((yes) => Alert.alert('Cancel this booking?', 'You get a full refund, and your coupon and points back.', [
+      { text: 'No', style: 'cancel', onPress: () => yes(false) },
+      { text: 'Yes, cancel', style: 'destructive', onPress: () => yes(true) },
+    ], { cancelable: true, onDismiss: () => yes(false) })))) return;
+    setChoosingNext(choice);
     try {
       await wagApi.bookings.chooseAfterWithdrawal(id, choice);
     } catch (err: any) {
       Alert.alert('Could not save your choice', err?.response?.data?.message ?? err?.message ?? 'Please try again.');
     } finally {
-      setChoosingNext(false);
+      setChoosingNext(null);
       await load();
     }
   };
 
   // An unpaid online booking: pay it from here, on the same booking.
   const [paying, setPaying] = useState(false);
+  // Paid already, but the server has not confirmed it: offer to check again, never to pay again.
+  const [checking, setChecking] = useState(false);
+  useEffect(() => { if (id) isUnconfirmed('booking', id).then(setChecking); }, [id, booking]);
   const payNow = async () => {
     if (!booking) return;
     setPaying(true);
@@ -159,7 +150,8 @@ export default function BookingDetailScreen() {
       await payForBooking(booking.id, `${booking.packageName ?? 'Grooming'} for ${booking.petName ?? 'your pet'}`);
       await load();
     } catch (err: any) {
-      Alert.alert('Payment didn\'t go through', err?.response?.data?.message ?? err?.message ?? 'Please try again. No money was taken.');
+      setChecking(isUncertain(err));
+      Alert.alert(isUncertain(err) ? 'Still checking' : 'Payment didn\'t go through', err?.response?.data?.message ?? err?.message ?? 'Please try again. No money was taken.');
       await load();
     } finally {
       setPaying(false);
@@ -201,7 +193,7 @@ export default function BookingDetailScreen() {
   const walkMinutes = booking.durationMinutes ?? 30;
   const endCodeReady = isGrooming || walkSeconds >= walkMinutes * 60;
   const partnerWord = isGrooming ? 'groomer' : 'walker';
-  const unpaidNow = canPayNow(booking);
+  const unpaidNow = canPayNow(booking) || (checking && booking.status === 'pending_payment');
   const until = heldUntil(booking.createdAt);
   const partnerPhone: string | undefined = booking.partner?.user?.phone;
   const partnerName = booking.partner?.user?.profile
@@ -245,20 +237,20 @@ export default function BookingDetailScreen() {
           <View style={styles.payCard}>
             <Text style={styles.payTitle}>We're sorry, your groomer can't make it</Text>
             <Text style={styles.paySub}>Tell us what you'd like. If you cancel, you get a full refund and your coupon and points back.</Text>
-            <Button onPress={() => chooseAfterWithdrawal('find_someone')} loading={choosingNext} fullWidth>Find someone else</Button>
-            <Button variant="outline" onPress={() => chooseAfterWithdrawal('new_time')} fullWidth style={{ marginTop: spacing[2] }}>Choose a new time</Button>
-            <Button variant="outline" onPress={() => chooseAfterWithdrawal('cancel')} fullWidth style={{ marginTop: spacing[2] }}>Cancel with a full refund</Button>
+            <Button onPress={() => chooseAfterWithdrawal('find_someone')} loading={choosingNext === 'find_someone'} disabled={!!choosingNext} fullWidth>Find someone else</Button>
+            <Button variant="outline" onPress={() => chooseAfterWithdrawal('new_time')} disabled={!!choosingNext} fullWidth style={{ marginTop: spacing[2] }}>Choose a new time</Button>
+            <Button variant="outline" onPress={() => chooseAfterWithdrawal('cancel')} loading={choosingNext === 'cancel'} disabled={!!choosingNext} fullWidth style={{ marginTop: spacing[2] }}>Cancel with a full refund</Button>
           </View>
         ) : null}
 
         {/* An online booking nobody has paid for yet: pay it here, on this same booking. */}
         {unpaidNow && (
           <View style={styles.payCard}>
-            <Text style={styles.payTitle}>Pay to keep your slot</Text>
+            <Text style={styles.payTitle}>{checking ? 'We are checking your payment' : 'Pay to keep your slot'}</Text>
             <Text style={styles.paySub}>
-              {until ? `Your time is held until ${format(until, 'h:mm a').toLowerCase()}. After that it may be given to someone else.` : 'Your time is held for a short while. After that it may be given to someone else.'}
+              {checking ? "Your payment was made, but we could not confirm it yet. Please don't pay again." : until ? `Your time is held until ${format(until, 'h:mm a').toLowerCase()}. After that it may be given to someone else.` : 'Your time is held for a short while. After that it may be given to someone else.'}
             </Text>
-            <Button onPress={payNow} loading={paying} fullWidth>{`Pay ${inr(booking.total)} now`}</Button>
+            <Button onPress={payNow} loading={paying} fullWidth>{checking ? 'Check again' : `Pay ${inr(booking.total)} now`}</Button>
           </View>
         )}
 

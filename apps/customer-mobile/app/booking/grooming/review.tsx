@@ -1,22 +1,23 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator, Switch, KeyboardAvoidingView } from 'react-native';
 import { router } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Input, Icon, type IconName, inr, BackArrow } from '@wag/ui-mobile';
+import { SafeAreaView } from '../../../src/components/Screen';
+import { Bones, Bone, Button, Input, Icon, type IconName, inr, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
 import { format } from 'date-fns';
 import { PartnerChoice } from '../../../src/components/PartnerChoice';
-import { payWithProvider } from '../../../src/lib/razorpay';
 import { AvailableCoupons } from '../../../src/components/AvailableCoupons';
 import { goBack, goHome, dismissFlow } from '../../../src/lib/nav';
 import { useBookingConfig, errorCode, errorMessage } from '../../../src/lib/website';
 import type { WebsiteQuote } from '@wag/api-client';
 import { PolicySheet } from '../../../src/components/CancelSheet';
 import { useOwedFees } from '../../../src/lib/owedFees';
-import { payForBooking, heldUntil } from '../../../src/lib/payAgain';
+import { payForBooking, heldUntil, isUncertain } from '../../../src/lib/payAgain';
+import { useHoldPage } from '../../../src/hooks/useHoldPage';
 import { PaymentFailedSheet } from '../../../src/components/PaymentFailedSheet';
+import { fetchQuote, forgetQuote, quoteInput, recentQuote } from '../../../src/lib/groomingSteps';
 
 const PAYMENT_OPTIONS: { label: string; hint: string; value: 'upi' | 'cash_after_service'; icon: IconName }[] = [
   { label: 'Pay after service', hint: 'Pay your partner directly once the service is done', value: 'cash_after_service', icon: 'bag' },
@@ -33,7 +34,10 @@ export default function ReviewGroomingBookingScreen() {
   // A booking that was saved but whose payment failed or was closed.
   const [unpaid, setUnpaid] = useState<{ id: string; createdAt: string; amount: number } | null>(null);
   const [paying, setPaying] = useState(false);
+  useHoldPage(loading || paying);
   const [payError, setPayError] = useState<string | null>(null);
+  // Paid, but not confirmed by the server yet: nothing may offer to pay a second time.
+  const [checking, setChecking] = useState(false);
   // After repeated late cancellations only online payment is offered.
   const owedFees = useOwedFees();
   const payOptions = owedFees.mustPayOnline ? PAYMENT_OPTIONS.filter((o) => o.value === 'upi') : PAYMENT_OPTIONS;
@@ -46,7 +50,9 @@ export default function ReviewGroomingBookingScreen() {
   const cfg = useBookingConfig();
   // Website connected: the website prices the booking (city price, coupon, points), exactly as on wagandtails.in.
   const website = !!cfg?.connected;
-  const [quote, setQuote] = useState<WebsiteQuote | null>(null);
+  // Asked for while the note was being written, so the page usually opens with its total.
+  const [quote, setQuote] = useState<WebsiteQuote | null>(() => (groomingDraft.packageId && groomingDraft.addressId ? recentQuote(quoteInput(groomingDraft, groomingDraft.couponCode, groomingDraft.usePoints)) : null));
+  const first = useRef(!!quote);
   const [quoteError, setQuoteError] = useState<string | null>(null);
   const [quoting, setQuoting] = useState(false);
   const rules = cfg?.rewards;
@@ -64,30 +70,29 @@ export default function ReviewGroomingBookingScreen() {
   const effectiveDiscount = Math.min(subtotal, discount + partnerDiscount);
   const total = website ? (quote?.total ?? 0) : subtotal - effectiveDiscount;
 
+  const turn = useRef(0);
   const refreshQuote = async (code: string | null, usePoints: boolean) => {
     if (!groomingDraft.packageId || !groomingDraft.addressId) return null;
+    // Only the newest price may be shown: a slow answer for the last partner must not replace this one's.
+    const mine = ++turn.current;
     setQuoting(true);
     try {
-      const q = await wagApi.website.quote({
-        packageId: groomingDraft.packageId, addressId: groomingDraft.addressId, cityId: groomingDraft.cityId ?? undefined,
-        couponCode: code ?? undefined, usePoints, addOnIds: groomingDraft.addOnIds, petId: groomingDraft.petId ?? undefined,
-        // The chosen partner's own discount comes off first (only when the customer picked that partner).
-        partnerId: groomingDraft.assignmentMode === 'specific' ? groomingDraft.requestedPartnerId ?? undefined : undefined,
-      });
-      setQuote(q);
-      setQuoteError(null);
+      const q = await fetchQuote(quoteInput(groomingDraft, code, usePoints));
+      if (mine === turn.current) { setQuote(q); setQuoteError(null); }
       return q;
     } catch (err: any) {
-      setQuoteError(errorMessage(err, 'Could not get the price'));
+      if (mine === turn.current) setQuoteError(errorMessage(err, 'Could not get the price'));
       throw err;
     } finally {
-      setQuoting(false);
+      if (mine === turn.current) setQuoting(false);
     }
   };
 
   // The price is asked for again when the customer picks a different partner, since their discount differs.
   useEffect(() => {
-    if (website) refreshQuote(groomingDraft.couponCode, groomingDraft.usePoints).catch(() => {});
+    if (!website) return;
+    if (first.current) { first.current = false; return; }
+    refreshQuote(groomingDraft.couponCode, groomingDraft.usePoints).catch(() => {});
   }, [website, groomingDraft.assignmentMode, groomingDraft.requestedPartnerId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const applyCoupon = async (override?: string) => {
@@ -114,6 +119,14 @@ export default function ReviewGroomingBookingScreen() {
     }
   };
 
+  // Taken off everywhere at once: the box, the booking and the website's price.
+  const dropCoupon = () => {
+    setCouponCode('');
+    setCouponApplied(false);
+    updateGroomingDraft({ couponCode: null, discount: 0 });
+    if (website) refreshQuote(null, groomingDraft.usePoints).catch(() => {});
+  };
+
   const togglePoints = (on: boolean) => {
     updateGroomingDraft({ usePoints: on });
     refreshQuote(groomingDraft.couponCode, on).catch(() => {});
@@ -132,7 +145,8 @@ export default function ReviewGroomingBookingScreen() {
       dismissFlow();
       router.push({ pathname: '/booking/confirmed', params: { id } });
     } catch (err: any) {
-      setPayError(errorMessage(err, 'The payment did not go through. Please try again.'));
+      setChecking(isUncertain(err));
+      setPayError(isUncertain(err) ? 'Not confirmed yet. Please try again in a moment.' : errorMessage(err, 'The payment did not go through. Please try again.'));
     } finally {
       setPaying(false);
     }
@@ -185,20 +199,14 @@ export default function ReviewGroomingBookingScreen() {
         // Nothing is charged now; the customer pays the partner directly after the service.
         await wagApi.payments.payAfterService(booking.id);
       } else {
-        const order = await wagApi.payments.createOrder(booking.id);
-        const paid = await payWithProvider({
-          keyId: order.keyId,
-          providerOrderId: order.providerOrderId,
-          amountInr: Number(order.payment.amount),
-          description: `${pkg?.name ?? 'Grooming'} for ${groomingDraft.pet?.name ?? 'your pet'}`,
-        });
-        await wagApi.payments.confirm(order.payment.id, { method: 'upi', providerPaymentId: paid.providerPaymentId, signature: paid.signature });
+        await payForBooking(booking.id, `${pkg?.name ?? 'Grooming'} for ${groomingDraft.pet?.name ?? 'your pet'}`);
       }
       if (findInstantly) {
         const remaining = 1600 - (Date.now() - startedAt);
         if (remaining > 0) await new Promise((r) => setTimeout(r, remaining));
       }
       resetGroomingDraft();
+      forgetQuote();
       if (findInstantly) goHome();
       else { dismissFlow(); router.push({ pathname: '/booking/confirmed', params: { id: booking.id } }); }
     } catch (err: any) {
@@ -207,11 +215,12 @@ export default function ReviewGroomingBookingScreen() {
         // The booking is saved but the payment failed or was closed: offer to pay it, not to book again.
         setUnpaid({ id: saved.id, createdAt: saved.createdAt ?? new Date().toISOString(), amount: Number((saved as any).total ?? total) });
         setPayError(null);
+        setChecking(isUncertain(err));
         return;
       }
       if (errorCode(err) === 'SLOT_TAKEN') {
         Alert.alert('That time was just booked', 'Someone booked that time a moment ago. Please pick another time.', [
-          { text: 'Pick a time', onPress: () => router.replace('/booking/grooming/select-date-time') },
+          { text: 'Pick a time', onPress: () => router.dismissTo('/booking/grooming/select-date-time') },
         ]);
       } else if (errorCode(err) === 'PRICE_CHANGED') {
         await refreshQuote(groomingDraft.couponCode, groomingDraft.usePoints).catch(() => {});
@@ -276,7 +285,7 @@ export default function ReviewGroomingBookingScreen() {
           <View style={styles.couponRow}>
             <Input
               value={couponCode}
-              onChangeText={(v) => { setCouponCode(v.toUpperCase()); setCouponApplied(false); updateGroomingDraft({ discount: 0 }); }}
+              onChangeText={(v) => { if (groomingDraft.couponCode) dropCoupon(); setCouponCode(v.toUpperCase()); }}
               placeholder="Enter coupon code"
               autoCapitalize="characters"
               containerStyle={{ flex: 1 }}
@@ -295,6 +304,7 @@ export default function ReviewGroomingBookingScreen() {
             <View style={styles.couponSuccessRow}>
               <Icon name="check" size={14} color={colors.success} />
               <Text style={styles.couponSuccess}>{inr(discount)} discount applied!</Text>
+              <TouchableOpacity onPress={dropCoupon} hitSlop={10} style={{ marginLeft: 'auto' }} accessibilityRole="button" accessibilityLabel="Remove the coupon"><Text style={styles.policyLink}>Remove</Text></TouchableOpacity>
             </View>
           )}
         </Section>
@@ -373,7 +383,7 @@ export default function ReviewGroomingBookingScreen() {
                 <Text style={{ fontFamily: 'Inter', fontSize: 13, color: colors.error }}>{quoteError} Tap to try again.</Text>
               </TouchableOpacity>
             ) : (
-              <ActivityIndicator color={colors.brandBrown} />
+              <Bones what="the price" style={{ gap: 12 }}><Bone w="100%" h={14} /><Bone w="100%" h={14} /><Bone w="70%" h={14} /></Bones>
             )}
           </Section>
         ) : (
@@ -409,6 +419,7 @@ export default function ReviewGroomingBookingScreen() {
         until={heldUntil(unpaid?.createdAt)}
         paying={paying}
         error={payError}
+        checking={checking}
         onPay={payAgain}
         onClose={payLater}
       />

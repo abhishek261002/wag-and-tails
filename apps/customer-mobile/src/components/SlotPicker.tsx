@@ -22,9 +22,13 @@ interface Props {
 export function SlotPicker({ hours = GROOMING_SLOT_HOURS, onChange, dateLabel = 'DATE', timeLabel = 'TIME SLOT' }: Props) {
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 30_000);
+    // Only a tick that takes a slot away (or starts a new day) redraws the picker.
+    const offered = (at: Date) => bookableDays(at, BOOKING_DAYS_AHEAD, hours).map((d) => `${d.day.getTime()}:${d.slots.length}`).join();
+    const t = setInterval(() => setNow((cur) => { const next = new Date(); return offered(next) === offered(cur) ? cur : next; }), 30_000);
     return () => clearInterval(t);
-  }, []);
+  }, [hours]);
+  // The grid never gets shorter: a day with fewer times leaves the rest of the page where it is.
+  const [gridHeight, setGridHeight] = useState(0);
 
   const days = useMemo(() => bookableDays(now, BOOKING_DAYS_AHEAD, hours), [now, hours]);
   const [dayKey, setDayKey] = useState<string | null>(null);
@@ -71,7 +75,8 @@ export function SlotPicker({ hours = GROOMING_SLOT_HOURS, onChange, dateLabel = 
         <>
           <Text style={[styles.sectionLabel, { marginTop: spacing[5] }]}>{timeLabel}</Text>
           {expired && <Text style={styles.notice}>That slot is no longer available. Please pick another.</Text>}
-          <View style={styles.slotsGrid}>
+          <View style={{ minHeight: gridHeight }}>
+          <View style={styles.slotsGrid} onLayout={(e) => { const h = e.nativeEvent.layout.height; setGridHeight((cur) => Math.max(cur, h)); }}>
             {slots.map((slot) => {
               const active = selected?.hour === slot.hour;
               return (
@@ -86,6 +91,7 @@ export function SlotPicker({ hours = GROOMING_SLOT_HOURS, onChange, dateLabel = 
                 </TouchableOpacity>
               );
             })}
+          </View>
           </View>
         </>
       ) : (

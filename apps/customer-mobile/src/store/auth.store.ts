@@ -70,7 +70,12 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   clearTokens: async () => {
     // Stop this device receiving the account's notifications (loaded lazily: push.ts imports this store).
-    await import('../lib/push').then((m) => m.unregisterPush()).catch(() => {});
+    // It is started before the tokens go (it needs them) but not waited for longer than a moment on a weak signal.
+    await Promise.race([
+      import('../lib/push').then((m) => m.unregisterPush()).catch(() => {}),
+      new Promise((r) => setTimeout(r, 1500)),
+    ]);
+    await import('../lib/api').then((m) => m.wagApi.realtime.close()).catch(() => {});
     await Promise.all([
       storage.deleteItem(ACCESS_KEY),
       storage.deleteItem(REFRESH_KEY),
@@ -79,6 +84,10 @@ export const useAuthStore = create<AuthState>((set) => ({
     ]);
     // The next person to sign in must not see this account's cart.
     await import('./cart').then((m) => m.cart.reset()).catch(() => {});
+    await import('../lib/cached').then((m) => m.clearCached()).catch(() => {});
+    await import('./booking.store').then((m) => m.useBookingStore.setState(m.useBookingStore.getInitialState(), true)).catch(() => {});
+    await import('./activeSearch.store').then((m) => m.useActiveSearchStore.setState(m.useActiveSearchStore.getInitialState(), true)).catch(() => {});
+    await import('./drWoof.store').then((m) => m.useDrWoofStore.setState(m.useDrWoofStore.getInitialState(), true)).catch(() => {});
     set({ accessToken: null, refreshToken: null, userId: null, role: null, isAuthenticated: false });
   },
 

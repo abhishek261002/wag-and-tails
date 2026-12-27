@@ -1,9 +1,14 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Image, Text, StyleSheet, Animated, Easing, ViewStyle } from 'react-native';
+import { AccessibilityInfo, View, StyleSheet, Animated, Easing, ViewStyle } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { colors } from '@wag/design-tokens';
 import { CatFace, DogFace, pickDogArt } from './dogArt';
 import { Icon } from './Icon';
+import { Photo } from './Photo';
+
+let reduced = false;
+AccessibilityInfo.isReduceMotionEnabled().then((v) => { reduced = v; }).catch(() => {});
+AccessibilityInfo.addEventListener('reduceMotionChanged', (v) => { reduced = v; });
 
 /**
  * The pet avatar ring — the signature element carried through every
@@ -29,7 +34,7 @@ export interface PetAvatarProps {
 const TRACK_R = 45;
 const CIRCUMFERENCE = 2 * Math.PI * TRACK_R;
 
-export function PetAvatar({
+export const PetAvatar = React.memo(function PetAvatar({
   name,
   species,
   imageUrl,
@@ -44,9 +49,11 @@ export function PetAvatar({
 
   const pulse = useRef(new Animated.Value(1)).current;
   const spin = useRef(new Animated.Value(0)).current;
+  const glowed = useRef(false);
 
   useEffect(() => {
-    if (ringState === 'active' || ringState === 'inProgress') {
+    if ((ringState === 'active' || ringState === 'inProgress') && !reduced) {
+      glowed.current = true;
       const loop = Animated.loop(
         Animated.sequence([
           Animated.timing(pulse, { toValue: 0.5, duration: 950, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
@@ -56,12 +63,16 @@ export function PetAvatar({
       loop.start();
       return () => loop.stop();
     }
-    pulse.setValue(1);
-    return undefined;
+    if (!glowed.current) return undefined;
+    glowed.current = false;
+    // Eases back to full strength when the service ends, instead of snapping.
+    const rest = Animated.timing(pulse, { toValue: 1, duration: 200, useNativeDriver: true });
+    rest.start();
+    return () => rest.stop();
   }, [ringState, pulse]);
 
   useEffect(() => {
-    if (ringState === 'searching') {
+    if (ringState === 'searching' && !reduced) {
       const loop = Animated.loop(
         Animated.timing(spin, { toValue: 1, duration: 1100, easing: Easing.linear, useNativeDriver: true })
       );
@@ -99,6 +110,7 @@ export function PetAvatar({
     trackColor = colors.success;
   }
 
+  const face = species === 'cat' ? <CatFace art={art} gradId={gradId} /> : <DogFace art={art} gradId={gradId} />;
   const innerInset = size * 0.09;
   const innerSize = size - innerInset * 2;
 
@@ -108,10 +120,9 @@ export function PetAvatar({
         style={{
           width: size,
           height: size,
-          transform: [
-            { scale: pulse },
-            ...(ringState === 'searching' ? [{ rotate: spinDeg }] : []),
-          ],
+          // The ring glows, as in the design; it must not shrink, which would slide it behind the photo.
+          opacity: pulse,
+          transform: [{ rotate: spinDeg }],
         }}
       >
         <Svg
@@ -136,6 +147,7 @@ export function PetAvatar({
       </Animated.View>
 
       <View
+        accessibilityLabel={imageUrl ? `${name}'s photo` : undefined}
         style={{
           position: 'absolute',
           left: innerInset,
@@ -148,16 +160,8 @@ export function PetAvatar({
         }}
       >
         {imageUrl ? (
-          <Image
-            source={{ uri: imageUrl }}
-            style={{ width: innerSize, height: innerSize }}
-            accessibilityLabel={`${name}'s photo`}
-          />
-        ) : species === 'cat' ? (
-          <CatFace art={art} gradId={gradId} />
-        ) : (
-          <DogFace art={art} gradId={gradId} />
-        )}
+          <Photo uri={imageUrl} style={{ width: innerSize, height: innerSize }} tint={colors.biscuitLight} fallback={face} />
+        ) : face}
       </View>
 
       {ringState === 'done' && (
@@ -167,7 +171,7 @@ export function PetAvatar({
       )}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   badge: {

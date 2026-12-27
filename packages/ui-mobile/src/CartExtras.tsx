@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, type FlatList, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, type FlatList, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { Icon } from './Icon';
+import { Photo } from './Photo';
+import { Bone, Bones } from './motion';
 import { inr } from './bill';
 import type { CartLine } from './cart';
 
@@ -18,12 +20,15 @@ export function SavingsBanner({ amount }: { amount: number }) {
 
 /**
  * Products to suggest under the cart. They are chosen once, when the cart first shows: a card that vanished as it
- * was added would put its neighbour under the customer's finger.
+ * was added would put its neighbour under the customer's finger. `known`: products the app already has, so the
+ * suggestions are there from the first moment and nothing is asked for.
  */
-export function useCartSuggestions<P extends { id: string; variants?: unknown[] }>(load: () => Promise<P[]>, lines: CartLine[], ready: boolean): P[] {
-  const [products, setProducts] = useState<P[]>([]);
+export function useCartSuggestions<P extends { id: string; variants?: unknown[] }>(load: () => Promise<P[]>, lines: CartLine[], ready: boolean, known?: P[]): P[] {
+  const [products, setProducts] = useState<P[]>(known ?? []);
+  const asked = useRef(!!known?.length);
   const loader = useRef(load);
   useEffect(() => {
+    if (asked.current) return;
     let alive = true;
     // Suggestions are extra: if they cannot load, the cart shows without them.
     loader.current().then((list) => { if (alive) setProducts(list); }, () => {});
@@ -81,14 +86,17 @@ export interface SuggestedProduct {
   imageUrls?: string[];
 }
 
-export function SuggestionStrip<P extends SuggestedProduct>({ products, priceOf, priceColor = colors.brandBrown, onOpen, renderAction, onTouch }: {
+export function SuggestionStrip<P extends SuggestedProduct>({ products, priceOf, priceColor = colors.brandBrown, onOpen, renderAction, onTouch, loading = false }: {
   products: P[];
   priceOf: (p: P) => number;
   priceColor?: string;
   onOpen: (p: P) => void;
   renderAction: (p: P) => React.ReactNode;
   onTouch?: () => void;
+  /** Keeps the strip's place with grey shapes until the products are in. */
+  loading?: boolean;
 }) {
+  if (!products.length && loading) return <StripBones />;
   if (!products.length) return null;
   return (
     <View onTouchStart={onTouch}>
@@ -98,7 +106,7 @@ export function SuggestionStrip<P extends SuggestedProduct>({ products, priceOf,
           <View key={p.id} style={styles.card}>
             <TouchableOpacity onPress={() => onOpen(p)} activeOpacity={0.7} accessibilityRole="link" accessibilityLabel={`View ${p.name}`}>
               <View style={styles.image}>
-                {p.imageUrls?.[0] ? <Image source={{ uri: p.imageUrls[0] }} style={styles.photo} /> : <Icon name="bag" size={24} color={colors.textDisabled} />}
+                <Photo uri={p.imageUrls?.[0]} style={styles.photo} fallback={<Icon name="bag" size={24} color={colors.textDisabled} />} />
               </View>
               <Text style={styles.name} numberOfLines={2}>{p.name}</Text>
               <Text style={[styles.price, { color: priceColor }]}>{inr(priceOf(p))}</Text>
@@ -111,14 +119,32 @@ export function SuggestionStrip<P extends SuggestedProduct>({ products, priceOf,
   );
 }
 
+const StripBones = () => (
+  <Bones what="suggestions">
+    <Text style={[styles.heading, styles.clear]}>{' '}</Text>
+    <View style={[styles.strip, styles.bones]}>
+      {[0, 1, 2].map((i) => (
+        <View key={i} style={styles.card}>
+          <View style={styles.image} />
+          <View style={[styles.name, { gap: 6 }]}><Bone w="90%" h={10} /><Bone w="60%" h={10} /></View>
+          <Text style={[styles.price, styles.clear]}>{' '}</Text>
+          <Bone w="auto" h={36} r={radii.md} style={{ marginHorizontal: spacing[3], marginBottom: spacing[3] }} />
+        </View>
+      ))}
+    </View>
+  </Bones>
+);
+
 const styles = StyleSheet.create({
+  clear: { color: 'transparent' },
+  bones: { flexDirection: 'row', overflow: 'hidden' },
   banner: { flexDirection: 'row', gap: spacing[2], alignItems: 'center', justifyContent: 'center', backgroundColor: colors.successLight, borderRadius: radii.lg, paddingVertical: spacing[3] },
   bannerText: { fontFamily: 'Inter', fontSize: 12.5, fontWeight: '800', color: colors.success },
   heading: { fontFamily: 'Inter', fontSize: 15, fontWeight: '800', color: colors.textPrimary, marginBottom: spacing[3] },
   strip: { gap: spacing[3] },
   card: { width: 144, backgroundColor: colors.white, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.borderLight, overflow: 'hidden' },
   image: { height: 96, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceAlt },
-  photo: { width: '100%', height: '100%', resizeMode: 'cover' },
+  photo: { width: '100%', height: '100%' },
   name: { fontFamily: 'Inter', fontSize: 12, fontWeight: '600', color: colors.textPrimary, paddingHorizontal: spacing[2], marginTop: spacing[2], height: 34 },
   price: { fontFamily: 'Inter', fontSize: 13, fontWeight: '800', paddingHorizontal: spacing[2], marginVertical: 4 },
 });

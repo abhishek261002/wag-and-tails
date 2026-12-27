@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { Button, Icon, ListState, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
@@ -10,6 +10,7 @@ import { SlotPicker } from '../../src/components/SlotPicker';
 import { WebsiteSlotPicker } from '../../src/components/WebsiteSlotPicker';
 import { errorMessage, useBookingConfig } from '../../src/lib/website';
 import { goBack } from '../../src/lib/nav';
+import { useRemembered } from '../../src/lib/cached';
 
 export default function RescheduleScreen() {
   const { id: bookingId } = useLocalSearchParams<{ id: string }>();
@@ -17,7 +18,7 @@ export default function RescheduleScreen() {
   const [loading, setLoading] = useState(false);
   const cfg = useBookingConfig();
   // A website-linked grooming booking moves within the website's calendar (its own slot does not count as taken).
-  const [booking, setBooking] = useState<any>(null);
+  const [booking, setBooking] = useRemembered<any>(`booking:${bookingId}`);
   const [failed, setFailed] = useState(false);
   const load = useCallback(() => {
     if (!bookingId) return;

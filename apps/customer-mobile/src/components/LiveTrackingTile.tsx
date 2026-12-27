@@ -5,6 +5,7 @@ import { Icon, LiveMapView } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../lib/api';
 import { useLiveRoute } from '../hooks/useLiveRoute';
+import { useSettled } from '../hooks/useSettled';
 
 interface Props {
   booking: any;
@@ -36,6 +37,7 @@ export function LiveTrackingTile({ booking }: Props) {
     return () => { off(); wagApi.realtime.disconnect(); };
   }, [id]);
 
+  const settled = useSettled();
   const live = useLiveRoute(id, true, loc ? { lat: loc.lat, lng: loc.lng } : null, socketEta);
 
   const dest = booking.address && typeof booking.address.lat === 'number'
@@ -61,7 +63,7 @@ export function LiveTrackingTile({ booking }: Props) {
         <View style={styles.pill}><View style={styles.dot} /><Text style={styles.pillText}>On the way</Text></View>
       </View>
 
-      {loc ? (
+      {loc && !settled ? <View style={styles.waiting} /> : loc ? (
         <LiveMapView
           partner={{ lat: loc.lat, lng: loc.lng, heading: loc.heading, label: name }}
           destination={dest}

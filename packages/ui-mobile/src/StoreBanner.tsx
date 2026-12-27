@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Image, TouchableOpacity, ScrollView, StyleSheet, AccessibilityInfo, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, AccessibilityInfo, Animated, useWindowDimensions } from 'react-native';
 import { colors, spacing, radii } from '@wag/design-tokens';
+import { Photo } from './Photo';
 
 const SLIDE_MS = 4500;
 
@@ -17,12 +18,14 @@ export interface StoreSlide {
 
 /**
  * The banner at the top of the store. It moves to the next slide by itself, waits while a finger is on it, and can be
- * swiped. It stays still for people who turned animations off on their phone.
+ * swiped. It stays still for people who turned animations off on their phone, and while `paused` (nobody can see it).
  */
-export function StoreBanner({ slides }: { slides: StoreSlide[] }) {
+export const StoreBanner = React.memo(function StoreBanner({ slides, paused = false }: { slides: StoreSlide[]; paused?: boolean }) {
   const { width } = useWindowDimensions();
   const scroller = useRef<ScrollView>(null);
+  const x = useRef(new Animated.Value(0)).current;
   const [index, setIndex] = useState(0);
+  const shown = useRef(0);
   const [held, setHeld] = useState(false);
   const [still, setStill] = useState(false);
   const count = slides.length;
@@ -36,25 +39,34 @@ export function StoreBanner({ slides }: { slides: StoreSlide[] }) {
 
   // Restarts whenever the slide changes, so a slide just swiped to is shown for its full time.
   useEffect(() => {
-    if (count < 2 || held || still) return;
+    if (count < 2 || held || still || paused) return;
     const t = setTimeout(() => scroller.current?.scrollTo({ x: ((at + 1) % count) * width, animated: true }), SLIDE_MS);
     return () => clearTimeout(t);
-  }, [at, count, held, still, width]);
+  }, [at, count, held, still, paused, width]);
+
+  const last = useRef(count);
+  last.current = count;
+  const [onScroll] = useState(() => Animated.event([{ nativeEvent: { contentOffset: { x } } }], {
+    useNativeDriver: true,
+    listener: (e: any) => {
+      const page = Math.round(e.nativeEvent.contentOffset.x / e.nativeEvent.layoutMeasurement.width);
+      if (page === shown.current || !(page >= 0 && page < last.current)) return;
+      shown.current = page;
+      setIndex(page);
+    },
+  }));
 
   if (!count) return null;
   const release = () => setHeld(false);
   return (
     <View style={styles.wrap}>
-      <ScrollView
-        ref={scroller}
+      <Animated.ScrollView
+        ref={scroller as any}
         horizontal
         pagingEnabled
         showsHorizontalScrollIndicator={false}
-        scrollEventThrottle={32}
-        onScroll={(e) => {
-          const next = Math.round(e.nativeEvent.contentOffset.x / width);
-          if (next !== index && next >= 0 && next < count) setIndex(next);
-        }}
+        scrollEventThrottle={16}
+        onScroll={onScroll}
         onTouchStart={() => setHeld(true)}
         onTouchEnd={release}
         onTouchCancel={release}
@@ -77,17 +89,32 @@ export function StoreBanner({ slides }: { slides: StoreSlide[] }) {
                   <Text style={[styles.text, { color: tone.text }]}>{s.text}</Text>
                   <View style={[styles.chip, { backgroundColor: tone.chip }]}><Text style={[styles.chipText, { color: tone.chipText }]}>{s.chip}</Text></View>
                 </View>
-                {!!s.imageUrl && <View style={styles.photo}><Image source={{ uri: s.imageUrl }} style={styles.fill} resizeMode="contain" /></View>}
+                {!!s.imageUrl && <View style={styles.photo}><Photo uri={s.imageUrl} style={styles.fill} fit="contain" tint={colors.white} /></View>}
               </TouchableOpacity>
             </View>
           );
         })}
-      </ScrollView>
-      {count > 1 && (
-        <View style={styles.dots} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
-          {slides.map((s, i) => <View key={s.key} style={[styles.dot, i === at && styles.dotOn]} />)}
-        </View>
-      )}
+      </Animated.ScrollView>
+      {count > 1 && <Dots count={count} x={x} width={width} />}
+    </View>
+  );
+});
+
+const STEP = 13; // a dot (7) and the gap after it (6)
+const WIDE = 22;
+
+/** The long mark glides along with the slides; each dot slips underneath it to the other side as it passes. */
+function Dots({ count, x, width }: { count: number; x: Animated.Value; width: number }) {
+  const end = Math.max(1, count - 1);
+  return (
+    <View style={[styles.dots, { width: end * STEP + WIDE }]} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+      {Array.from({ length: count - 1 }, (_, i) => (
+        <Animated.View
+          key={i}
+          style={[styles.dot, { transform: [{ translateX: x.interpolate({ inputRange: [i * width, (i + 1) * width], outputRange: [i * STEP + WIDE + 6, i * STEP], extrapolate: 'clamp' }) }] }]}
+        />
+      ))}
+      <Animated.View style={[styles.dot, styles.dotOn, { transform: [{ translateX: x.interpolate({ inputRange: [0, end * width], outputRange: [0, end * STEP], extrapolate: 'clamp' }) }] }]} />
     </View>
   );
 }
@@ -108,7 +135,7 @@ const styles = StyleSheet.create({
   chipText: { fontFamily: 'Inter', fontSize: 13, fontWeight: '700' },
   photo: { width: 122, height: 140, borderRadius: 18, backgroundColor: colors.white, overflow: 'hidden', padding: 6 },
   fill: { width: '100%', height: '100%' },
-  dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 10 },
-  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.biscuit },
-  dotOn: { width: 22, backgroundColor: colors.marigold },
+  dots: { alignSelf: 'center', height: 7, marginTop: 10 },
+  dot: { position: 'absolute', left: 0, top: 0, width: 7, height: 7, borderRadius: 4, backgroundColor: colors.biscuit },
+  dotOn: { width: WIDE, backgroundColor: colors.marigold },
 });

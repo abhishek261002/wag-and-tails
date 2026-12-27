@@ -6,6 +6,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "backgroundColor": "#FBF7F2",
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "in.wagandtails.customer",
@@ -35,7 +36,13 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      ["expo-notifications", { "icon": "./assets/notification-icon.png", "color": "#F07B2C" }],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#F07B2C"
+        }
+      ],
       [
         "expo-location",
         {
@@ -48,10 +55,16 @@
           "image": "./assets/splash.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#4B1E01"
+          "backgroundColor": "#4B1E01",
+          "ios": {
+            "image": "./assets/splash-ios.png",
+            "imageWidth": 288
+          }
         }
       ],
-      "@maplibre/maplibre-react-native"
+      "./plugins/withSmoothAndroid",
+      "@maplibre/maplibre-react-native",
+      "expo-image"
     ],
     "scheme": "wagandtails",
     "extra": {

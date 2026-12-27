@@ -8,7 +8,7 @@ import {
   Dimensions,
   Vibration,
 } from 'react-native';
-import { colors, radii } from '@wag/design-tokens';
+import { colors, radii } from '@wag/design-tokens';
 import { Icon } from './Icon';
 
 const TRACK_WIDTH = Dimensions.get('window').width - 64;

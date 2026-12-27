@@ -1,25 +1,19 @@
-import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
-import { router, usePathname } from 'expo-router';
-import { Icon, QuantityStepper, OptionSheet, describeOptions, useProductLines, cartErrorMessage, MAX_PER_LINE } from '@wag/ui-mobile';
+import React, { useEffect, useRef, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
+import { Appear, Icon, QuantityStepper, describeOptions, useProductLines, MAX_PER_LINE } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { cart } from '../store/cart';
-
-/** Lets the rest of a product card open the drawer of sizes. */
-export interface CartButtonControls {
-  openDrawer: () => void;
-}
+import { setCartQuantity, useOptionDrawer } from './OptionDrawer';
 
 interface Props {
   product: any;
   /** Starts the fly-to-cart animation from this button. */
   onFly: (source: View | null, imageUrl?: string | null) => void;
-  controls?: React.Ref<CartButtonControls>;
   /** Called just before any quantity changes, from the button or the drawer. */
   onBeforeChange?: () => void;
   /**
    * The store's product cards: a small square + beside the price instead of the full-width "+ Cart" bar. Once the
-   * product is in the cart the − quantity + stepper shows as usual (the card gives it the full width).
+   * product is in the cart the − quantity + stepper shows as usual, across the full width the card gives it.
    */
   compact?: boolean;
 }
@@ -28,34 +22,26 @@ interface Props {
  * The button under a product in the store grid. With one size: "+ Cart", then "Added", then − quantity +. With several
  * sizes (or colours, flavours): "Choose size", then − total +. There, + always opens the drawer so the size is chosen
  * on purpose; − takes one off when only one size is in the cart, and opens the drawer when there are several.
+ * The drawer belongs to the screen: put an OptionDrawerProvider around it.
  */
-export function CartButton({ product, onFly, controls, onBeforeChange, compact = false }: Props) {
+export const CartButton = React.memo(function CartButton({ product, onFly, onBeforeChange, compact = false }: Props) {
   const ref = useRef<View>(null);
   const [added, setAdded] = useState(false);
-  const [choosing, setChoosing] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
-  const pathname = usePathname();
+  const open = useOptionDrawer();
 
   const mine = useProductLines(cart, product.id);
   const total = mine.reduce((n, l) => n + l.quantity, 0);
   const { options, cheapest, several, noun, soldOut } = describeOptions(product);
-
-  const setQuantity = (variantId: string | null, next: number) => {
-    const variant = options.find((v) => v.id === variantId);
-    onBeforeChange?.();
-    cart.setQuantity(product.id, variantId, next, {
-      productName: product.name,
-      variantName: variant?.name ?? null,
-      imageUrl: variant?.imageUrl ?? product.imageUrls?.[0] ?? null,
-      unitPrice: Number(variant?.retailPrice ?? product.retailPrice),
-      mrp: Number(variant?.mrp ?? product.mrp),
-    }).catch((err) => Alert.alert('Cart not updated', cartErrorMessage(err)));
-  };
+  // In the cart before this button was drawn (scrolled back into view): its stepper is simply there.
+  const already = useRef(total > 0);
+  if (total === 0) already.current = false;
 
   const change = (variantId: string | null, current: number, next: number) => {
     if (next > current) onFly(ref.current, product.imageUrls?.[0]);
-    setQuantity(variantId, next);
+    onBeforeChange?.();
+    setCartQuantity(product, variantId, next);
   };
 
   const addOnly = () => {
@@ -65,13 +51,7 @@ export function CartButton({ product, onFly, controls, onBeforeChange, compact =
     change(cheapest?.id ?? null, 0, 1);
   };
 
-  const openDrawer = () => setChoosing(true);
-  useImperativeHandle(controls, () => ({ openDrawer }));
-  const viewCart = () => {
-    setChoosing(false);
-    // The cart page also shows this button (its suggestions): from there, closing the drawer is enough.
-    if (pathname !== '/store/cart') router.push('/store/cart' as any);
-  };
+  const openDrawer = () => open(product, onBeforeChange);
 
   const changeSized = (next: number) => {
     // One size in the cart: − can only mean that one. Anything else needs the customer to say which.
@@ -102,7 +82,7 @@ export function CartButton({ product, onFly, controls, onBeforeChange, compact =
         accessibilityRole="button"
         accessibilityLabel={soldOut ? `${product.name} is out of stock` : `Choose ${noun} for ${product.name}`}
       >
-        <Icon name="plus" size={18} color={colors.white} />
+        <Plus />
       </TouchableOpacity>
     );
   } else if (several) {
@@ -152,7 +132,7 @@ export function CartButton({ product, onFly, controls, onBeforeChange, compact =
         accessibilityRole="button"
         accessibilityLabel={soldOut ? `${product.name} is out of stock` : `Add ${product.name} to cart`}
       >
-        <Icon name="plus" size={18} color={colors.white} />
+        <Plus />
       </TouchableOpacity>
     );
   } else {
@@ -169,25 +149,28 @@ export function CartButton({ product, onFly, controls, onBeforeChange, compact =
     );
   }
 
-  return (
-    <View ref={ref} collapsable={false} style={compact && total === 0 ? undefined : compact ? styles.slotCompact : styles.slot}>
-      {content}
-      {choosing && (
-        // The button sits inside the product card, which is itself pressable. This claims touches on blank parts of
-        // the drawer so they do not reach the card and open the product behind it.
-        <View onStartShouldSetResponder={() => true}>
-          <OptionSheet
-            product={product}
-            quantityOf={(variantId) => mine.find((l) => l.variantId === variantId)?.quantity ?? 0}
-            onChange={(variantId, _current, next) => setQuantity(variantId, next)}
-            onClose={() => setChoosing(false)}
-            onViewCart={viewCart}
-          />
-        </View>
-      )}
-    </View>
-  );
-}
+  // The stepper appears over the square it grows out of, so the corner is never empty in between.
+  if (compact && mine.length > 0 && (several || !added)) {
+    content = (
+      <>
+        <View style={styles.square} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden />
+        {already.current
+          ? <View style={StyleSheet.absoluteFill}>{content}</View>
+          : <Appear rise={0} style={StyleSheet.absoluteFill}>{content}</Appear>}
+      </>
+    );
+  }
+
+  return <View ref={ref} collapsable={false} style={compact ? styles.slotCompact : styles.slot} pointerEvents="box-none">{content}</View>;
+});
+
+/** The + drawn with two plain bars: an SVG icon in every card of a long list slows the scrolling down. */
+const Plus = () => (
+  <View style={styles.plus}>
+    <View style={styles.barAcross} />
+    <View style={styles.barDown} />
+  </View>
+);
 
 const styles = StyleSheet.create({
   // marginTop auto keeps the buttons of two cards in a row level, whatever the length of their names.
@@ -197,7 +180,10 @@ const styles = StyleSheet.create({
   chooseText: { fontFamily: 'Inter', fontSize: typography.fontSize.sm, fontWeight: '800', color: colors.brandBrown },
   done: { backgroundColor: colors.success },
   square: { width: 36, height: 36, borderRadius: 12, backgroundColor: colors.brandBrown, alignItems: 'center', justifyContent: 'center' },
-  slotCompact: { marginTop: spacing[2] },
+  plus: { width: 18, height: 18 },
+  barAcross: { position: 'absolute', left: 3, top: 8.3, width: 12, height: 1.4, borderRadius: 1, backgroundColor: colors.white },
+  barDown: { position: 'absolute', left: 8.3, top: 3, width: 1.4, height: 12, borderRadius: 1, backgroundColor: colors.white },
+  slotCompact: { flex: 1, alignItems: 'flex-end' },
   off: { opacity: 0.45 },
   text: { fontFamily: 'Inter', fontSize: typography.fontSize.sm, fontWeight: '700', color: colors.white },
 });

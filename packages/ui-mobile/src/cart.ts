@@ -58,6 +58,17 @@ export function createCart(api: CartApi) {
   let generation = 0;
   const listeners = new Set<() => void>();
 
+  // Lines that did not change stay the same object, so a tap redraws one row and not the whole cart.
+  let shown = new Map<string, CartLine>();
+  // The same lines by product: a store card asks only for its own, and gets the same list back until they change.
+  let byProduct = new Map<string, CartLine[]>();
+  const NONE: CartLine[] = [];
+  const keep = (next: CartLine) => {
+    const key = keyOf(next.productId, next.variantId);
+    const old = shown.get(key);
+    return old && JSON.stringify(old) === JSON.stringify(next) ? old : next;
+  };
+
   const build = (): CartSnapshot => {
     const seen = new Set<string>();
     const lines: CartLine[] = [];
@@ -65,16 +76,28 @@ export function createCart(api: CartApi) {
       const key = keyOf(line.productId, line.variantId);
       seen.add(key);
       const quantity = wanted.get(key)?.quantity ?? line.quantity;
-      if (quantity > 0) lines.push({ ...line, quantity });
+      if (quantity > 0) lines.push(keep({ ...line, quantity }));
     }
     // A product being added shows straight away, so its button turns into − 1 + on the tap.
     for (const [key, w] of wanted) {
       if (seen.has(key) || w.quantity <= 0) continue;
-      lines.push({
+      lines.push(keep({
         id: `pending:${key}`, productId: w.productId, variantId: w.variantId ?? null, quantity: w.quantity,
         productName: '', variantName: null, imageUrl: null, unitPrice: 0, ...w.preview,
-      });
+      }));
     }
+    shown = new Map(lines.map((l) => [keyOf(l.productId, l.variantId), l]));
+    const groups = new Map<string, CartLine[]>();
+    for (const l of lines) {
+      const group = groups.get(l.productId);
+      if (group) group.push(l);
+      else groups.set(l.productId, [l]);
+    }
+    for (const [id, group] of groups) {
+      const old = byProduct.get(id);
+      if (old && old.length === group.length && old.every((l, i) => l === group[i])) groups.set(id, old);
+    }
+    byProduct = groups;
     return {
       lines,
       count: lines.reduce((n, l) => n + l.quantity, 0),
@@ -85,7 +108,10 @@ export function createCart(api: CartApi) {
   };
   let snapshot = build();
   const emit = () => {
-    snapshot = build();
+    const next = build();
+    // The cart is asked for on every return to a screen: when nothing changed, nothing is redrawn.
+    if (next.loading === snapshot.loading && next.saving === snapshot.saving && next.lines.length === snapshot.lines.length && next.lines.every((l, i) => l === snapshot.lines[i])) return;
+    snapshot = next;
     listeners.forEach((l) => l());
   };
 
@@ -143,6 +169,7 @@ export function createCart(api: CartApi) {
       return () => { listeners.delete(listener); };
     },
     getSnapshot: () => snapshot,
+    linesOf: (productId: string) => byProduct.get(productId) ?? NONE,
     quantityOf,
     refresh() {
       const mine = generation;
@@ -185,9 +212,8 @@ export function useCartCount(cart: Cart): number {
 
 /** One product's cart lines; the caller redraws only when they change, not on every cart change. */
 export function useProductLines(cart: Cart, productId: string): CartLine[] {
-  const read = () => cart.getSnapshot().lines.filter((l) => l.productId === productId).map((l) => `${l.id}:${l.quantity}`).join();
-  useSyncExternalStore(cart.subscribe, read, read);
-  return cart.getSnapshot().lines.filter((l) => l.productId === productId);
+  const read = () => cart.linesOf(productId);
+  return useSyncExternalStore(cart.subscribe, read, read);
 }
 
 /** The message to show when the server refuses a cart change (for example "Only 3 left"). */

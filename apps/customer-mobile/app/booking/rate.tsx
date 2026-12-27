@@ -1,19 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { Button, Icon, showToast, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { errorMessage } from '../../src/lib/website';
 import { goBack } from '../../src/lib/nav';
+import { peekCached } from '../../src/lib/cached';
 
 const WORDS = ['', 'Poor', 'Could be better', 'Good', 'Very good', 'Excellent'];
 
 // The customer rates the partner after a completed booking. Reached from "Rate & Review" on the booking page.
 export default function RateBookingScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [partnerName, setPartnerName] = useState('your partner');
+  const [seen] = useState(() => peekCached<any>(`booking:${id}`)?.partner?.user?.profile);
+  const [partnerName, setPartnerName] = useState([seen?.firstName, seen?.lastName].filter(Boolean).join(' ') || 'your partner');
   const [rating, setRating] = useState(0);
   const [comment, setComment] = useState('');
   const [existing, setExisting] = useState<{ rating: number; comment: string | null } | null>(null);

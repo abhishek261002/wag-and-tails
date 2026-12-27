@@ -66,6 +66,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   clearTokens: async () => {
     await import('../lib/push').then((m) => m.unregisterPush()).catch(() => {});
+    await import('../lib/api').then((m) => m.wagApi.realtime.close()).catch(() => {});
     await import('../lib/jobTracking').then((m) => m.stopJobTracking()).catch(() => {});
     await Promise.all([
       storage.deleteItem(ACCESS_KEY),

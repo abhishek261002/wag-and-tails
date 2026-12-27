@@ -1,50 +1,33 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Image, Animated } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Animated } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Badge, Icon, QuantityStepper, useCart, useFlyToCart, cartErrorMessage, MAX_PER_LINE, PageState, inr, BackArrow } from '@wag/ui-mobile';
+import { SafeAreaView } from '../../src/components/Screen';
+import { Button, Icon, Photo, Loaded, Bones, Bone, QuantityStepper, useCart, useFlyToCart, cartErrorMessage, MAX_PER_LINE, PageState, inr, BackArrow } from '@wag/ui-mobile';
 import { cart } from '../../src/store/cart';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
-import { useAuthStore } from '../../src/store/auth.store';
+import { useCached } from '../../src/lib/cached';
+import { knownProduct } from '../../src/lib/products';
 import { goBack } from '../../src/lib/nav';
 
 export default function ProductDetailScreen() {
   const { id: productId } = useLocalSearchParams<{ id: string }>();
-  const [product, setProduct] = useState<any>(null);
-  const [selectedVariant, setSelectedVariant] = useState<any>(null);
+  const { data, failed, refresh: load } = useCached<any>(productId ? `product:${productId}` : null, () => wagApi.client.get<any>(`/store/products/${productId}`));
+  const pets = useCached<any[]>('pets', () => wagApi.pets.list(), { persist: true });
+  // Opened from a list, the picture, name and price are known already; the sizes and the words follow.
+  const [known] = useState(() => (productId ? (knownProduct(productId) as any) : undefined));
+  const product = data ?? known ?? null;
+  const [picked, setPicked] = useState<string | null>(null);
+  const variants: any[] = product?.variants ?? [];
+  const selectedVariant: any = variants.find((v) => v.id === picked) ?? variants.find((v) => v.stockQty > 0) ?? variants[0] ?? null;
   const { count: cartCount, lines } = useCart(cart);
   const flyer = useFlyToCart();
   const imageRef = useRef<View>(null);
   useFocusEffect(useCallback(() => { cart.refresh().catch(() => {}); }, []));
-  const [allergyWarning, setAllergyWarning] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  const load = useCallback(async () => {
-      setFailed(false);
-      try {
-        const p = await wagApi.client.get<any>(`/store/products/${productId}`);
-        setProduct(p);
-        if (p.variants?.length > 0) setSelectedVariant(p.variants.find((v: any) => v.stockQty > 0) ?? p.variants[0]);
-
-        // Check allergy warnings against user's pets
-        if (p.allergyWarnings?.length > 0) {
-          const pets = await wagApi.pets.list();
-          const petAllergies = pets.flatMap((pet: any) =>
-            (pet.allergies ?? '').toLowerCase().split(/[,;]+/).map((a: string) => a.trim())
-          );
-          const matches = p.allergyWarnings.filter((w: string) =>
-            petAllergies.some((a) => a && w.toLowerCase().includes(a))
-          );
-          if (matches.length > 0) {
-            setAllergyWarning(`Contains: ${matches.join(', ')} — may not be suitable for one of your pets`);
-          }
-        }
-      } catch {
-        setFailed(true);
-      }
-  }, [productId]);
-  useEffect(() => { load(); }, [load]);
+  // Allergy warnings against the customer's own pets.
+  const petAllergies = (pets.data ?? []).flatMap((p: any) => (p.allergies ?? '').toLowerCase().split(/[,;]+/).map((a: string) => a.trim()));
+  const matches: string[] = (product?.allergyWarnings ?? []).filter((w: string) => petAllergies.some((a: string) => a && w.toLowerCase().includes(a)));
+  const allergyWarning = matches.length > 0 ? `Contains: ${matches.join(', ')} — may not be suitable for one of your pets` : null;
 
   // This size's quantity in the cart.
   const inCart = lines.find((l) => l.productId === product?.id && (l.variantId ?? null) === (selectedVariant?.id ?? null))?.quantity ?? 0;
@@ -90,7 +73,7 @@ export default function ProductDetailScreen() {
         {/* Image */}
         <View ref={imageRef} collapsable={false} style={styles.imageContainer}>
           {image
-            ? <Image source={{ uri: image }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
+            ? <Photo uri={image} style={{ width: '100%', height: '100%' }} fit="contain" tint={colors.white} priority="high" />
             : <Icon name="bag" size={64} color={colors.textDisabled} />}
         </View>
 
@@ -120,6 +103,7 @@ export default function ProductDetailScreen() {
           </View>
         )}
 
+        <Loaded ready={!!data || failed} placeholder={<MoreBones />}>
         {/* Variants */}
         {product.variants?.length > 1 && (
           <View style={styles.section}>
@@ -129,7 +113,7 @@ export default function ProductDetailScreen() {
                 <TouchableOpacity
                   key={v.id}
                   style={[styles.variantChip, selectedVariant?.id === v.id && styles.variantChipActive]}
-                  onPress={() => setSelectedVariant(v)}
+                  onPress={() => setPicked(v.id)}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: selectedVariant?.id === v.id }}
                 >
@@ -161,6 +145,7 @@ export default function ProductDetailScreen() {
             ))}
           </View>
         )}
+        </Loaded>
       </ScrollView>
 
       <View style={styles.footer}>
@@ -188,6 +173,13 @@ export default function ProductDetailScreen() {
     </SafeAreaView>
   );
 }
+
+/** Where the sizes and the description are about to be. */
+const MoreBones = () => (
+  <Bones what="the details" style={{ gap: 12, paddingTop: 4 }}>
+    <Bone w={110} h={15} /><Bone w="100%" h={12} /><Bone w="92%" h={12} /><Bone w="60%" h={12} />
+  </Bones>
+);
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.canvas },

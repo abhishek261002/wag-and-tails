@@ -1,106 +1,106 @@
-import React, { useEffect, useState, useCallback, useSyncExternalStore } from 'react';
-import { connectivity } from '@wag/api-client';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  RefreshControl, Alert,
+  RefreshControl, Alert, Animated, Easing,
 } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { PetAvatar, Card, Icon, inr, Appear, Press } from '@wag/ui-mobile';
+import { SafeAreaView } from '../../src/components/Screen';
+import { PetAvatar, Card, Icon, inr, Appear, Bone, Bones, Loaded, Press, useCartCount } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
+import { peekCached, putCached, useCached, warmCached } from '../../src/lib/cached';
 import type { Pet, GroomingBooking, WalkingBooking } from '@wag/shared-types';
 import { format } from 'date-fns';
-import { HomeNotifications } from '../../src/components/HomeNotifications';
-import { ProductCarousel } from '../../src/components/ProductCarousel';
+import { HomeNotifications, refreshHomeNotifications } from '../../src/components/HomeNotifications';
+import { ProductCarousel, refreshHomeProducts } from '../../src/components/ProductCarousel';
 import { VaccinationPopup } from '../../src/components/VaccinationPopup';
+import { TextBone } from '../../src/components/TextBone';
 import { useActiveServices } from '../../src/hooks/useActiveServices';
-import { useCartCount } from '@wag/ui-mobile';
+import { useBackOnline } from '../../src/hooks/useBackOnline';
+import { reduceMotion } from '../../src/hooks/useReduceMotion';
 import { cart } from '../../src/store/cart';
 import { ActiveServicesBanner } from '../../src/components/ActiveServicesBanner';
 import { useBookingStore } from '../../src/store/booking.store';
 
 type AnyBooking = GroomingBooking | WalkingBooking;
 
+const NO_PETS: Pet[] = [];
+const LIVE_STATUSES = ['partner_on_the_way', 'arrived', 'in_progress'];
+
+const pastKey = (petId: string) => `bookings:completed:6:${petId}`;
+const getPast = (petId: string) => wagApi.bookings.list({ page: 1, pageSize: 6, status: 'completed', petId });
+/** Only whether "Book again" was there last time, so its room is kept while it loads. */
+const HAD_PAST_KEY = 'home:book-again';
+
 export default function HomeScreen() {
-  const [pets, setPets] = useState<Pet[]>([]);
-  const [selectedPetId, setSelectedPetId] = useState<string | null>(null);
+  const petsQ = useCached<Pet[]>('pets', () => wagApi.pets.list(), { persist: true });
+  const meQ = useCached<any>('me', () => wagApi.client.get('/users/me'), { persist: true });
   const active = useActiveServices();
   const cartCount = useCartCount(cart);
+  const { updateGroomingDraft, updateWalkDraft } = useBookingStore();
+  const [chosenPetId, setChosenPetId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+
+  // True only once the server has actually answered: an empty list then really means "no pets yet".
+  const petsKnown = petsQ.data !== undefined;
+  const pets = petsQ.data ?? NO_PETS;
+  const noPets = petsKnown && pets.length === 0;
+  // The chosen pet while it still exists; a removed pet hands the selection to the first one left.
+  const pet = pets.find((p) => p.id === chosenPetId) ?? pets[0] ?? null;
+
   // The cart may have changed in the store.
   useFocusEffect(useCallback(() => { cart.refresh().catch(() => {}); }, []));
-  const { updateGroomingDraft, updateWalkDraft } = useBookingStore();
-  const [pastBookings, setPastBookings] = useState<AnyBooking[]>([]);
-  const [profile, setProfile] = useState<any>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [loaded, setLoaded] = useState(false);
-  // True only once the server has actually answered: an empty list then really means "no pets yet".
-  const [petsKnown, setPetsKnown] = useState(false);
-  const offline = useSyncExternalStore(connectivity.subscribe, connectivity.isOffline);
 
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-
-  const load = useCallback(async () => {
-    try {
-      const [petsData, me] = await Promise.all([
-        wagApi.pets.list(),
-        wagApi.client.get('/users/me').catch(() => null),
-      ]);
-      setPets(petsData);
-      setPetsKnown(true);
-      setProfile(me);
-      // Keep the chosen pet while it still exists; a removed pet hands the selection to the first one left.
-      setSelectedPetId((cur) => (petsData.some((p) => p.id === cur) ? cur : petsData[0]?.id ?? null));
-      active.refresh();
-    } catch {
-      // The app-wide offline notice explains a missing connection.
-    } finally {
-      setLoaded(true);
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Past services for whichever pet is selected ("Book again").
-  useEffect(() => {
-    if (!selectedPetId) { setPastBookings([]); return; }
-    let cancelled = false;
-    wagApi.bookings.list({ page: 1, pageSize: 6, status: 'completed', petId: selectedPetId })
-      .then((r) => { if (!cancelled) setPastBookings(r.data ?? []); })
-      .catch(() => { if (!cancelled) setPastBookings([]); });
-    return () => { cancelled = true; };
-  }, [selectedPetId]);
-
+  const petId = pet?.id;
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await load();
+    await Promise.all([
+      petsQ.refresh(), meQ.refresh(), active.refresh(), refreshHomeNotifications(), refreshHomeProducts(),
+      petId ? warmCached(pastKey(petId), () => getPast(petId)) : null,
+    ]);
     setRefreshing(false);
-  }, [load]);
-
-  // Reload whenever Home comes into view: a pet or address may have been added, edited or removed elsewhere.
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  }, [petsQ.refresh, meQ.refresh, active.refresh, petId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fill the screen in by itself once the connection returns.
-  useEffect(() => {
-    if (!offline && loaded && !petsKnown) load();
-  }, [offline]); // eslint-disable-line react-hooks/exhaustive-deps
+  useBackOnline(() => { petsQ.refresh(); meQ.refresh(); active.refresh(); });
 
-  const pet = pets.find((p) => p.id === selectedPetId) ?? pets[0] ?? null;
-  const firstName = profile?.profile?.firstName ?? (petsKnown ? 'there' : '');
-  const defaultAddress = profile?.addresses?.[0] ?? null;
-  const noPets = petsKnown && pets.length === 0;
-  const startGroom = () => router.push(noPets ? '/pet/add' : '/booking/grooming/select-pet');
-  const startWalk = () => router.push(noPets ? '/pet/add' : '/booking/walking/select-dog');
+  // The other pets' past services are fetched quietly once the page has settled, so choosing a pet answers at once.
+  useEffect(() => {
+    if (pets.length < 2) return;
+    const t = setTimeout(() => {
+      pets.slice(0, 6).forEach((p) => { if (peekCached(pastKey(p.id)) === undefined) warmCached(pastKey(p.id), () => getPast(p.id)); });
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [pets]);
+
+  // Which pets have a service going on right now. The same object while nothing changed, so the row is not redrawn by the 12 s check.
+  const liveKey = JSON.stringify(pets.map((p) => {
+    const b = active.services.find((s) => s.petId === p.id && LIVE_STATUSES.includes(s.status));
+    return b ? (b.type === 'walking' ? 'walking' : 'active') : 'idle';
+  }));
+  const rings = useMemo<string[]>(() => JSON.parse(liveKey), [liveKey]);
+  const petPhotos = useMemo(() => Object.fromEntries(pets.map((p) => [p.id, p.avatarUrl])), [pets]);
+
+  // Room for the docked strip. It is given back only while Home is out of sight, so the page never slips under a finger.
+  const docked = active.services.length > 0 || cartCount > 0;
+  const dockedNow = useRef(docked);
+  dockedNow.current = docked;
+  const [roomy, setRoomy] = useState(docked);
+  if (docked && !roomy) setRoomy(true);
+  useFocusEffect(useCallback(() => () => { if (!dockedNow.current) setRoomy(false); }, []));
 
   // Start a new booking from a past one: same pet, same package (or walk length), then pick a time.
+  const rebooking = useRef(false);
   const rebook = async (b: any) => {
     const p = pets.find((x) => x.id === b.petId);
-    if (!p) return;
+    if (!p || rebooking.current) return;
+    rebooking.current = true;
     try {
       if (b.type === 'grooming') {
         const pkgs = await wagApi.bookings.getPackages();
         const pkg = pkgs.find((x) => x.id === b.packageId);
         if (!pkg) { Alert.alert('Package unavailable', 'That package is not offered any more. Please choose another.'); router.push('/booking/grooming/select-package'); return; }
-        updateGroomingDraft({ petId: p.id, pet: p, packageId: pkg.id, package: pkg, addOnIds: [], addOns: [], scheduledAt: null, discount: 0, couponCode: null, assignmentMode: 'any', requestedPartnerId: null, requestedPartnerName: null, requestedPartnerDiscountPct: null });
+        updateGroomingDraft({ petId: p.id, pet: p, packageId: pkg.id, package: pkg, addOnIds: [], addOns: [], notes: '', scheduledAt: null, discount: 0, couponCode: null, assignmentMode: 'any', requestedPartnerId: null, requestedPartnerName: null, requestedPartnerDiscountPct: null });
         router.push('/booking/grooming/select-date-time');
       } else {
         updateWalkDraft({ petId: p.id, pet: p, durationMinutes: ((b.durationMinutes as 30 | 45 | 60) ?? 30), scheduledAt: null, scheduleNow: true, assignmentMode: 'any', requestedPartnerId: null, requestedPartnerName: null, requestedPartnerDiscountPct: null });
@@ -108,238 +108,336 @@ export default function HomeScreen() {
       }
     } catch {
       Alert.alert('Could not start the booking', 'Please try again.');
+    } finally {
+      rebooking.current = false;
     }
   };
+  const rebookRef = useRef(rebook);
+  rebookRef.current = rebook;
+  const onRebook = useCallback((b: any) => { rebookRef.current(b); }, []);
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView
-        contentContainerStyle={[styles.scrollContent, (active.services.length > 0 || cartCount > 0) && { paddingBottom: 110 }]}
+        contentContainerStyle={[styles.scrollContent, roomy && { paddingBottom: 110 }]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.marigold} />}
         showsVerticalScrollIndicator={false}
       >
-        {/* Brand-brown hero, matching the prototype's .homehero */}
+        {/* Brand-brown hero, matching the prototype's .homehero. Still from the first frame: it is what the opening screen gives way to. */}
         <View style={styles.hero}>
-          <View style={styles.heroTop}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.heroGreet}>{greeting}</Text>
-              <Text style={styles.heroName} numberOfLines={1}>{firstName}</Text>
-              {defaultAddress && (
-                <TouchableOpacity
-                  style={styles.heroLoc}
-                  onPress={() => router.push('/account/addresses' as any)}
-                  accessibilityLabel="Change address"
-                >
-                  <Icon name="pin" size={13} color="rgba(255,255,255,0.72)" />
-                  <Text style={styles.heroLocText} numberOfLines={1}>
-                    {defaultAddress.label} · {defaultAddress.line1}
-                  </Text>
-                  <Icon name="chevD" size={13} color="rgba(255,255,255,0.72)" />
-                </TouchableOpacity>
-              )}
-            </View>
-          </View>
-
-          {pets.length > 0 && (
-            <Appear>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.petSwitch} contentContainerStyle={{ gap: spacing[4] }}>
-              {pets.map((p) => {
-                const liveForPet = active.services.find((b) => b.petId === p.id && LIVE_STATUSES.includes(b.status));
-                const ringState = liveForPet ? (liveForPet.type === 'walking' ? 'walking' : 'active') : 'idle';
-                return (
-                  <TouchableOpacity key={p.id} style={styles.petItem} onPress={() => setSelectedPetId(p.id)}>
-                    <PetAvatar species={p.species} name={p.name} imageUrl={resolveMediaUrl(p.avatarUrl)} size={62} ringState={ringState as any} />
-                    <Text style={[styles.petLabel, p.id === selectedPetId && styles.petLabelActive]} numberOfLines={1}>{p.name}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-              <TouchableOpacity style={styles.petItem} onPress={() => router.push('/pet/add')}>
-                <View style={styles.addRing}><Text style={{ fontSize: 20, color: 'rgba(255,255,255,0.7)' }}>+</Text></View>
-                <Text style={styles.petLabelAdd}>Add pet</Text>
-              </TouchableOpacity>
-            </ScrollView>
-            </Appear>
+          <Greeting known={meQ.data !== undefined} me={meQ.data} />
+          {!noPets && (
+            <Loaded ready={petsKnown} placeholder={<PetRowBones />} style={styles.petSwitch}>
+              <PetRow pets={pets} rings={rings} selectedId={petId ?? null} onSelect={setChosenPetId} />
+            </Loaded>
           )}
         </View>
 
         <View style={styles.body}>
           {/* Pending and ongoing services live in the banner docked at the bottom, not as cards here. */}
           {noPets && (
-            <Card style={styles.emptyPets} onPress={() => router.push('/pet/add')}>
+            <Card style={styles.emptyPets} onPress={addPet}>
               <Icon name="paw" size={36} color={colors.brandBrown} />
               <Text style={styles.emptyTitle}>Add your first pet</Text>
               <Text style={styles.emptyBody}>Get grooming, walks and more for your furry friend.</Text>
             </Card>
           )}
 
-          <View style={pets.length === 0 ? { marginTop: spacing[4] } : undefined}>
-            <HomeNotifications />
-          </View>
-
-          {/* Book a service */}
-          <Appear order={1}>
-          <SectionHead title="Book a service" sub="At your home, 7 days a week" />
-          <View style={styles.svcRow}>
-            <Press style={[styles.svcCard, styles.svcGroom]} onPress={startGroom} activeOpacity={0.9} accessibilityRole="button" accessibilityLabel="Book grooming">
-              <View style={styles.svcTop}>
-                <Icon name="scissors" size={20} color={colors.white} />
-                <Text style={styles.svcTitle}>Grooming</Text>
-              </View>
-              <View style={styles.svcCtaRow}>
-                <Text style={styles.svcCta}>Book now</Text>
-                <Icon name="chev" size={12} color={colors.white} />
-              </View>
-            </Press>
-            <Press style={[styles.svcCard, styles.svcWalk]} onPress={startWalk} activeOpacity={0.9} accessibilityRole="button" accessibilityLabel="Book dog walking">
-              <View style={styles.svcTop}>
-                <Icon name="paw" size={20} color={colors.brandBrown} />
-                <Text style={[styles.svcTitle, styles.svcTitleDark]}>Dog walking</Text>
-              </View>
-              <View style={styles.svcCtaRow}>
-                <Text style={[styles.svcCta, styles.svcCtaDark]}>Book now</Text>
-                <Icon name="chev" size={12} color={colors.brandBrown} />
-              </View>
-            </Press>
-          </View>
-
-          </Appear>
-
-          <ProductCarousel />
-
-          {/* Promo banner */}
-          <Appear order={3}>
-          <Press style={styles.promo} onPress={() => router.push('/account/offers')} activeOpacity={0.9}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.promoTitle}>Offers for you</Text>
-              <Text style={styles.promoSub}>See the coupons you can use on your next booking</Text>
-            </View>
-            <View style={styles.promoCode}><Text style={styles.promoCodeText}>View</Text></View>
-          </Press>
-
-          </Appear>
-
-          {/* Pet care: one light-blue card for everything health related (Dr. Woof, insurance, blood tests) */}
-          <View style={styles.careHead}>
-            <Text style={styles.sectionTitle}>Pet care</Text>
-            <Text style={styles.sectionSub}>Health advice, cover and check-ups</Text>
-          </View>
-          <View style={styles.careCard}>
-            <TouchableOpacity
-              style={styles.careRow}
-              onPress={() => router.push('/dr-woof' as any)}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              accessibilityLabel="Ask Dr. Woof, the pet care assistant"
-            >
-              <View style={styles.careIcon}><Icon name="spark" size={19} color={colors.info} /></View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.careTitle}>Ask Dr. Woof</Text>
-                <Text style={styles.careSub}>{pets.length > 1 ? 'Questions about your pets, health and care' : pet ? `Questions about ${pet.name}, health and care` : 'Pet health, food and behaviour questions'}</Text>
-              </View>
-              <Icon name="chev" size={17} color={colors.info} />
-            </TouchableOpacity>
-
-            <View style={styles.careDivider} />
-
-            <TouchableOpacity
-              style={styles.careRow}
-              onPress={() => router.push('/insurance' as any)}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              accessibilityLabel="Pet insurance. Get a quote"
-            >
-              <View style={styles.careIcon}><Icon name="umbrella" size={19} color={colors.info} /></View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.careTitle}>Pet insurance</Text>
-                <Text style={styles.careSub}>Cover vet bills. Get a free quote in 2 minutes</Text>
-              </View>
-              <Icon name="chev" size={17} color={colors.info} />
-            </TouchableOpacity>
-
-            <View style={styles.careDivider} />
-
-            <View style={styles.careRow} accessible accessibilityLabel="Blood tests at home, coming soon">
-              <View style={styles.careIcon}><Icon name="syringe" size={19} color={colors.info} /></View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.careTitle}>Blood tests at home</Text>
-                <Text style={styles.careSub}>Sample collection at your doorstep</Text>
-              </View>
-              <View style={styles.soonPill}><Text style={styles.soonPillText}>COMING SOON</Text></View>
-            </View>
-          </View>
-
-          {/* Book again: this pet's past services */}
-          {pet && pastBookings.length > 0 && (
-            <>
-              <View style={styles.sectionHeadRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.sectionTitle}>Book again</Text>
-                  <Text style={styles.sectionSub}>Past services for {pet.name}</Text>
-                </View>
-                <TouchableOpacity onPress={() => router.push('/(tabs)/bookings' as any)} accessibilityLabel="See all bookings">
-                  <Text style={styles.seeAll}>See all</Text>
-                </TouchableOpacity>
-              </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing[3] }}>
-                {pastBookings.map((b) => (
-                  <Press
-                    key={b.id}
-                    style={styles.rebookCard}
-                    onPress={() => router.push({ pathname: '/booking/[id]', params: { id: b.id } })}
-                    activeOpacity={0.85}
-                  >
-                    <View style={styles.rebookTop}>
-                      <PetAvatar species={pet.species} name={b.petName} imageUrl={resolveMediaUrl(pet.avatarUrl)} size={44} />
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text style={styles.rebookTitle} numberOfLines={1}>{b.type === 'grooming' ? (b as any).packageName ?? 'Grooming' : `${(b as any).durationMinutes ?? 30} min walk`}</Text>
-                        <Text style={styles.rebookSub} numberOfLines={1}>{b.petName} · {format(new Date((b as any).scheduledAt ?? (b as any).createdAt), 'dd MMM')}</Text>
-                      </View>
-                    </View>
-                    <View style={styles.rebookBottom}>
-                      <Text style={styles.rebookPrice}>{inr(Number((b as any).total ?? 0))}</Text>
-                      <TouchableOpacity style={styles.rebookBadge} onPress={() => rebook(b)} accessibilityLabel="Rebook">
-                        <Text style={styles.rebookBadgeText}>Rebook</Text>
-                      </TouchableOpacity>
-                    </View>
-                  </Press>
-                ))}
-              </ScrollView>
-            </>
-          )}
-
-          {/* Trust card: dark so it stands out from the light cards around it */}
-          <View style={styles.trustCard}>
-            <View style={styles.trustRow}>
-              <View style={styles.trustIcon}><Icon name="shield" size={22} color={colors.brandBrown} /></View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.trustTitle}>Every partner is verified</Text>
-                <Text style={styles.trustSub}>ID checked, police verified and trained on handling anxious dogs.</Text>
-              </View>
-            </View>
-          </View>
-
-          <TouchableOpacity style={styles.helpRow} onPress={() => router.push('/support')}>
-            <View style={styles.helpIconBox}><Icon name="help" size={19} color={colors.brandBrown} /></View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.helpTitle}>Help & support</Text>
-              <Text style={styles.helpSub}>FAQs, booking issues, contact us</Text>
-            </View>
-            <Icon name="chev" size={17} color={colors.textDisabled} />
-          </TouchableOpacity>
+          {/* The page arrives once, top to bottom. Each part holds its room from the start, so later answers only fill it in. */}
+          <Appear style={noPets ? { marginTop: spacing[4] } : undefined}><HomeNotifications /></Appear>
+          <Appear order={1}><Services noPets={noPets} /></Appear>
+          <Appear order={2}><ProductCarousel /></Appear>
+          <Appear order={3}><Offers /></Appear>
+          <PetCare about={!petsKnown ? null : pets.length > 1 ? 'Questions about your pets, health and care' : pet ? `Questions about ${pet.name}, health and care` : 'Pet health, food and behaviour questions'} />
+          <BookAgain pet={pet} onRebook={onRebook} />
+          <TrustAndHelp />
         </View>
       </ScrollView>
 
       <VaccinationPopup pets={pets} />
 
       {/* Every pending and ongoing service, and the cart, docked just above the tab bar */}
-      {(active.services.length > 0 || cartCount > 0) && (
-        <View style={styles.bannerDock} pointerEvents="box-none">
-          <ActiveServicesBanner services={active.services} petPhotos={Object.fromEntries(pets.map((p) => [p.id, p.avatarUrl]))} />
-        </View>
-      )}
+      <View style={styles.bannerDock} pointerEvents="box-none">
+        <ActiveServicesBanner services={active.services} petPhotos={petPhotos} />
+      </View>
     </SafeAreaView>
   );
 }
+
+const addPet = () => router.push('/pet/add');
+
+/** Good morning, the name and the address. The lines are there before the words are, so the pets below never move. */
+const Greeting = React.memo(function Greeting({ known, me }: { known: boolean; me: any }) {
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const address = me?.addresses?.[0] ?? null;
+  return (
+    <View>
+      <Text style={styles.heroGreet}>{greeting}</Text>
+      <Loaded
+        ready={known}
+        placeholder={<Bones what="your details"><TextBone style={styles.heroName} w={130} color={ON_BROWN} /><TextBone style={[styles.heroLocText, { marginTop: spacing[2] }]} w={180} color={ON_BROWN} /></Bones>}
+      >
+        <Text style={styles.heroName} numberOfLines={1}>{me?.profile?.firstName ?? 'there'}</Text>
+        {address && (
+          <TouchableOpacity
+            style={styles.heroLoc}
+            onPress={() => router.push('/account/addresses' as any)}
+            accessibilityLabel="Change address"
+          >
+            <Icon name="pin" size={13} color="rgba(255,255,255,0.72)" />
+            <Text style={styles.heroLocText} numberOfLines={1}>
+              {address.label} · {address.line1}
+            </Text>
+            <Icon name="chevD" size={13} color="rgba(255,255,255,0.72)" />
+          </TouchableOpacity>
+        )}
+      </Loaded>
+    </View>
+  );
+});
+
+const PetRow = React.memo(function PetRow({ pets, rings, selectedId, onSelect }: { pets: Pet[]; rings: string[]; selectedId: string | null; onSelect: (id: string) => void }) {
+  return (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing[4] }}>
+      {pets.map((p, i) => (
+        <TouchableOpacity key={p.id} style={styles.petItem} onPress={() => onSelect(p.id)}>
+          <PetAvatar species={p.species} name={p.name} imageUrl={resolveMediaUrl(p.avatarUrl)} size={62} ringState={(rings[i] ?? 'idle') as any} />
+          <Text style={[styles.petLabel, p.id === selectedId && styles.petLabelActive]} numberOfLines={1}>{p.name}</Text>
+        </TouchableOpacity>
+      ))}
+      <TouchableOpacity style={styles.petItem} onPress={addPet}>
+        <View style={styles.addRing}><Text style={{ fontSize: 20, color: 'rgba(255,255,255,0.7)' }}>+</Text></View>
+        <Text style={styles.petLabelAdd}>Add pet</Text>
+      </TouchableOpacity>
+    </ScrollView>
+  );
+});
+
+const PetRowBones = () => (
+  <Bones what="your pets" style={{ flexDirection: 'row', gap: spacing[4] }}>
+    {[0, 1].map((i) => (
+      <View key={i} style={styles.petItem}>
+        <Bone w={62} h={62} r={31} style={{ backgroundColor: ON_BROWN }} />
+        <TextBone style={styles.petLabel} w={40} color={ON_BROWN} />
+      </View>
+    ))}
+  </Bones>
+);
+
+const Services = React.memo(function Services({ noPets }: { noPets: boolean }) {
+  const startGroom = () => router.push(noPets ? '/pet/add' : '/booking/grooming/select-pet');
+  const startWalk = () => router.push(noPets ? '/pet/add' : '/booking/walking/select-dog');
+  return (
+    <>
+      <SectionHead title="Book a service" sub="At your home, 7 days a week" />
+      <View style={styles.svcRow}>
+        <Press style={[styles.svcCard, styles.svcGroom]} onPress={startGroom} activeOpacity={0.9} accessibilityRole="button" accessibilityLabel="Book grooming">
+          <View style={styles.svcTop}>
+            <Icon name="scissors" size={20} color={colors.white} />
+            <Text style={styles.svcTitle}>Grooming</Text>
+          </View>
+          <View style={styles.svcCtaRow}>
+            <Text style={styles.svcCta}>Book now</Text>
+            <Icon name="chev" size={12} color={colors.white} />
+          </View>
+        </Press>
+        <Press style={[styles.svcCard, styles.svcWalk]} onPress={startWalk} activeOpacity={0.9} accessibilityRole="button" accessibilityLabel="Book dog walking">
+          <View style={styles.svcTop}>
+            <Icon name="paw" size={20} color={colors.brandBrown} />
+            <Text style={[styles.svcTitle, styles.svcTitleDark]}>Dog walking</Text>
+          </View>
+          <View style={styles.svcCtaRow}>
+            <Text style={[styles.svcCta, styles.svcCtaDark]}>Book now</Text>
+            <Icon name="chev" size={12} color={colors.brandBrown} />
+          </View>
+        </Press>
+      </View>
+    </>
+  );
+});
+
+const Offers = React.memo(function Offers() {
+  return (
+    <Press style={styles.promo} onPress={() => router.push('/account/offers')} activeOpacity={0.9}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.promoTitle}>Offers for you</Text>
+        <Text style={styles.promoSub}>See the coupons you can use on your next booking</Text>
+      </View>
+      <View style={styles.promoCode}><Text style={styles.promoCodeText}>View</Text></View>
+    </Press>
+  );
+});
+
+/** Pet care: one light-blue card for everything health related (Dr. Woof, insurance, blood tests) */
+const PetCare = React.memo(function PetCare({ about }: { /** null while the pets are not known yet. */ about: string | null }) {
+  return (
+    <>
+      <View style={styles.careHead}>
+        <Text style={styles.sectionTitle}>Pet care</Text>
+        <Text style={styles.sectionSub}>Health advice, cover and check-ups</Text>
+      </View>
+      <View style={styles.careCard}>
+        <TouchableOpacity
+          style={styles.careRow}
+          onPress={() => router.push('/dr-woof' as any)}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Ask Dr. Woof, the pet care assistant"
+        >
+          <View style={styles.careIcon}><Icon name="spark" size={19} color={colors.info} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.careTitle}>Ask Dr. Woof</Text>
+            {about ? <Text style={styles.careSub}>{about}</Text> : <TextBone style={styles.careSub} w="70%" />}
+          </View>
+          <Icon name="chev" size={17} color={colors.info} />
+        </TouchableOpacity>
+        <View style={styles.careDivider} />
+        <TouchableOpacity
+          style={styles.careRow}
+          onPress={() => router.push('/insurance' as any)}
+          activeOpacity={0.8}
+          accessibilityRole="button"
+          accessibilityLabel="Pet insurance. Get a quote"
+        >
+          <View style={styles.careIcon}><Icon name="umbrella" size={19} color={colors.info} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.careTitle}>Pet insurance</Text>
+            <Text style={styles.careSub}>Cover vet bills. Get a free quote in 2 minutes</Text>
+          </View>
+          <Icon name="chev" size={17} color={colors.info} />
+        </TouchableOpacity>
+        <View style={styles.careDivider} />
+        <View style={styles.careRow} accessible accessibilityLabel="Blood tests at home, coming soon">
+          <View style={styles.careIcon}><Icon name="syringe" size={19} color={colors.info} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.careTitle}>Blood tests at home</Text>
+            <Text style={styles.careSub}>Sample collection at your doorstep</Text>
+          </View>
+          <View style={styles.soonPill}><Text style={styles.soonPillText}>COMING SOON</Text></View>
+        </View>
+      </View>
+    </>
+  );
+});
+
+/**
+ * Book again: the chosen pet's past services. Choosing another pet swaps the cards softly in place; if that pet's are
+ * still on their way, the ones on screen stay, faded, until they are here.
+ */
+const BookAgain = React.memo(function BookAgain({ pet, onRebook }: { pet: Pet | null; onRebook: (b: any) => void }) {
+  const { data, failed } = useCached(pet ? pastKey(pet.id) : null, () => getPast(pet!.id));
+  const kept = useRef<{ pet: Pet; list: AnyBooking[] } | null>(null);
+  if (!pet) kept.current = null;
+  else if (data) kept.current = { pet, list: data.data ?? [] };
+  else if (failed) kept.current = { pet, list: [] };
+  const shown = kept.current;
+  const shownId = shown?.pet.id;
+  const behind = !!shown && shownId !== pet?.id;
+
+  useEffect(() => { if (data) putCached(HAD_PAST_KEY, (data.data ?? []).length > 0, true); }, [data]);
+
+  const v = useRef(new Animated.Value(1)).current;
+  const lastId = useRef(shownId);
+  useLayoutEffect(() => {
+    const swapped = !!lastId.current && !!shownId && lastId.current !== shownId;
+    lastId.current = shownId;
+    if (reduceMotion()) { v.setValue(behind ? 0.45 : 1); return; }
+    if (swapped) v.setValue(0.45);
+    Animated.timing(v, { toValue: behind ? 0.45 : 1, duration: 200, easing: Easing.out(Easing.quad), useNativeDriver: true }).start();
+  }, [shownId, behind, v]);
+
+  // Room is kept only if there was something here last time; a new customer's page has no hole in it.
+  const waitFor = !shown && peekCached<boolean>(HAD_PAST_KEY) === true;
+  return (
+    <Loaded ready={!!shown} placeholder={waitFor ? <PastBones /> : null}>
+      {shown && shown.list.length > 0 && (
+        <Animated.View style={{ opacity: v }} pointerEvents={behind ? 'none' : 'auto'}>
+          <View style={styles.sectionHeadRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sectionTitle}>Book again</Text>
+              <Text style={styles.sectionSub}>Past services for {shown.pet.name}</Text>
+            </View>
+            <TouchableOpacity onPress={() => router.push('/(tabs)/bookings' as any)} accessibilityLabel="See all bookings">
+              <Text style={styles.seeAll}>See all</Text>
+            </TouchableOpacity>
+          </View>
+          <ScrollView key={shownId} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing[3] }}>
+            {shown.list.map((b) => (
+              <Press
+                key={b.id}
+                style={styles.rebookCard}
+                onPress={() => router.push({ pathname: '/booking/[id]', params: { id: b.id } })}
+                activeOpacity={0.85}
+              >
+                <View style={styles.rebookTop}>
+                  <PetAvatar species={shown.pet.species} name={b.petName} imageUrl={resolveMediaUrl(shown.pet.avatarUrl)} size={44} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text style={styles.rebookTitle} numberOfLines={1}>{b.type === 'grooming' ? (b as any).packageName ?? 'Grooming' : `${(b as any).durationMinutes ?? 30} min walk`}</Text>
+                    <Text style={styles.rebookSub} numberOfLines={1}>{b.petName} · {format(new Date((b as any).scheduledAt ?? (b as any).createdAt), 'dd MMM')}</Text>
+                  </View>
+                </View>
+                <View style={styles.rebookBottom}>
+                  <Text style={styles.rebookPrice}>{inr(Number((b as any).total ?? 0))}</Text>
+                  <TouchableOpacity style={styles.rebookBadge} onPress={() => onRebook(b)} accessibilityLabel="Rebook">
+                    <Text style={styles.rebookBadgeText}>Rebook</Text>
+                  </TouchableOpacity>
+                </View>
+              </Press>
+            ))}
+          </ScrollView>
+        </Animated.View>
+      )}
+    </Loaded>
+  );
+});
+
+const PastBones = () => (
+  <Bones what="past services">
+    <View style={styles.sectionHeadRow}>
+      <View style={{ flex: 1 }}><TextBone style={styles.sectionTitle} w={100} /><TextBone style={styles.sectionSub} w={160} /></View>
+    </View>
+    <View style={{ flexDirection: 'row', gap: spacing[3], overflow: 'hidden' }}>
+      {[0, 1].map((i) => (
+        <View key={i} style={styles.rebookCard}>
+          <View style={styles.rebookTop}>
+            <Bone w={44} h={44} r={22} />
+            <View style={{ flex: 1 }}><TextBone style={styles.rebookTitle} w="80%" /><TextBone style={styles.rebookSub} w="60%" /></View>
+          </View>
+          <View style={styles.rebookBottom}>
+            <TextBone style={styles.rebookPrice} w={60} />
+            <View style={styles.rebookBadge}><TextBone style={styles.rebookBadgeText} w={48} /></View>
+          </View>
+        </View>
+      ))}
+    </View>
+  </Bones>
+);
+
+const TrustAndHelp = React.memo(function TrustAndHelp() {
+  return (
+    <>
+      {/* Trust card: dark so it stands out from the light cards around it */}
+      <View style={styles.trustCard}>
+        <View style={styles.trustRow}>
+          <View style={styles.trustIcon}><Icon name="shield" size={22} color={colors.brandBrown} /></View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.trustTitle}>Every partner is verified</Text>
+            <Text style={styles.trustSub}>ID checked, police verified and trained on handling anxious dogs.</Text>
+          </View>
+        </View>
+      </View>
+      <TouchableOpacity style={styles.helpRow} onPress={() => router.push('/support')}>
+        <View style={styles.helpIconBox}><Icon name="help" size={19} color={colors.brandBrown} /></View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.helpTitle}>Help & support</Text>
+          <Text style={styles.helpSub}>FAQs, booking issues, contact us</Text>
+        </View>
+        <Icon name="chev" size={17} color={colors.textDisabled} />
+      </TouchableOpacity>
+    </>
+  );
+});
 
 function SectionHead({ title, sub }: { title: string; sub: string }) {
   return (
@@ -350,16 +448,8 @@ function SectionHead({ title, sub }: { title: string; sub: string }) {
   );
 }
 
-function Metric({ v, k, onPress }: { v: string; k: string; onPress?: () => void }) {
-  return (
-    <TouchableOpacity style={styles.metric} onPress={onPress} disabled={!onPress} activeOpacity={0.8} accessibilityRole={onPress ? 'button' : undefined}>
-      <Text style={styles.metricV}>{v}</Text>
-      <Text style={styles.metricK}>{k}</Text>
-    </TouchableOpacity>
-  );
-}
-
-const LIVE_STATUSES = ['partner_on_the_way', 'arrived', 'in_progress'];
+/** Placeholder bars on the brown hero. */
+const ON_BROWN = 'rgba(255,255,255,0.16)';
 
 const styles = StyleSheet.create({
   bannerDock: { position: 'absolute', left: 0, right: 0, bottom: 0 },

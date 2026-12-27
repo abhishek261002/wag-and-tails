@@ -1,15 +1,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Clipboard } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { Icon, inr, BackArrow } from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
 import { format } from 'date-fns';
 import { goBack } from '../../src/lib/nav';
+import { useRemembered } from '../../src/lib/cached';
 
 export default function OffersScreen() {
   // null until the server answers, so a failed or slow request is never shown as "no offers".
-  const [coupons, setCoupons] = useState<any[] | null>(null);
+  const [coupons, setCoupons] = useRemembered<any[]>('coupons');
   const [failed, setFailed] = useState(false);
 
   // The code just copied, so its button can say so for a moment.

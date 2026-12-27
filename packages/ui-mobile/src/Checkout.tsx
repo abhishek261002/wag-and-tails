@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, ActivityIndicator, type StyleProp, type ViewStyle } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, type StyleProp, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { Icon, type IconName } from './Icon';
+import { Photo } from './Photo';
+import { Bone } from './motion';
 import { Button } from './Button';
 import { BottomSheet } from './BottomSheet';
 import { inr, mrpOf, type Bill } from './bill';
@@ -42,7 +44,7 @@ const fullAddress = (a: CheckoutAddress) => `${[a.line1, a.line2, a.city].filter
 
 export function AddressCard({ address, loading, failed, onPress, onRetry, prefix = 'Deliver to', emptyTitle = 'Select a delivery address' }: { address: CheckoutAddress | null; loading: boolean; failed: boolean; onPress: () => void; onRetry: () => void; prefix?: string; emptyTitle?: string }) {
   const title = address ? `${prefix} ${address.label}` : failed ? 'Could not load your addresses' : loading ? 'Loading your addresses…' : emptyTitle;
-  const detail = address ? fullAddress(address) : failed ? 'Check your connection and try again' : loading ? '' : 'Choose a saved one or add a new one';
+  const detail = address ? fullAddress(address) : failed ? 'Check your connection and try again' : loading ? ' ' : 'Choose a saved one or add a new one';
   const button = address ? 'Change' : failed ? 'Retry' : 'Select';
   return (
     <TouchableOpacity style={styles.card} onPress={failed && !address ? onRetry : onPress} disabled={loading && !address} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel={`${title}. ${detail}. ${button}`}>
@@ -50,6 +52,7 @@ export function AddressCard({ address, loading, failed, onPress, onRetry, prefix
         <Bubble name="pin" />
         <View style={styles.grow}>
           <Text style={styles.strong}>{title}</Text>
+          {/* Its line is kept while loading, so the card does not grow when the address arrives. */}
           {!!detail && <Text style={styles.muted} numberOfLines={2}>{detail}</Text>}
         </View>
         {loading && !address ? <ActivityIndicator color={colors.brandBrown} /> : <View style={styles.pill}><Text style={styles.pillText}>{button}</Text></View>}
@@ -103,9 +106,9 @@ export function OrderSummaryCard({ lines, count, onEdit, onOpen }: { lines: Cart
   return (
     <CheckoutCard title={`Order summary (${count} ${count === 1 ? 'item' : 'items'})`} action="Edit cart" onAction={onEdit}>
       {lines.map((l, i) => (
-        <TouchableOpacity key={l.id} style={[styles.item, i > 0 && styles.itemLine]} onPress={() => onOpen(l)} activeOpacity={0.7} accessibilityRole="link" accessibilityLabel={`${l.productName}, quantity ${l.quantity}, ${inr(l.unitPrice * l.quantity)}`}>
+        <TouchableOpacity key={`${l.productId}|${l.variantId ?? ''}`} style={[styles.item, i > 0 && styles.itemLine]} onPress={() => onOpen(l)} activeOpacity={0.7} accessibilityRole="link" accessibilityLabel={`${l.productName}, quantity ${l.quantity}, ${inr(l.unitPrice * l.quantity)}`}>
           <View style={styles.thumb}>
-            {l.imageUrl ? <Image source={{ uri: l.imageUrl }} style={styles.thumbImage} /> : <Icon name="bag" size={22} color={colors.textDisabled} />}
+            <Photo uri={l.imageUrl} style={styles.thumbImage} fallback={<Icon name="bag" size={22} color={colors.textDisabled} />} />
           </View>
           <View style={styles.grow}>
             <Text style={styles.itemName} numberOfLines={2}>{l.productName || 'Product'}</Text>
@@ -194,14 +197,17 @@ export function BillCard({ bill, waiting, error, onRetry }: { bill: Bill | null;
 // ───────── footer ─────────
 
 /** The bar under the page. The screen leaves out its bottom safe area, so the bar's white reaches the screen's edge. */
-export function CheckoutFooter({ total, error, onViewBill, label, onPress, loading, disabled }: { total: number | null; error: string; onViewBill: () => void; label: string; onPress: () => void; loading: boolean; disabled: boolean }) {
+export function CheckoutFooter({ total, error, onViewBill, label, onPress, loading, disabled, working = false }: { total: number | null; error: string; onViewBill: () => void; label: string; onPress: () => void; loading: boolean; disabled: boolean; /** The first total is being worked out: a grey shape holds its place. */ working?: boolean }) {
   const { bottom } = useSafeAreaInsets();
   return (
     <View style={[styles.footer, { paddingBottom: spacing[3] + bottom }]}>
       {!!error && <Text style={[styles.error, { marginBottom: spacing[2] }]} numberOfLines={3}>{error}</Text>}
       <View style={styles.row}>
         <TouchableOpacity style={styles.footerTotalBox} onPress={onViewBill} accessibilityRole="button" accessibilityLabel={total === null ? 'View bill' : `Total ${inr(total)}. View bill`}>
-          <Text style={styles.footerTotal}>{total === null ? '—' : inr(total)}</Text>
+          <View>
+            <Text style={styles.footerTotal}>{total === null ? (working ? ' ' : '—') : inr(total)}</Text>
+            {total === null && working && <Bone w={70} h={16} style={styles.footerBone} />}
+          </View>
           <Text style={styles.link}>View bill</Text>
         </TouchableOpacity>
         <Button onPress={onPress} loading={loading} disabled={disabled} style={styles.grow}>{label}</Button>
@@ -236,7 +242,7 @@ const styles = StyleSheet.create({
   item: { flexDirection: 'row', gap: spacing[3], paddingVertical: spacing[3], alignItems: 'flex-start' },
   itemLine: { borderTopWidth: 1, borderTopColor: colors.borderLight },
   thumb: { width: 52, height: 52, borderRadius: radii.md, backgroundColor: colors.biscuitLight, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  thumbImage: { width: '100%', height: '100%', resizeMode: 'cover' },
+  thumbImage: { width: '100%', height: '100%' },
   itemName: { fontFamily: F, fontSize: 13.5, fontWeight: '600', color: colors.textPrimary, lineHeight: 18 },
   amounts: { alignItems: 'flex-end', minWidth: 62 },
   itemPrice: { fontFamily: F, fontSize: 14, fontWeight: '800', color: colors.textPrimary },
@@ -251,6 +257,7 @@ const styles = StyleSheet.create({
   savingText: { fontFamily: F, fontSize: 12.5, fontWeight: '800', color: colors.success },
   error: { fontFamily: F, fontSize: 12.5, fontWeight: '600', color: colors.error },
   footer: { paddingHorizontal: spacing[5], paddingTop: spacing[3], borderTopWidth: 1, borderTopColor: colors.borderLight, backgroundColor: colors.white },
+  footerBone: { position: 'absolute', left: 0, top: 4 },
   footerTotalBox: { minWidth: 96 },
   footerTotal: { fontFamily: F, fontSize: 19, fontWeight: '800', color: colors.textPrimary },
 });

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import Svg, { Defs, LinearGradient, Stop, Rect, Ellipse, Circle, Path } from 'react-native-svg';
 
 /**
@@ -61,7 +61,7 @@ function ears(o: DogArt) {
 }
 
 /** Renders the pet-face illustration inside a 100x100 viewBox, exactly as the prototype's dogSvg(). */
-export function DogFace({ art, gradId }: { art: DogArt; gradId: string }) {
+export const DogFace = memo(function DogFace({ art, gradId }: { art: DogArt; gradId: string }) {
   return (
     <Svg viewBox="0 0 100 100" width="100%" height="100%">
       <Defs>
@@ -89,10 +89,10 @@ export function DogFace({ art, gradId }: { art: DogArt; gradId: string }) {
       <Circle cx={63.3} cy={47.1} r={1.7} fill="#fff" />
     </Svg>
   );
-}
+});
 
 /** The cat counterpart of DogFace: same palettes and viewBox, with pointed ears, a small nose and whiskers. */
-export function CatFace({ art, gradId }: { art: DogArt; gradId: string }) {
+export const CatFace = memo(function CatFace({ art, gradId }: { art: DogArt; gradId: string }) {
   return (
     <Svg viewBox="0 0 100 100" width="100%" height="100%">
       <Defs>
@@ -124,4 +124,4 @@ export function CatFace({ art, gradId }: { art: DogArt; gradId: string }) {
       <Circle cx={62.7} cy={51.1} r={1.6} fill="#fff" />
     </Svg>
   );
-}
+});

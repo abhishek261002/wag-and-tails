@@ -12,8 +12,14 @@ export function loadBookingConfig(force = false): Promise<BookingConfig> {
   if (!force && cache && Date.now() - cache.at < 5 * 60_000) return Promise.resolve(cache.value);
   if (!inflight) {
     inflight = wagApi.website.bookingConfig()
-      .then((value) => { cache = { at: Date.now(), value }; return value; })
-      .catch(() => cache?.value ?? { connected: false })
+      .then((value) => {
+        // The same answer keeps the same object, so screens that show it are not drawn again for nothing.
+        const same = cache && JSON.stringify(cache.value) === JSON.stringify(value);
+        cache = { at: Date.now(), value: same ? cache!.value : value };
+        return cache.value;
+      })
+      // Not reaching the server is not the same as "no website": guessing would switch the steps and the prices.
+      .catch((err) => { if (cache) return cache.value; throw err; })
       .finally(() => { inflight = null; });
   }
   return inflight;
@@ -24,8 +30,10 @@ export function useBookingConfig(): BookingConfig | null {
   const [cfg, setCfg] = useState<BookingConfig | null>(cache?.value ?? null);
   useEffect(() => {
     let alive = true;
-    loadBookingConfig().then((c) => { if (alive) setCfg(c); });
-    return () => { alive = false; };
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const ask = () => { loadBookingConfig().then((c) => { if (alive) setCfg(c); }).catch(() => { if (alive) t = setTimeout(ask, 4000); }); };
+    ask();
+    return () => { alive = false; clearTimeout(t); };
   }, []);
   return cfg;
 }

@@ -1,11 +1,14 @@
-import React, { useCallback, useState } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router } from 'expo-router';
 import { formatDistanceToNow } from 'date-fns';
-import { Icon, type IconName } from '@wag/ui-mobile';
+import { Bone, Bones, Icon, Loaded, type IconName } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../lib/api';
 import { openNotification } from '../lib/push';
+import { peekCached, putCached, useCached, warmCached } from '../lib/cached';
+import { useBackOnline } from '../hooks/useBackOnline';
+import { TextBone } from './TextBone';
 
 interface Notif {
   id: string;
@@ -27,31 +30,33 @@ const iconFor = (type: string): IconName =>
   : type.startsWith('booking') ? 'cal'
   : 'bell';
 
+// The same 30 the notifications page opens with, so the two always agree.
+const getList = () => wagApi.client.get<Notif[]>('/notifications?limit=30');
+const getUnread = () => wagApi.client.get<{ count: number }>('/notifications/unread-count');
+/** Only how many rows the card had, never what they say: next time its placeholder is already the right height. */
+const ROWS_KEY = 'home:notification-rows';
+
+/** Asks again, for pull-to-refresh on the home page. */
+export const refreshHomeNotifications = () => Promise.all([warmCached('notifications', getList), warmCached('notifications:unread', getUnread)]);
+
 /**
  * The home page's notifications card (replaces the bell in the header): the three most recent notifications, one
  * below the other, and "See all" for the full list. Refreshes whenever the home tab comes into view.
  */
-export function HomeNotifications() {
-  const [items, setItems] = useState<Notif[] | null>(null);
-  const [unread, setUnread] = useState(0);
+export const HomeNotifications = React.memo(function HomeNotifications() {
+  const list = useCached('notifications', getList);
+  const count = useCached('notifications:unread', getUnread);
+  useBackOnline(() => { list.refresh(); count.refresh(); });
 
-  useFocusEffect(useCallback(() => {
-    let alive = true;
-    Promise.all([
-      wagApi.client.get<Notif[]>(`/notifications?limit=${SHOWN}`),
-      wagApi.client.get<{ count: number }>('/notifications/unread-count').catch(() => ({ count: 0 })),
-    ])
-      .then(([list, c]) => { if (alive) { setItems(list.slice(0, SHOWN)); setUnread(c.count); } })
-      .catch(() => { if (alive) setItems((cur) => cur ?? []); });
-    return () => { alive = false; };
-  }, []));
-
-  if (items === null) return null;
+  const ready = !!list.data && !count.loading;
+  const items = useMemo(() => (list.data ?? []).slice(0, SHOWN), [list.data]);
+  const unread = count.data?.count ?? 0;
+  useEffect(() => { if (list.data) putCached(ROWS_KEY, items.length, true); }, [list.data, items.length]);
 
   const open = (n: Notif) => {
     if (!n.isRead) {
-      setItems((cur) => cur?.map((x) => (x.id === n.id ? { ...x, isRead: true } : x)) ?? cur);
-      setUnread((u) => Math.max(0, u - 1));
+      list.set((cur) => (cur ?? []).map((x) => (x.id === n.id ? { ...x, isRead: true } : x)));
+      count.set((cur) => ({ count: Math.max(0, (cur?.count ?? 0) - 1) }));
       wagApi.client.patch(`/notifications/${n.id}/read`, {}).catch(() => {});
     }
     openNotification({ ...(n.data ?? {}), type: n.type });
@@ -62,13 +67,14 @@ export function HomeNotifications() {
       <View style={styles.head}>
         <View style={styles.headIcon}><Icon name="bell" size={16} color={colors.brandBrown} /></View>
         <Text style={styles.title}>Notifications</Text>
-        {unread > 0 && <View style={styles.badge}><Text style={styles.badgeText}>{unread > 9 ? '9+' : unread} new</Text></View>}
+        {ready && unread > 0 && <View style={styles.badge}><Text style={styles.badgeText}>{unread > 9 ? '9+' : unread} new</Text></View>}
         <View style={{ flex: 1 }} />
         <TouchableOpacity onPress={() => router.push('/account/notifications')} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }} accessibilityRole="button" accessibilityLabel="See all notifications">
           <Text style={styles.seeAll}>See all</Text>
         </TouchableOpacity>
       </View>
 
+      <Loaded ready={ready} placeholder={<RowBones rows={peekCached<number>(ROWS_KEY) ?? SHOWN} />}>
       {items.length === 0 ? (
         <Text style={styles.empty}>You're all caught up.</Text>
       ) : (
@@ -93,7 +99,23 @@ export function HomeNotifications() {
           </TouchableOpacity>
         ))
       )}
+      </Loaded>
     </View>
+  );
+});
+
+function RowBones({ rows }: { rows: number }) {
+  return (
+    <Bones what="notifications">
+      {rows === 0 ? (
+        <View style={{ paddingVertical: spacing[2] }}><TextBone style={[styles.empty, { paddingVertical: 0 }]} w="45%" /></View>
+      ) : Array.from({ length: rows }, (_, i) => (
+        <View key={i} style={[styles.row, i > 0 && styles.rowBorder]}>
+          <Bone w={30} h={30} r={15} />
+          <View style={{ flex: 1 }}><TextBone style={styles.rowTitle} w="55%" /><TextBone style={styles.rowBody} w="85%" /></View>
+        </View>
+      ))}
+    </Bones>
   );
 }
 

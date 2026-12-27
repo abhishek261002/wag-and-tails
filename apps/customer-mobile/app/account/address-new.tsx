@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, BackHandler,
   KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { router } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import * as Location from 'expo-location';
 import { Map, Camera, type CameraRef } from '@maplibre/maplibre-react-native';
 import { Button, Icon, Input, getMapStyle, BackArrow } from '@wag/ui-mobile';
@@ -44,6 +44,7 @@ export default function AddAddressScreen() {
   const [line2, setLine2] = useState('');
   const [pincode, setPincode] = useState('');
   const [saving, setSaving] = useState(false);
+  const filledFor = useRef<PlaceDetails | null | undefined>(undefined);
 
   const moveTo = useCallback((lat: number, lng: number, zoom = 17) => {
     setPinned(true);
@@ -127,10 +128,21 @@ export default function AddAddressScreen() {
   };
 
   const confirmLocation = () => {
-    setLine2(place?.areaLine ?? '');
-    setPincode(place?.pincode ?? '');
+    // The same spot confirmed again keeps what was typed.
+    if (filledFor.current !== place) {
+      setLine2(place?.areaLine ?? '');
+      setPincode(place?.pincode ?? '');
+      filledFor.current = place;
+    }
     setStep('details');
   };
+
+  // On the details step, Back returns to the map with everything kept, as the arrow does.
+  useEffect(() => {
+    if (step !== 'details') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => { if (!saving) setStep('pin'); return true; });
+    return () => sub.remove();
+  }, [step, saving]);
 
   const canSave = line1.trim().length >= 3 && /^[1-9]\d{5}$/.test(pincode) && !saving;
 
@@ -228,7 +240,7 @@ export default function AddAddressScreen() {
             if (e.nativeEvent.userInteraction) setPinned(true);
           }}
         >
-          <Camera ref={cameraRef} initialViewState={{ center: [DEFAULT_CENTER.lng, DEFAULT_CENTER.lat], zoom: 12 }} />
+          <Camera ref={cameraRef} initialViewState={{ center: [center.lng, center.lat], zoom: pinned ? 17 : 12 }} />
         </Map>
 
         {/* Fixed pin: the map moves under it, and its tip marks the saved point. */}

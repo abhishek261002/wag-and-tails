@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { GroomingPackage, AddOn, Pet } from '@wag/shared-types';
 
-interface BookingDraft {
+export interface BookingDraft {
   petId: string | null;
   pet: Pet | null;
   packageId: string | null;

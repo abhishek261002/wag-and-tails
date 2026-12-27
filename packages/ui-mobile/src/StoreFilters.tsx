@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, Image, TouchableOpacity, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { Icon, type IconName } from './Icon';
+import { Photo } from './Photo';
 import { BottomSheet } from './BottomSheet';
 import { Button } from './Button';
 import { DogFace, CatFace, pickDogArt } from './dogArt';
@@ -55,7 +56,7 @@ const CAT_ART = pickDogArt('Mochi');
 const SIZE_ORDER = ['xs', 's', 'm', 'l', 'xl', 'xxl'];
 
 /** Round pictures at the top of the store: Dogs, Cats, Combos, Bestsellers. */
-export function PetTypeRow({ options, bestImageUrl, onPick }: {
+export const PetTypeRow = React.memo(function PetTypeRow({ options, bestImageUrl, onPick }: {
   options: StoreFilterOptions;
   /** A bestseller's photo; null leaves the Bestsellers circle out. */
   bestImageUrl: string | null;
@@ -68,15 +69,15 @@ export function PetTypeRow({ options, bestImageUrl, onPick }: {
           {p.key === 'dog' ? <DogFace art={DOG_ART} gradId="store-dog" /> : <CatFace art={CAT_ART} gradId="store-cat" />}
         </Circle>
       ))}
-      {options.combos.count > 0 && <Circle label="Combos" onPress={() => onPick({ combo: true })}><Photo uri={options.combos.imageUrl} icon="gift" /></Circle>}
-      {bestImageUrl !== null && <Circle label="Bestsellers" onPress={() => onPick({ best: true })}><Photo uri={bestImageUrl} icon="star" /></Circle>}
+      {options.combos.count > 0 && <Circle label="Combos" onPress={() => onPick({ combo: true })}><CirclePhoto uri={options.combos.imageUrl} icon="gift" /></Circle>}
+      {bestImageUrl !== null && <Circle label="Bestsellers" onPress={() => onPick({ best: true })}><CirclePhoto uri={bestImageUrl} icon="star" /></Circle>}
     </View>
   );
-}
+});
 
-function Photo({ uri, icon }: { uri: string | null; icon: IconName }) {
-  return uri ? <Image source={{ uri }} style={styles.circlePhoto} resizeMode="cover" /> : <Icon name={icon} size={28} color={colors.brandBrown} />;
-}
+const CirclePhoto = ({ uri, icon }: { uri: string | null; icon: IconName }) => (
+  <Photo uri={uri} style={styles.circlePhoto} fallback={<Icon name={icon} size={28} color={colors.brandBrown} />} />
+);
 
 function Circle({ label, onPress, children }: { label: string; onPress: () => void; children: React.ReactNode }) {
   return (
@@ -88,7 +89,7 @@ function Circle({ label, onPress, children }: { label: string; onPress: () => vo
 }
 
 /** "Shop by size": one card per size, the paw growing with it. */
-export function SizeRow({ sizes, onPick }: { sizes: StoreFilterOptions['sizes']; onPick: (f: StoreFilters) => void }) {
+export const SizeRow = React.memo(function SizeRow({ sizes, onPick }: { sizes: StoreFilterOptions['sizes']; onPick: (f: StoreFilters) => void }) {
   if (!sizes.length) return null;
   return (
     <View>
@@ -104,7 +105,7 @@ export function SizeRow({ sizes, onPick }: { sizes: StoreFilterOptions['sizes'];
       </ScrollView>
     </View>
   );
-}
+});
 
 /** The chips above a filtered list: each turns a filter on or off; Size and Category open the filter sheet. */
 export function FilterChips({ filters, options, onChange, onOpen }: {
@@ -155,13 +156,22 @@ export function StoreFilterSheet({ visible, filters, options, countOf, onApply, 
   const [count, setCount] = useState<number | null>(null);
   const asked = useRef(0);
 
-  useEffect(() => { if (visible) setDraft(filters); }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Set while drawing, so the sheet never opens on the choices of last time.
+  const [open, setOpen] = useState(visible);
+  if (open !== visible) {
+    setOpen(visible);
+    if (visible) { setDraft(filters); setCount(null); }
+  }
   useEffect(() => {
     if (!visible) return;
     // Only the newest question may answer: taps come faster than replies.
     const mine = ++asked.current;
-    setCount(null);
-    countOf(draft).then((n) => { if (mine === asked.current) setCount(n); }).catch(() => {});
+    // The last number stays for the short moment most answers take, so the button does not flicker on each tap. "No
+    // products match" goes at once: it locks the button.
+    setCount((n) => n || null);
+    const slow = setTimeout(() => setCount(null), 450);
+    countOf(draft).then((n) => { if (mine === asked.current) { clearTimeout(slow); setCount(n); } }).catch(() => {});
+    return () => clearTimeout(slow);
   }, [visible, draft]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const pick = (part: StoreFilters) => setDraft((d) => ({ ...d, ...part }));

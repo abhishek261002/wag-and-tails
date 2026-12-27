@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { View, Text, Image, StyleSheet, TouchableOpacity, ScrollView, useWindowDimensions } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, useWindowDimensions } from 'react-native';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { Icon } from './Icon';
+import { Photo, preloadPhotos } from './Photo';
 import { BottomSheet } from './BottomSheet';
 import { Button } from './Button';
 import { QuantityStepper } from './QuantityStepper';
@@ -13,6 +14,8 @@ const COUNT_WORD = ['', 'one', 'two', 'three', 'four', 'five', 'six'];
 
 interface Props {
   product: any;
+  /** False slides it away. Keep it mounted, so it can. */
+  visible?: boolean;
   /** How many of each option are in the cart. */
   quantityOf: (variantId: string) => number;
   onChange: (variantId: string, current: number, next: number) => void;
@@ -26,12 +29,20 @@ interface Props {
  * The drawer for a product with several sizes, colours or flavours: a big photo of the chosen one, its price, and a row
  * of choices underneath. Sizes are chips with their price; colours and flavours with their own photo are pictures.
  */
-export function OptionSheet({ product, quantityOf, onChange, onClose, onViewCart, prices = customerPrices }: Props) {
+export function OptionSheet({ product, quantityOf, onChange, onClose, onViewCart, prices = customerPrices, visible = true }: Props) {
   const { height } = useWindowDimensions();
   const { options } = describeOptions(product, prices);
   const { groups, parts } = groupOptions(options);
   // Opens on what is already in the cart; otherwise on the cheapest in stock, which is the price on the card.
-  const [selectedId, setSelectedId] = useState(() => (options.find((o) => quantityOf(o.id) > 0) ?? options.find((o) => o.stockQty > 0) ?? options[0])?.id);
+  const first = () => (options.find((o) => quantityOf(o.id) > 0) ?? options.find((o) => o.stockQty > 0) ?? options[0])?.id;
+  const [selectedId, setSelectedId] = useState(first);
+  const [open, setOpen] = useState(visible);
+  if (open !== visible) {
+    setOpen(visible);
+    if (visible) setSelectedId(first());
+  }
+  // Every choice's picture is fetched as the drawer opens, so switching between them is instant.
+  useEffect(() => { if (visible) preloadPhotos(options.map((o) => o.imageUrl)); }, [visible]); // eslint-disable-line react-hooks/exhaustive-deps
   const selected = options.find((o) => o.id === selectedId) ?? options[0];
   if (!selected) return null;
 
@@ -44,12 +55,12 @@ export function OptionSheet({ product, quantityOf, onChange, onClose, onViewCart
   const quantity = quantityOf(selected.id);
 
   return (
-    <BottomSheet visible onDismiss={onClose} snapPoints="auto">
+    <BottomSheet visible={visible} onDismiss={onClose} snapPoints="auto">
       <View style={styles.sheet}>
         {/* Scrolls on short phones, so the button underneath is never pushed off the screen. */}
         <ScrollView style={{ maxHeight: height - 210 }} showsVerticalScrollIndicator={false}>
           <View style={[styles.hero, { height: Math.min(250, Math.round(height * 0.28)) }]}>
-            {photo ? <Image source={{ uri: photo }} style={styles.fill} resizeMode="contain" /> : <Icon name="bag" size={48} color={colors.textDisabled} />}
+            <Photo uri={photo} style={styles.fill} fit="contain" tint={colors.white} priority="high" fallback={<Icon name="bag" size={48} color={colors.textDisabled} />} />
             {off > 0 && <View style={styles.badge}><Text style={styles.badgeText}>{off}% off</Text></View>}
             <TouchableOpacity style={styles.close} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close">
               <Icon name="close" size={15} color={colors.textPrimary} />
@@ -98,7 +109,7 @@ export function OptionSheet({ product, quantityOf, onChange, onClose, onViewCart
                       {photos ? (
                         <>
                           <View style={[styles.swatch, c.on && styles.swatchOn]}>
-                            <Image source={{ uri: photoOf(c.target)! }} style={styles.fill} resizeMode="contain" />
+                            <Photo uri={photoOf(c.target)} style={styles.fill} fit="contain" tint={colors.white} />
                           </View>
                           <Text style={[styles.swatchText, c.on && styles.swatchTextOn]} numberOfLines={2}>{c.value}</Text>
                         </>

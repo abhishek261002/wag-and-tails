@@ -1,7 +1,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../src/components/Screen';
 import { Button, Icon, Input, PetAvatar, ListState } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import {

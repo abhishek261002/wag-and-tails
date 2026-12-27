@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import type { PartnerOption } from '@wag/shared-types';
-import { BottomSheet, Icon, PetAvatar } from '@wag/ui-mobile';
+import { Bone, Bones, BottomSheet, Icon, Loaded, PetAvatar } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../lib/api';
-import { OptionRow } from './OptionRow';
+import { Chosen, OptionRow } from './OptionRow';
+import { TextBone } from './TextBone';
 
 type Tab = 'all' | 'past';
 
@@ -61,7 +62,7 @@ export function PartnerChoice({ type, petId, addressId, cityId, at, minutes, pac
     setError('');
     wagApi.bookings
       .getPartnerOptions({ type, petId: petId!, addressId: addressId!, cityId: cityId ?? undefined, at: at ?? undefined, minutes: minutes ?? undefined, packageId: packageId ?? undefined })
-      .then((r) => { if (!cancelled) setOptions(r); })
+      .then((r) => { if (!cancelled) setOptions((cur) => (cur && JSON.stringify(cur) === JSON.stringify(r) ? cur : r)); })
       .catch((e: any) => { if (!cancelled) setError(e?.response?.data?.message ?? 'Could not load partners. Please try again.'); });
     return () => { cancelled = true; };
   }, [needList, ready, type, petId, addressId, cityId, at, minutes, packageId, reloadKey, open]);
@@ -80,10 +81,13 @@ export function PartnerChoice({ type, petId, addressId, cityId, at, minutes, pac
 
   const close = useCallback(() => setOpen(false), []);
 
-  const pick = (o: PartnerOption) => {
-    onChange({ assignmentMode: 'specific', requestedPartnerId: o.partnerId, requestedPartnerName: o.name, requestedPartnerDiscountPct: o.discountPct });
+  // Always the parent's latest handler, without giving every card in the drawer a new one on each redraw.
+  const changeRef = useRef(onChange);
+  changeRef.current = onChange;
+  const pick = useCallback((o: PartnerOption) => {
+    changeRef.current({ assignmentMode: 'specific', requestedPartnerId: o.partnerId, requestedPartnerName: o.name, requestedPartnerDiscountPct: o.discountPct });
     setOpen(false);
-  };
+  }, []);
 
   return (
     <View>
@@ -167,54 +171,70 @@ export function PartnerChoice({ type, petId, addressId, cityId, at, minutes, pac
 
         <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.sheetList} showsVerticalScrollIndicator={false}>
           {!ready && <Text style={styles.hint}>Choose a pet and an address first to see who is available.</Text>}
-          {ready && !options && !error && <ActivityIndicator style={{ marginVertical: spacing[6] }} color={colors.brandBrown} />}
           {!!error && (
             <View>
               <Text style={styles.error}>{error}</Text>
               <TouchableOpacity onPress={() => setReloadKey((k) => k + 1)}><Text style={styles.change}>Try again</Text></TouchableOpacity>
             </View>
           )}
-          {ready && options && visible.length === 0 && (
-            <Text style={styles.hint}>
-              {tab === 'past' ? `You have not booked a partner with us before. Pick one from All partners, or use ${rows?.anyTitle ?? 'Find Instantly'}.` : `No partners are available for this booking right now. Try ${rows?.anyTitle ?? 'Find Instantly'}.`}
-            </Text>
+          {ready && (!!options || !error) && (
+            <Loaded ready={!!options} placeholder={<PartnerBones />}>
+              {visible.length === 0 && (
+                <Text style={styles.hint}>
+                  {tab === 'past' ? `You have not booked a partner with us before. Pick one from All partners, or use ${rows?.anyTitle ?? 'Find Instantly'}.` : `No partners are available for this booking right now. Try ${rows?.anyTitle ?? 'Find Instantly'}.`}
+                </Text>
+              )}
+              {visible.map((o) => <PartnerCard key={o.partnerId} o={o} selected={value.requestedPartnerId === o.partnerId} onPick={pick} />)}
+            </Loaded>
           )}
-
-          {visible.map((o) => {
-            const selected = value.requestedPartnerId === o.partnerId;
-            return (
-              <TouchableOpacity
-                key={o.partnerId}
-                style={[styles.card, selected && styles.cardSelected]}
-                onPress={() => pick(o)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                accessibilityLabel={`${o.name}, rated ${o.rating.toFixed(1)}`}
-              >
-                <PetAvatar name={o.name} imageUrl={resolveMediaUrl(o.photoUrl)} size={52} />
-                <View style={{ flex: 1 }}>
-                  <View style={styles.nameRow}>
-                    <Text style={styles.name}>{o.name}</Text>
-                    {o.isOnline && <View style={styles.onlineDot} />}
-                  </View>
-                  <View style={styles.metaRow}>
-                    <Icon name="star" size={13} color={colors.brandBrown} />
-                    <Text style={styles.meta}>
-                      {o.rating.toFixed(1)}{o.reviewCount > 0 ? ` (${o.reviewCount})` : ''} · {o.completedJobs} job{o.completedJobs === 1 ? '' : 's'}
-                    </Text>
-                  </View>
-                  {o.discountPct != null && <Text style={styles.offer}>{o.discountPct}% off this service</Text>}
-                  {o.isPast && <Text style={styles.past}>Booked {o.timesBookedByYou} time{o.timesBookedByYou === 1 ? '' : 's'} before</Text>}
-                </View>
-                <View style={[styles.radio, selected && styles.radioActive]}>
-                  {selected && <Icon name="check" size={13} color={colors.white} />}
-                </View>
-              </TouchableOpacity>
-            );
-          })}
         </ScrollView>
       </BottomSheet>
     </View>
+  );
+}
+
+const PartnerCard = React.memo(function PartnerCard({ o, selected, onPick }: { o: PartnerOption; selected: boolean; onPick: (o: PartnerOption) => void }) {
+  return (
+    <TouchableOpacity
+      style={[styles.card, selected && styles.cardSelected]}
+      onPress={() => onPick(o)}
+      accessibilityRole="radio"
+      accessibilityState={{ selected }}
+      accessibilityLabel={`${o.name}, rated ${o.rating.toFixed(1)}`}
+    >
+      <PetAvatar name={o.name} imageUrl={resolveMediaUrl(o.photoUrl)} size={52} />
+      <View style={{ flex: 1 }}>
+        <View style={styles.nameRow}>
+          <Text style={styles.name}>{o.name}</Text>
+          {o.isOnline && <View style={styles.onlineDot} />}
+        </View>
+        <View style={styles.metaRow}>
+          <Icon name="star" size={13} color={colors.brandBrown} />
+          <Text style={styles.meta}>
+            {o.rating.toFixed(1)}{o.reviewCount > 0 ? ` (${o.reviewCount})` : ''} · {o.completedJobs} job{o.completedJobs === 1 ? '' : 's'}
+          </Text>
+        </View>
+        {o.discountPct != null && <Text style={styles.offer}>{o.discountPct}% off this service</Text>}
+        {o.isPast && <Text style={styles.past}>Booked {o.timesBookedByYou} time{o.timesBookedByYou === 1 ? '' : 's'} before</Text>}
+      </View>
+      <View style={[styles.radio, selected && styles.radioActive]}>
+        {selected && <Icon name="check" size={13} color={colors.white} />}
+      </View>
+    </TouchableOpacity>
+  );
+});
+
+function PartnerBones() {
+  return (
+    <Bones what="partners">
+      {[0, 1, 2, 3].map((i) => (
+        <View key={i} style={styles.card}>
+          <Bone w={52} h={52} r={26} />
+          <View style={{ flex: 1 }}><TextBone style={styles.name} w="55%" /><TextBone style={[styles.meta, { marginTop: 2 }]} w="40%" /></View>
+          <Bone w={22} h={22} r={11} />
+        </View>
+      ))}
+    </Bones>
   );
 }
 
@@ -229,7 +249,7 @@ function ChoiceButton({ label, icon, selected, onPress }: { label: string; icon:
     >
       <Icon name={icon} size={18} color={colors.white} />
       <Text style={styles.choiceText}>{label}</Text>
-      <View style={styles.choiceCheck}>{selected && <Icon name="check" size={14} color={colors.white} />}</View>
+      <View style={styles.choiceCheck}><Chosen on={selected}><Icon name="check" size={14} color={colors.white} /></Chosen></View>
     </TouchableOpacity>
   );
 }

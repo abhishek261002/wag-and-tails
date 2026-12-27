@@ -36,8 +36,8 @@ export function storeCategoryIconName(name: string): StoreCategoryIconName | nul
 }
 
 /** A store category's picture. A category with no picture of its own gets the shopping bag. */
-export function StoreCategoryIcon({ category, size = 44 }: { category: string; size?: number }) {
+export const StoreCategoryIcon = React.memo(function StoreCategoryIcon({ category, size = 44 }: { category: string; size?: number }) {
   const name = storeCategoryIconName(category);
   if (!name) return <Icon name="bag" size={size * 0.6} color={colors.brandBrown} />;
   return <Image source={IMAGES[name]} style={{ width: size, height: size }} resizeMode="contain" accessibilityIgnoresInvertColors />;
-}
+});

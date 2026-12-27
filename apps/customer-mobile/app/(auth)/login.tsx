@@ -3,7 +3,7 @@ import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { router } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { Button, Input, Logo } from '@wag/ui-mobile';
 import { cleanPhone } from '../../src/lib/phone';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
@@ -144,7 +144,8 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontFamily: 'Inter', fontSize: typography.fontSize.base,
-    color: colors.textMuted, marginBottom: spacing[5],
+    // Two lines kept for both tabs, so switching between them moves nothing.
+    color: colors.textMuted, marginBottom: spacing[5], lineHeight: 21, minHeight: 42,
   },
   phoneRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2], marginBottom: spacing[5] },
   countryCode: {

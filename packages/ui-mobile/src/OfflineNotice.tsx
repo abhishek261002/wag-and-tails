@@ -1,22 +1,31 @@
-import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, View, Text, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, spacing, radii } from '@wag/design-tokens';
 
 export interface OfflineNoticeProps {
   visible: boolean;
+  /** Something else already floats above the tab bar: sit above that. */
+  raised?: boolean;
 }
 
 // Floats above the tab bar and lets touches through, so it never blocks a button.
-export function OfflineNotice({ visible }: OfflineNoticeProps) {
+export function OfflineNotice({ visible, raised = false }: OfflineNoticeProps) {
   const insets = useSafeAreaInsets();
-  if (!visible) return null;
+  const fade = useRef(new Animated.Value(0)).current;
+  const [mounted, setMounted] = useState(visible);
+  useEffect(() => {
+    if (visible) setMounted(true);
+    Animated.timing(fade, { toValue: visible ? 1 : 0, duration: 200, useNativeDriver: true })
+      .start(({ finished }) => { if (finished && !visible) setMounted(false); });
+  }, [visible, fade]);
+  if (!mounted && !visible) return null;
   return (
-    <View pointerEvents="none" style={[styles.wrap, { bottom: insets.bottom + 84 }]}>
+    <Animated.View pointerEvents="none" style={[styles.wrap, { bottom: insets.bottom + (raised ? 168 : 84), opacity: fade }]}>
       <View style={styles.pill} accessibilityRole="alert" accessibilityLiveRegion="polite">
         <Text style={styles.text}>No internet connection. Some details may be missing.</Text>
       </View>
-    </View>
+    </Animated.View>
   );
 }
 

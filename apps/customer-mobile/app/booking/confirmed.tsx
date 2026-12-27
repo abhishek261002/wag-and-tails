@@ -1,13 +1,14 @@
-import React, { useCallback, useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Share, Animated, ScrollView, Alert } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { Appear, Button, LiveMapView, Pop, Icon, PageState, inr, paymentLabel } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { useLiveRoute } from '../../src/hooks/useLiveRoute';
 import { wagApi } from '../../src/lib/api';
 import { format } from 'date-fns';
 import { goHome } from '../../src/lib/nav';
+import { useBooking } from '../../src/hooks/useBooking';
 import { CodeTile } from '../../src/components/CodeTile';
 
 const WAITING_STATUSES = new Set(['pending_payment', 'confirmed', 'needs_partner', 'searching_partner']);
@@ -46,31 +47,11 @@ function headlineFor(booking: any): { title: string; line: string } {
 
 export default function BookingConfirmedScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [booking, setBooking] = useState<any>(null);
-  const [failed, setFailed] = useState(false);
+  const { booking, failed, load, setBooking } = useBooking(id, (b) => (WAITING_STATUSES.has(b.status) ? 4000 : TRACKING_STATUSES.has(b.status) ? 5000 : 0));
   const [cancelling, setCancelling] = useState(false);
   const [partnerLoc, setPartnerLoc] = useState<{ lat: number; lng: number; heading?: number; timestamp: string } | null>(null);
   const [socketEta, setSocketEta] = useState<number | null>(null);
   const pulseAnim = useRef(new Animated.Value(1)).current;
-
-  const load = useCallback(() => {
-    if (!id) return Promise.resolve();
-    setFailed(false);
-    return wagApi.bookings.get(id).then(setBooking).catch(() => setFailed(true));
-  }, [id]);
-  useEffect(() => { load(); }, [load]);
-
-  // Poll as a fallback while waiting for assignment or while the partner is on the job, in case the realtime
-  // connection drops — this is what actually surfaces "partner found" without the customer needing to manually refresh.
-  useEffect(() => {
-    if (!id || !booking) return;
-    const every = WAITING_STATUSES.has(booking.status) ? 4000 : TRACKING_STATUSES.has(booking.status) ? 15000 : 0;
-    if (!every) return;
-    const poll = setInterval(() => {
-      wagApi.bookings.get(id).then(setBooking).catch(() => {});
-    }, every);
-    return () => clearInterval(poll);
-  }, [id, booking?.status]);
 
   useEffect(() => {
     if (!id) return;
@@ -78,15 +59,17 @@ export default function BookingConfirmedScreen() {
     wagApi.realtime.joinBooking(id);
     const offStatus = wagApi.realtime.on('booking:status_changed', (payload: any) => {
       if (payload.bookingId !== id) return;
-      setBooking((prev: any) => (prev ? {
+      // Ask for the whole booking, so the partner's name, photo and the start code arrive together with the news.
+      wagApi.bookings.get(id).then(setBooking).catch(() => setBooking((prev: any) => (prev ? {
         ...prev,
         status: payload.status,
         partnerId: payload.partnerId ?? prev.partnerId,
         endOtp: payload.endOtp ?? prev.endOtp,
-      } : prev));
+      } : prev)));
     });
     const offLocation = wagApi.realtime.on('partner:location_updated', (payload: any) => {
       if (payload.bookingId !== id) return;
+      lastLive.current = Date.now();
       setPartnerLoc({ lat: payload.lat, lng: payload.lng, heading: payload.heading ?? undefined, timestamp: payload.timestamp });
       setSocketEta(typeof payload.etaSeconds === 'number' ? payload.etaSeconds : null);
     });
@@ -95,15 +78,25 @@ export default function BookingConfirmedScreen() {
       offLocation();
       wagApi.realtime.disconnect();
     };
-  }, [id]);
+  }, [id, setBooking]);
+
+  // Without live updates the regular check still brings the partner's position.
+  const lastLive = useRef(0);
+  const at = booking?.partner;
+  useEffect(() => {
+    if (at?.currentLat == null || at?.currentLng == null || Date.now() - lastLive.current < 8000) return;
+    setPartnerLoc((cur) => ({ heading: cur?.heading, lat: Number(at.currentLat), lng: Number(at.currentLng), timestamp: new Date().toISOString() }));
+  }, [at?.currentLat, at?.currentLng]);
 
   useEffect(() => {
-    Animated.loop(
+    const loop = Animated.loop(
       Animated.sequence([
         Animated.timing(pulseAnim, { toValue: 1.2, duration: 800, useNativeDriver: true }),
         Animated.timing(pulseAnim, { toValue: 1, duration: 800, useNativeDriver: true }),
       ])
-    ).start();
+    );
+    loop.start();
+    return () => loop.stop();
   }, [pulseAnim]);
 
   const handleShare = async () => {

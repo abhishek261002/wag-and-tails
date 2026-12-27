@@ -1,11 +1,12 @@
-import React, { useCallback, useState } from 'react';
+import React, { memo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
+import { SafeAreaView } from '../../src/components/Screen';
 import { formatPetAge, type Pet } from '@wag/shared-types';
-import { Appear, Icon, PetAvatar, Press, Skeleton } from '@wag/ui-mobile';
+import { Appear, Bone, Bones, Icon, Loaded, PetAvatar, Press } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
+import { useCached } from '../../src/lib/cached';
 
 type ChipTone = 'good' | 'warn' | 'neutral';
 
@@ -19,22 +20,11 @@ const TONE_BY_STATE: Record<string, ChipTone> = {
 
 /** The family list, per the prototype: each pet with its vaccination state and number of visits. */
 export default function PetsScreen() {
-  const [pets, setPets] = useState<Pet[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  // Asked again whenever the tab comes into view (a pet may have been added, edited or removed elsewhere).
+  const { data: pets, loading, failed, refresh: load } = useCached<Pet[]>('pets', () => wagApi.pets.list(), { persist: true });
   const [refreshing, setRefreshing] = useState(false);
-
-  const load = useCallback(async () => {
-    try {
-      setPets(await wagApi.pets.list());
-      setFailed(false);
-    } catch {
-      setFailed(true);
-      setPets((cur) => cur ?? []);
-    }
-  }, []);
-
-  // Reload whenever the tab comes into view (a pet may have been added, edited or removed elsewhere).
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  // The cards rise in one after another only when they are there from the start; otherwise the placeholder melts into them.
+  const [entrance] = useState(!!pets);
 
   const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
 
@@ -50,72 +40,90 @@ export default function PetsScreen() {
         <View style={styles.header}>
           <View style={{ flex: 1 }}>
             <Text style={styles.title}>Pets</Text>
-            <Text style={styles.sub}>{pets === null || (failed && count === 0) ? ' ' : count === 0 ? 'No pets yet' : `${count} in your family`}</Text>
+            <Loaded ready={!!pets} placeholder={<Text style={styles.sub}> </Text>}>
+              <Text style={styles.sub}>{count === 0 ? 'No pets yet' : `${count} in your family`}</Text>
+            </Loaded>
           </View>
           <TouchableOpacity style={styles.plus} onPress={() => router.push('/pet/add')} accessibilityLabel="Add a pet">
             <Icon name="plus" size={20} color={colors.textPrimary} />
           </TouchableOpacity>
         </View>
 
-        {pets === null && <Skeleton kind="rows" what="your pets" />}
-        {failed && pets !== null && pets.length === 0 && (
-          <TouchableOpacity onPress={load}><Text style={styles.error}>Could not load your pets. Tap to try again.</Text></TouchableOpacity>
-        )}
+        <Loaded ready={!loading} placeholder={<Placeholder />}>
+          <View style={styles.cards}>
+            {!pets && failed && (
+              <TouchableOpacity onPress={load}><Text style={styles.error}>Could not load your pets. Tap to try again.</Text></TouchableOpacity>
+            )}
+            {(pets ?? []).map((p, i) => (entrance ? <Appear key={p.id} order={i}><PetCard pet={p} /></Appear> : <PetCard key={p.id} pet={p} />))}
 
-        {(pets ?? []).map((p, i) => {
-          const age = formatPetAge(p.dateOfBirth);
-          const meta = [p.breed, age, p.weightKg ? `${p.weightKg} kg` : null].filter(Boolean).join(' · ');
-          const vac = p.vaccination;
-          const tone: ChipTone = vac ? TONE_BY_STATE[vac.state] ?? 'neutral' : 'neutral';
-          const visits = p.visitCount ?? 0;
-          return (
-            <Appear key={p.id} order={i}>
-            <Press
-              style={styles.card}
-              onPress={() => router.push({ pathname: '/pet/[id]', params: { id: p.id } })}
-              activeOpacity={0.85}
-              accessibilityRole="button"
-              accessibilityLabel={`${p.name}, ${meta}`}
-            >
-              <PetAvatar species={p.species} name={p.name} imageUrl={resolveMediaUrl(p.avatarUrl)} size={58} ringState="idle" />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.name} numberOfLines={1}>{p.name}</Text>
-                <Text style={styles.meta} numberOfLines={1}>{meta}</Text>
-                <View style={styles.chips}>
-                  {vac && (
-                    <View style={[styles.chip, tone === 'good' && styles.chipGood, tone === 'warn' && styles.chipWarn, tone === 'neutral' && styles.chipNeutral]}>
-                      <Text style={[styles.chipText, tone === 'good' && styles.chipTextGood, tone === 'warn' && styles.chipTextWarn, tone === 'neutral' && styles.chipTextNeutral]}>{vac.label}</Text>
-                    </View>
-                  )}
-                  <View style={[styles.chip, styles.chipOutline]}>
-                    <Text style={[styles.chipText, styles.chipTextNeutral]}>{visits} visit{visits === 1 ? '' : 's'}</Text>
-                  </View>
-                </View>
+            <Press style={styles.addCard} onPress={() => router.push('/pet/add')} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Add a pet">
+              <View style={styles.addRing}><Icon name="plus" size={22} color={colors.brandBrown} /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.name}>Add a pet</Text>
+                <Text style={styles.meta}>Breed, weight, vaccinations and care notes</Text>
               </View>
               <Icon name="chev" size={17} color={colors.textDisabled} />
             </Press>
-            </Appear>
-          );
-        })}
-
-        {pets !== null && (
-          <Press style={styles.addCard} onPress={() => router.push('/pet/add')} activeOpacity={0.85} accessibilityRole="button" accessibilityLabel="Add a pet">
-            <View style={styles.addRing}><Icon name="plus" size={22} color={colors.brandBrown} /></View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.name}>Add a pet</Text>
-              <Text style={styles.meta}>Breed, weight, vaccinations and care notes</Text>
-            </View>
-            <Icon name="chev" size={17} color={colors.textDisabled} />
-          </Press>
-        )}
+          </View>
+        </Loaded>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
+const PetCard = memo(function PetCard({ pet: p }: { pet: Pet }) {
+  const age = formatPetAge(p.dateOfBirth);
+  const meta = [p.breed, age, p.weightKg ? `${p.weightKg} kg` : null].filter(Boolean).join(' · ');
+  const vac = p.vaccination;
+  const tone: ChipTone = vac ? TONE_BY_STATE[vac.state] ?? 'neutral' : 'neutral';
+  const visits = p.visitCount ?? 0;
+  return (
+    <Press
+      style={styles.card}
+      onPress={() => router.push({ pathname: '/pet/[id]', params: { id: p.id } })}
+      activeOpacity={0.85}
+      accessibilityRole="button"
+      accessibilityLabel={`${p.name}, ${meta}`}
+    >
+      <PetAvatar species={p.species} name={p.name} imageUrl={resolveMediaUrl(p.avatarUrl)} size={58} ringState="idle" />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text style={styles.name} numberOfLines={1}>{p.name}</Text>
+        <Text style={styles.meta} numberOfLines={1}>{meta}</Text>
+        <View style={styles.chips}>
+          {vac && (
+            <View style={[styles.chip, tone === 'good' && styles.chipGood, tone === 'warn' && styles.chipWarn, tone === 'neutral' && styles.chipNeutral]}>
+              <Text style={[styles.chipText, tone === 'good' && styles.chipTextGood, tone === 'warn' && styles.chipTextWarn, tone === 'neutral' && styles.chipTextNeutral]}>{vac.label}</Text>
+            </View>
+          )}
+          <View style={[styles.chip, styles.chipOutline]}>
+            <Text style={[styles.chipText, styles.chipTextNeutral]}>{visits} visit{visits === 1 ? '' : 's'}</Text>
+          </View>
+        </View>
+      </View>
+      <Icon name="chev" size={17} color={colors.textDisabled} />
+    </Press>
+  );
+});
+
+const Placeholder = () => (
+  <Bones what="your pets" style={styles.cards}>
+    {[0, 1].map((i) => (
+      <View key={i} style={styles.card}>
+        <Bone w={58} h={58} r={29} />
+        <View style={{ flex: 1 }}>
+          <Bone w="45%" h={15} style={{ marginVertical: 3 }} />
+          <Bone w="75%" h={11} style={{ marginTop: 5, marginBottom: 2 }} />
+          <View style={styles.chips}><Bone w={92} h={26} r={13} /><Bone w={62} h={26} r={13} /></View>
+        </View>
+      </View>
+    ))}
+  </Bones>
+);
+
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.canvas },
   content: { paddingHorizontal: spacing[5], paddingTop: spacing[4], paddingBottom: spacing[10], gap: spacing[3] },
+  cards: { gap: spacing[3] },
   header: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: spacing[2] },
   title: { fontFamily: 'PlusJakartaSans-ExtraBold', fontSize: 30, color: colors.textPrimary },
   sub: { fontFamily: 'Inter', fontSize: 14, color: colors.textMuted, marginTop: 2 },

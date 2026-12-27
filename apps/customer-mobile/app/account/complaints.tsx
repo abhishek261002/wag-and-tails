@@ -1,14 +1,15 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, TextInput, Alert, Image, KeyboardAvoidingView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, Image, KeyboardAvoidingView } from 'react-native';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import * as ImagePicker from 'expo-image-picker';
 import { colors, spacing, radii } from '@wag/design-tokens';
-import { Button, BackArrow } from '@wag/ui-mobile';
+import { Skeleton, Button, BackArrow } from '@wag/ui-mobile';
 import type { Complaint } from '@wag/api-client';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
 import { errorMessage } from '../../src/lib/website';
+import { useRemembered } from '../../src/lib/cached';
 
 type Data = Awaited<ReturnType<typeof wagApi.website.complaints>>;
 
@@ -17,7 +18,7 @@ type Data = Awaited<ReturnType<typeof wagApi.website.complaints>>;
 // booking to preselect it.
 export default function ComplaintsScreen() {
   const { ref } = useLocalSearchParams<{ ref?: string }>();
-  const [data, setData] = useState<Data | null>(null);
+  const [data, setData] = useRemembered<Data>('complaints');
   const [error, setError] = useState<string | null>(null);
   const [writing, setWriting] = useState(!!ref);
   const [booking, setBooking] = useState<string>(ref ?? '');
@@ -79,7 +80,7 @@ export default function ComplaintsScreen() {
         <View style={{ width: 50 }} />
       </View>
       {!data && !error ? (
-        <ActivityIndicator color={colors.brandBrown} style={{ marginTop: spacing[8] }} />
+        <View style={{ paddingHorizontal: spacing[5], paddingTop: spacing[4] }}><Skeleton kind="rows" what="your complaints" /></View>
       ) : (
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {error ? <Text style={styles.error}>{error}</Text> : null}

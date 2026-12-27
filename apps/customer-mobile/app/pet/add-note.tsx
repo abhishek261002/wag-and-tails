@@ -4,23 +4,26 @@ import {
   KeyboardAvoidingView, Platform, Alert, ActivityIndicator,
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { Button, Icon, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
+import { peekCached } from '../../src/lib/cached';
 
 // Adds a care note, or edits/deletes one of your own when opened with a noteId.
 export default function AddPetNoteScreen() {
   const { id: petId, noteId } = useLocalSearchParams<{ id: string; noteId?: string }>();
   const editing = !!noteId;
-  const [note, setNote] = useState('');
-  const [loading, setLoading] = useState(editing);
+  // The pet's page has the note already.
+  const [known] = useState(() => (editing ? peekCached<any>(`pet:${petId}`)?.careNotes?.find((n: any) => n.id === noteId)?.note as string | undefined : undefined));
+  const [note, setNote] = useState(known ?? '');
+  const [loading, setLoading] = useState(editing && known === undefined);
   const [saving, setSaving] = useState(false);
 
   // Editing: start from the note's current text.
   useEffect(() => {
-    if (!editing || !petId) return;
+    if (!editing || !petId || known !== undefined) return;
     let cancelled = false;
     wagApi.pets.get(petId)
       .then((p) => { if (!cancelled) setNote(p.careNotes.find((n) => n.id === noteId)?.note ?? ''); })

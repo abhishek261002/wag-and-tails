@@ -1,13 +1,14 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, ActivityIndicator, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, RefreshControl } from 'react-native';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { format } from 'date-fns';
 import { MEDICAL_RECORD_LABEL, MEDICAL_RECORD_TYPES, MAX_FOLLOW_UP_YEARS, type MedicalRecordType, type PetMedicalRecord } from '@wag/shared-types';
-import { BottomSheet, Button, DateField, Icon, Input } from '@wag/ui-mobile';
+import { Skeleton, BottomSheet, Button, DateField, Icon, Input } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
+import { useRemembered } from '../../src/lib/cached';
 
 const fmt = (d: string | null | undefined) => (d ? format(new Date(d), 'd MMM yyyy') : '—');
 const today = () => format(new Date(), 'yyyy-MM-dd');
@@ -16,7 +17,7 @@ const ymd = (d: string) => d.slice(0, 10);
 /** A pet's medical history (check-ups, illnesses, surgeries, medication, allergies). Follow-up dates drive check-up reminders. */
 export default function MedicalHistoryScreen() {
   const { id, name } = useLocalSearchParams<{ id: string; name?: string }>();
-  const [records, setRecords] = useState<PetMedicalRecord[] | null>(null);
+  const [records, setRecords] = useRemembered<PetMedicalRecord[]>(`pet:${id}:medical`);
   const [error, setError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -96,7 +97,7 @@ export default function MedicalHistoryScreen() {
 
       {!records ? (
         error ? <TouchableOpacity onPress={load}><Text style={styles.error}>Could not load. Tap to try again.</Text></TouchableOpacity>
-              : <ActivityIndicator style={{ marginTop: spacing[10] }} color={colors.brandBrown} />
+              : <View style={{ paddingHorizontal: spacing[5], paddingTop: spacing[4] }}><Skeleton kind="rows" what="the history" /></View>
       ) : (
         <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.marigold} />} showsVerticalScrollIndicator={false}>
           <View style={styles.note}>

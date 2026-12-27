@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { router } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { Icon, inr, BackArrow, Appear, Pop, Press } from '@wag/ui-mobile';
+import { SafeAreaView } from '../../../src/components/Screen';
+import { Skeleton, Icon, inr, BackArrow, Appear, Pop, Press } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
@@ -11,7 +11,8 @@ import { goBack } from '../../../src/lib/nav';
 import { useBookingConfig } from '../../../src/lib/website';
 import { StepBar } from '../../../src/components/StepBar';
 import { BookingFooter } from '../../../src/components/BookingFooter';
-import { groomingSteps, groomingTotal, groomingSummary } from '../../../src/lib/groomingSteps';
+import { ADD_ONS_KEY, packagesKey, groomingSteps, groomingTotal, groomingSummary } from '../../../src/lib/groomingSteps';
+import { useRemembered } from '../../../src/lib/cached';
 
 // The server sends `inclusions`; older servers only send the raw `items` rows. Never assume either exists.
 function servicesOf(pkg: GroomingPackage): string[] {
@@ -50,18 +51,18 @@ function ladderLine(prev: GroomingPackage | null, pkg: GroomingPackage): string 
 
 /** Package and optional extras on one screen, with the amount so far in the bar underneath. */
 export default function SelectPackageScreen() {
-  const [packages, setPackages] = useState<GroomingPackage[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const [addOns, setAddOns] = useState<AddOn[] | null>(null);
-  const [addOnsFailed, setAddOnsFailed] = useState(false);
-  const [expanded, setExpanded] = useState<string | null>(null);
   const { groomingDraft, updateGroomingDraft } = useBookingStore();
-  const cfg = useBookingConfig();
-
   const petId = groomingDraft.petId ?? undefined;
   // Website connected: the prices of the city chosen with the address (the website charges by city).
   const city = groomingDraft.cityId ?? undefined;
+  const [packages, setPackages] = useRemembered<GroomingPackage[]>(packagesKey(petId, city));
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [addOns, setAddOns] = useRemembered<AddOn[]>(ADD_ONS_KEY);
+  const [addOnsFailed, setAddOnsFailed] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const cfg = useBookingConfig();
+
   useEffect(() => {
     let alive = true;
     setFailed(false);
@@ -77,7 +78,7 @@ export default function SelectPackageScreen() {
           updateGroomingDraft({ packageId: fresh?.id ?? null, package: fresh });
         }
       })
-      .catch(() => { if (alive) { setPackages((cur) => cur ?? []); setFailed(true); } });
+      .catch(() => { if (alive) { setFailed(true); } });
     return () => { alive = false; };
   }, [attempt, petId, city, updateGroomingDraft]);
 
@@ -120,8 +121,8 @@ export default function SelectPackageScreen() {
           <Text style={styles.headingNote} numberOfLines={1}>For {groomingDraft.pet?.name ?? 'your pet'}</Text>
         </View>
 
-        {packages === null && <ActivityIndicator style={styles.state} color={colors.brandBrown} />}
-        {packages !== null && packages.length === 0 && (
+        {packages === null && !failed && <Skeleton kind="rows" what="the packages" />}
+        {(packages ? packages.length === 0 : failed) && (
           <TouchableOpacity style={styles.state} onPress={() => { setPackages(null); setAttempt((a) => a + 1); }} accessibilityRole="button">
             <Text style={styles.stateText}>{failed ? "Couldn't load packages. Tap to try again." : 'No packages are available right now.'}</Text>
           </TouchableOpacity>
@@ -198,7 +199,7 @@ export default function SelectPackageScreen() {
             <Text style={styles.headingNote}>Optional</Text>
           </View>
         )}
-        {!addOns && !addOnsFailed && <ActivityIndicator color={colors.brandBrown} />}
+        {!addOns && !addOnsFailed && <Skeleton kind="rows" count={2} what="the extras" />}
         {!addOns && addOnsFailed && (
           <TouchableOpacity onPress={loadAddOns} accessibilityRole="button">
             <Text style={styles.stateText}>Couldn't load the extras. Tap to try again.</Text>

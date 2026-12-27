@@ -156,10 +156,7 @@ export default function JobsScreen() {
   // (job:available for grooming, walk:request_sent for walking) and surfaces
   // them immediately rather than waiting for the next poll/refresh.
   useEffect(() => {
-    if (!isOnline) {
-      wagApi.realtime.disconnect();
-      return;
-    }
+    if (!isOnline) return;
     wagApi.realtime.connect();
     // The popup is easy to miss (dismissed, 20s auto-hide, tab not
     // focused) — without also refreshing the list, a job the partner

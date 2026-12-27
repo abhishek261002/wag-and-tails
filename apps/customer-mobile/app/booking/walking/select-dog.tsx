@@ -1,26 +1,24 @@
-import React, { useCallback, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { router, useLocalSearchParams } from 'expo-router';
+import { SafeAreaView } from '../../../src/components/Screen';
 import { PetAvatar, Icon, ListState, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
 import { speciesSupportsService, type Pet } from '@wag/shared-types';
 import { goBack } from '../../../src/lib/nav';
+import { useCached } from '../../../src/lib/cached';
+
+const NONE: Pet[] = [];
 
 export default function WalkSelectDogScreen() {
-  const [allPets, setAllPets] = useState<Pet[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const { petId: preselected } = useLocalSearchParams<{ petId?: string }>();
+  // Asked again on every return, so a dog added from here shows up straight away.
+  const { data, failed, refresh: load } = useCached('pets', () => wagApi.pets.list(), { persist: true });
+  const allPets = data ?? NONE;
+  const loaded = !!data;
   const { updateWalkDraft } = useBookingStore();
-
-  const load = useCallback(() => {
-    setFailed(false);
-    wagApi.pets.list().then((list) => { setAllPets(list); setLoaded(true); }).catch(() => setFailed(true));
-  }, []);
-  // On every return, so a dog added from here shows up straight away.
-  useFocusEffect(load);
 
   // Walks are for dogs only; cats can still be booked for grooming.
   const pets = allPets.filter((p) => !p.species || speciesSupportsService(p.species, 'walking'));
@@ -30,6 +28,13 @@ export default function WalkSelectDogScreen() {
     updateWalkDraft({ petId: pet.id, pet, assignmentMode: 'any', requestedPartnerId: null, requestedPartnerName: null, requestedPartnerDiscountPct: null });
     router.push('/booking/walking/select-duration');
   };
+
+  // Opened from a dog's own page: that dog is chosen already. Once only, so Back does not jump forward again.
+  const advanced = useRef(false);
+  useEffect(() => {
+    const dog = preselected && !advanced.current ? pets.find((p) => p.id === preselected) : undefined;
+    if (dog) { advanced.current = true; select(dog); }
+  }, [preselected, data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <SafeAreaView style={styles.safe}>

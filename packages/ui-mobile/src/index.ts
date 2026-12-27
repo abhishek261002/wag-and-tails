@@ -65,4 +65,6 @@ export type { StoreSlide } from './StoreBanner';
 export { PetTypeRow, SizeRow, FilterChips, StoreFilterSheet, NO_STORE_FILTERS, storeFilterCount, storeFilterQuery, storeFilterTitle } from './StoreFilters';
 export type { StoreFilters, StoreFilterOptions } from './StoreFilters';
 export { CartPill, CART_PILL_SPACE } from './CartPill';
-export { enableMotion, releaseMotion, Press, Appear, Pop, LiveDot, Skeleton, useNudge, useFill } from './motion';
+export { enableMotion, releaseMotion, Press, Appear, Pop, LiveDot, Skeleton, Loaded, Bones, Bone, useNudge, useFill } from './motion';
+export { Photo, preloadPhotos } from './Photo';
+export type { PhotoProps } from './Photo';

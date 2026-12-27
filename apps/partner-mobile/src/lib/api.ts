@@ -36,6 +36,8 @@ export const wagApi = createWagApiClient({
     if (userId) await setTokens(accessToken, refreshToken, userId);
   },
   onAuthFailure: async () => {
+    // Nobody is signed in: this is a wrong login code, not an ended session. Stay on the page and show its message.
+    if (!useAuthStore.getState().isAuthenticated) return;
     await useAuthStore.getState().clearTokens();
     router.replace('/(auth)/login');
   },

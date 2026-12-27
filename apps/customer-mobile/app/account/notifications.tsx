@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Switch, RefreshControl } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { Icon, type IconName, ListState, BackArrow } from '@wag/ui-mobile';
 import { wagApi } from '../../src/lib/api';
 import { openNotification } from '../../src/lib/push';
 import { formatDistanceToNow } from 'date-fns';
 import { goBack } from '../../src/lib/nav';
+import { useRemembered } from '../../src/lib/cached';
 
 interface Notif {
   id: string;
@@ -27,10 +28,14 @@ const iconFor = (type: string): IconName =>
   : type.startsWith('booking') ? 'cal'
   : 'bell';
 
+const NONE: Notif[] = [];
+
 export default function NotificationsScreen() {
-  const [items, setItems] = useState<Notif[]>([]);
+  const [kept, setKept] = useRemembered<Notif[]>('notifications');
+  const items = kept ?? NONE;
+  const setItems = useCallback((next: Notif[] | ((prev: Notif[]) => Notif[])) => setKept((cur) => (typeof next === 'function' ? next(cur ?? NONE) : next)), [setKept]);
   const [prefs, setPrefs] = useState<{ reminders: boolean; tips: boolean } | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!kept);
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [more, setMore] = useState(false);
@@ -50,7 +55,7 @@ export default function NotificationsScreen() {
     } catch {
       setFailed(true);
     }
-  }, []);
+  }, [setItems]);
   useEffect(() => { load(); }, [load]);
 
   const loadMore = async () => {

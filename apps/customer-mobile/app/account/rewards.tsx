@@ -1,18 +1,19 @@
 import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { colors, spacing, radii } from '@wag/design-tokens';
-import { Icon, inr, BackArrow } from '@wag/ui-mobile';
+import { Skeleton, Icon, inr, BackArrow } from '@wag/ui-mobile';
 import type { PointsEntry, RewardRules } from '@wag/api-client';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
 import { errorMessage } from '../../src/lib/website';
+import { useRemembered } from '../../src/lib/cached';
 
 // Reward points: one balance for the website and the app (same mobile number). Earned on completed groomings,
 // usable at checkout (decision 10A).
 export default function RewardsScreen() {
-  const [data, setData] = useState<{ connected: boolean; points: number; ledger: PointsEntry[]; rules?: RewardRules | null } | null>(null);
+  const [data, setData] = useRemembered<{ connected: boolean; points: number; ledger: PointsEntry[]; rules?: RewardRules | null }>('rewards');
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -35,7 +36,7 @@ export default function RewardsScreen() {
         <View style={{ width: 50 }} />
       </View>
       {!data && !error ? (
-        <ActivityIndicator color={colors.brandBrown} style={{ marginTop: spacing[8] }} />
+        <View style={{ paddingHorizontal: spacing[5], paddingTop: spacing[4] }}><Skeleton kind="rows" what="your points" /></View>
       ) : (
         <FlatList
           data={data?.ledger ?? []}

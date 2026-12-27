@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Linking, Alert, Image } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { SafeAreaView } from '../../../src/components/Screen';
 import { LiveMapView, Icon, useElapsedSeconds, Button, PageState } from '@wag/ui-mobile';
 import type { WalkTrack } from '@wag/api-client';
 import { colors, spacing } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../../src/lib/api';
 import { CodeTile } from '../../../src/components/CodeTile';
-import { goBack } from '../../../src/lib/nav';
+import { goBack, goHome } from '../../../src/lib/nav';
+import { useBooking } from '../../../src/hooks/useBooking';
 
 /** Over without the walk happening. */
 const ENDED_STATUSES = new Set(['cancelled', 'refunded', 'expired']);
@@ -26,8 +27,7 @@ const km = (m: number) => (m / 1000).toFixed(2);
 
 export default function LiveWalkScreen() {
   const { id: bookingId } = useLocalSearchParams<{ id: string }>();
-  const [booking, setBooking] = useState<any>(null);
-  const [failed, setFailed] = useState(false);
+  const { booking, failed, load, setBooking } = useBooking(bookingId, () => 5000);
   const [partnerLoc, setPartnerLoc] = useState<{ lat: number; lng: number } | null>(null);
   const [etaSeconds, setEtaSeconds] = useState<number | null>(null);
   // The walk's path and length: loaded from the server, then grown by each live position.
@@ -35,11 +35,6 @@ export default function LiveWalkScreen() {
   const [walked, setWalked] = useState(0);
   const statusRef = useRef<string | null>(null);
   const elapsed = useElapsedSeconds(booking?.sessionStartedAt, booking?.status === 'in_progress');
-
-  const load = useCallback(() => {
-    setFailed(false);
-    return wagApi.bookings.get(bookingId!).then(setBooking).catch(() => setFailed(true));
-  }, [bookingId]);
 
   const loadTrack = useCallback(() => {
     return wagApi.bookings.getWalkTrack(bookingId!).then((t: WalkTrack) => {
@@ -52,23 +47,22 @@ export default function LiveWalkScreen() {
     }).catch(() => { /* the map waits for the next live position */ });
   }, [bookingId]);
 
-  useEffect(() => {
-    load();
+  // Fallbacks in case the live connection drops: the realtime events below are what drive the screen.
+  useFocusEffect(useCallback(() => {
     loadTrack();
-    // Fallbacks in case the live connection drops: the realtime events below are what drive the screen.
-    const poll = setInterval(() => { wagApi.bookings.get(bookingId!).then(setBooking).catch(() => {}); }, 5000);
     const trackPoll = setInterval(() => { if (statusRef.current === 'in_progress' || statusRef.current === 'partner_on_the_way' || statusRef.current === 'arrived') loadTrack(); }, 8000);
-    return () => { clearInterval(poll); clearInterval(trackPoll); };
-  }, [bookingId, load, loadTrack]);
+    return () => clearInterval(trackPoll);
+  }, [loadTrack]));
   useEffect(() => { statusRef.current = booking?.status ?? null; }, [booking?.status]);
 
   // A finished walk opens its booking page (photos, rating), once, and not if this screen was left in the meantime.
   const finished = booking?.status === 'completed';
-  useEffect(() => {
+  // Only while this page is the one in view: a chat opened on top of it must not be swapped away mid-sentence.
+  useFocusEffect(useCallback(() => {
     if (!finished) return;
     const t = setTimeout(() => router.replace({ pathname: '/booking/[id]', params: { id: bookingId! } } as any), 1200);
     return () => clearTimeout(t);
-  }, [finished, bookingId]);
+  }, [finished, bookingId]));
 
   // The walk has just started: the path begins now.
   useEffect(() => { if (booking?.status === 'in_progress') loadTrack(); }, [booking?.status, loadTrack]);
@@ -253,7 +247,7 @@ export default function LiveWalkScreen() {
             )}
 
             <View style={styles.actions}>
-              <TouchableOpacity style={styles.homeBtn} onPress={() => router.replace('/(tabs)' as any)} accessibilityRole="button">
+              <TouchableOpacity style={styles.homeBtn} onPress={goHome} accessibilityRole="button">
                 <Text style={styles.homeText}>Back to home</Text>
               </TouchableOpacity>
               <TouchableOpacity

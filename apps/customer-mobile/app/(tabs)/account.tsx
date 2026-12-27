@@ -1,32 +1,25 @@
-import React, { useCallback, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Image } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React from 'react';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import { router } from 'expo-router';
+import { SafeAreaView } from '../../src/components/Screen';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
-import { Icon, RowItem } from '@wag/ui-mobile';
+import { Bone, Bones, Icon, Loaded, Photo, RowItem } from '@wag/ui-mobile';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
+import { useCached } from '../../src/lib/cached';
 import { useAuthStore } from '../../src/store/auth.store';
 import { useBookingConfig } from '../../src/lib/website';
 
 export default function AccountScreen() {
-  const [profile, setProfile] = useState<any>(null);
-  const [petCount, setPetCount] = useState(0);
   const { clearTokens } = useAuthStore();
   const cfg = useBookingConfig();
-  const [points, setPoints] = useState<number | null>(null);
-  // null (shown as a dash) until the server answers, so a number on a tile is never a guess.
-  const [offers, setOffers] = useState<number | null>(null);
-  const [unread, setUnread] = useState<number | null>(null);
-
-  // Reload whenever the tab is shown, so a name or photo changed on the profile screen appears straight away.
-  useFocusEffect(useCallback(() => {
-    wagApi.client.get('/users/me').then((d) => setProfile(d)).catch(() => {});
-    wagApi.pets.list().then((p) => setPetCount(p.length)).catch(() => {});
-    wagApi.website.rewards().then((r) => setPoints(r.connected ? r.points : null)).catch(() => {});
-    // The same list the Offers screen shows.
-    wagApi.client.get<any[]>('/coupons/active').then((c) => setOffers(c.length)).catch(() => {});
-    wagApi.client.get<{ count: number }>('/notifications/unread-count').then((r) => setUnread(r.count)).catch(() => {});
-  }, []));
+  // Asked again whenever the tab is shown, so a name or photo changed on the profile screen appears straight away.
+  const { data: profile, loading } = useCached<any>('me', () => wagApi.client.get('/users/me'), { persist: true });
+  const pets = useCached('pets', () => wagApi.pets.list(), { persist: true }).data;
+  const rewards = useCached('rewards', () => wagApi.website.rewards()).data;
+  const points = rewards?.connected ? rewards.points : null;
+  // The same list the Offers screen shows. Unknown numbers are shown as a dash, so a number on a tile is never a guess.
+  const offers = useCached<any[]>('offers', () => wagApi.client.get<any[]>('/coupons/active')).data?.length;
+  const unread = useCached('notifications:unread', () => wagApi.client.get<{ count: number }>('/notifications/unread-count')).data?.count;
 
   const handleLogout = () => {
     Alert.alert('Log out', 'Are you sure you want to log out?', [
@@ -45,7 +38,7 @@ export default function AccountScreen() {
   const name = profile?.profile
     ? `${profile.profile.firstName} ${profile.profile.lastName}`
     : 'My Account';
-  const addressCount = profile?.addresses?.length ?? 0;
+  const addressCount: number | undefined = profile ? profile.addresses?.length ?? 0 : undefined;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -54,24 +47,30 @@ export default function AccountScreen() {
 
         {/* Profile hero — mirrors the prototype's card--brand */}
         <TouchableOpacity style={styles.heroCard} onPress={() => router.push('/account/profile' as any)} activeOpacity={0.9} accessibilityRole="button" accessibilityLabel="Edit your personal information">
-          <View style={styles.avatar}>
-            {profile?.profile?.avatarUrl
-              ? <Image source={{ uri: resolveMediaUrl(profile.profile.avatarUrl) ?? undefined }} style={{ width: '100%', height: '100%' }} />
-              : <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>}
-          </View>
           <View style={{ flex: 1 }}>
-            <Text style={styles.heroName}>{name}</Text>
-            <Text style={styles.heroPhone}>{profile?.phone ?? ''}</Text>
-            <View style={styles.memberPill}>
-              <Text style={styles.memberPillText}>Member</Text>
-            </View>
+            <Loaded ready={!loading} placeholder={<HeroPlaceholder />}>
+              <View style={styles.heroRow}>
+                <View style={styles.avatar}>
+                  {profile?.profile?.avatarUrl
+                    ? <Photo uri={resolveMediaUrl(profile.profile.avatarUrl)} style={{ width: '100%', height: '100%' }} tint={colors.marigold} fallback={<Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>} />
+                    : <Text style={styles.avatarText}>{name.charAt(0).toUpperCase()}</Text>}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.heroName}>{name}</Text>
+                  <Text style={styles.heroPhone}>{profile?.phone ?? ''}</Text>
+                  <View style={styles.memberPill}>
+                    <Text style={styles.memberPillText}>Member</Text>
+                  </View>
+                </View>
+              </View>
+            </Loaded>
           </View>
           <Icon name="chev" size={18} color="rgba(255,255,255,0.6)" />
         </TouchableOpacity>
 
         {/* Stat tiles */}
         <View style={styles.statsRow}>
-          <StatTile icon="paw" tone="ok" value={String(petCount)} label="Pets" onPress={() => router.push('/(tabs)/pets' as any)} />
+          <StatTile icon="paw" tone="ok" value={pets ? String(pets.length) : '–'} label="Pets" onPress={() => router.push('/(tabs)/pets' as any)} />
           <StatTile icon="gift" tone="accent" value={offers == null ? '–' : String(offers)} label="Offers" onPress={() => router.push('/account/offers')} />
           <StatTile icon="bell" tone="brand" value={unread == null ? '–' : String(unread)} label="New alerts" onPress={() => router.push('/account/notifications')} />
         </View>
@@ -79,17 +78,20 @@ export default function AccountScreen() {
         <Section title="Your details">
           <RowItem icon="bag" title="My orders" sub="Store orders and where they are" onPress={() => router.push('/store/orders' as any)} />
           <RowItem icon="user" title="Personal information" sub="Photo, name, email, date of birth" onPress={() => router.push('/account/profile' as any)} />
-          <RowItem icon="pin" title="Saved addresses" value={String(addressCount)} onPress={() => router.push('/account/addresses' as any)} />
-          <RowItem icon="paw" title="My pets" value={String(petCount)} onPress={() => router.push('/(tabs)/pets' as any)} />
+          <RowItem icon="pin" title="Saved addresses" value={addressCount == null ? undefined : String(addressCount)} onPress={() => router.push('/account/addresses' as any)} />
+          <RowItem icon="paw" title="My pets" value={pets ? String(pets.length) : undefined} onPress={() => router.push('/(tabs)/pets' as any)} />
         </Section>
 
-        {cfg?.connected ? (
-          <Section title="Rewards & history">
-            <RowItem icon="gift" title="Reward points" sub="Same points as on wagandtails.in" value={points != null ? String(points) : undefined} onPress={() => router.push('/account/rewards' as any)} />
-            <RowItem icon="cal" title="Website & phone bookings" sub="Bookings made with your number" onPress={() => router.push('/account/website-bookings' as any)} />
-            <RowItem icon="alert" title="Complaints" sub="Raise one or check its status" onPress={() => router.push('/account/complaints' as any)} />
-          </Section>
-        ) : null}
+        {/* Whether these exist depends on the website connection: their space is kept until we know, so nothing below moves. */}
+        {cfg && !cfg.connected ? null : (
+          <Loaded ready={!!cfg} placeholder={<SectionPlaceholder rows={3} />}>
+            <Section title="Rewards & history">
+              <RowItem icon="gift" title="Reward points" sub="Same points as on wagandtails.in" value={points != null ? String(points) : undefined} onPress={() => router.push('/account/rewards' as any)} />
+              <RowItem icon="cal" title="Website & phone bookings" sub="Bookings made with your number" onPress={() => router.push('/account/website-bookings' as any)} />
+              <RowItem icon="alert" title="Complaints" sub="Raise one or check its status" onPress={() => router.push('/account/complaints' as any)} />
+            </Section>
+          </Loaded>
+        )}
 
         <Section title="Preferences">
           <RowItem icon="bell" title="Notifications" sub="Booking updates, offers, reminders" onPress={() => router.push('/account/notifications')} />
@@ -127,6 +129,28 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+const HeroPlaceholder = () => (
+  <Bones what="your account" style={styles.heroRow}>
+    <Bone w={54} h={54} r={27} style={styles.onBrown} />
+    <View style={{ flex: 1 }}>
+      <Bone w="60%" h={13} style={{ ...styles.onBrown, marginVertical: 3 }} />
+      <Bone w="42%" h={10} style={{ ...styles.onBrown, marginTop: 6, marginBottom: 2 }} />
+      <Bone w={66} h={20} r={10} style={{ ...styles.onBrown, marginTop: spacing[2] }} />
+    </View>
+  </Bones>
+);
+
+const SectionPlaceholder = ({ rows }: { rows: number }) => (
+  <Bones what="this section" style={styles.section}>
+    <View style={{ paddingHorizontal: spacing[5], paddingBottom: spacing[2] }}><Bone w={130} h={11} style={{ marginVertical: 2 }} /></View>
+    <View style={styles.sectionCard}>
+      {Array.from({ length: rows }, (_, i) => (
+        <View key={i} style={styles.boneRow}><Bone w={38} h={38} r={radii.sm} /><View style={{ gap: 7 }}><Bone w={150} h={12} /><Bone w={210} h={10} /></View></View>
+      ))}
+    </View>
+  </Bones>
+);
+
 function StatTile({ icon, tone, value, label, onPress }: {
   icon: any; tone: 'brand' | 'accent' | 'ok'; value: string; label: string; onPress: () => void;
 }) {
@@ -149,6 +173,9 @@ const styles = StyleSheet.create({
   title: { fontFamily: 'Inter', fontSize: typography.fontSize['2xl'], fontWeight: '800', color: colors.textPrimary, paddingHorizontal: spacing[5], paddingTop: spacing[5], paddingBottom: spacing[4] },
 
   heroCard: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], backgroundColor: colors.brandBrown, borderRadius: radii.xl, padding: spacing[4], marginHorizontal: spacing[5] },
+  heroRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[3] },
+  onBrown: { backgroundColor: 'rgba(255,255,255,0.22)' },
+  boneRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], height: 62, paddingHorizontal: spacing[4] },
   avatar: { width: 54, height: 54, borderRadius: 27, backgroundColor: colors.marigold, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   avatarText: { fontSize: 22, fontWeight: '800', color: colors.white },
   heroName: { fontFamily: 'Inter', fontSize: 15.5, fontWeight: '700', color: colors.white },

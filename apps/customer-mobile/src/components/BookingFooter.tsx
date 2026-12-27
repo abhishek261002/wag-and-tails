@@ -38,8 +38,9 @@ export function BookingFooter({ main, sub, label, onPress, disabled, loading, er
 const styles = StyleSheet.create({
   footer: { paddingHorizontal: spacing[5], paddingTop: spacing[3], borderTopWidth: 1, borderTopColor: colors.borderLight, backgroundColor: colors.white },
   error: { fontFamily: 'Inter', fontSize: 13, color: colors.error, textAlign: 'center', marginBottom: spacing[2] },
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing[3] },
-  left: { minWidth: 108, maxWidth: 170 },
+  // Room for two lines on the left and a fixed split, so neither the bar nor the button changes size as the words do.
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], minHeight: 56 },
+  left: { width: 136 },
   main: { fontFamily: 'Inter', fontSize: 19, fontWeight: '800', color: colors.textPrimary },
   sub: { fontFamily: 'Inter', fontSize: 12, color: colors.textMuted, marginTop: 1 },
   button: { flex: 1 },

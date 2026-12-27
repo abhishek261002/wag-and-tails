@@ -1,9 +1,10 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, spacing } from '@wag/design-tokens';
 import { Button } from './Button';
 import { Icon } from './Icon';
+import { Skeleton } from './motion';
 import { BackArrow } from '@wag/ui-mobile';
 
 /**
@@ -30,9 +31,7 @@ export function ListState({ loading, failed, onRetry, what, children }: {
   }
   if (loading) {
     return (
-      <View style={styles.box} accessibilityLabel={`Loading ${what}`}>
-        <ActivityIndicator color={colors.brandBrown} />
-      </View>
+      <View style={styles.bones}><Skeleton kind="rows" what={what} /></View>
     );
   }
   return <>{children}</>;
@@ -47,7 +46,7 @@ export function PageState({ failed, onRetry, onBack, what }: { failed: boolean; 
           <BackArrow />
         </TouchableOpacity>
       </View>
-      <ListState loading failed={failed} onRetry={onRetry} what={what} />
+      <View style={{ paddingHorizontal: spacing[5] }}><ListState loading failed={failed} onRetry={onRetry} what={what} /></View>
     </SafeAreaView>
   );
 }
@@ -56,6 +55,7 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.canvas },
   topBar: { paddingHorizontal: spacing[5], paddingTop: spacing[5], paddingBottom: spacing[3] },
   back: { fontFamily: 'Inter', fontSize: 15, color: colors.brandBrown, fontWeight: '600' },
+  bones: { alignSelf: 'stretch', paddingTop: spacing[2] },
   box: { alignItems: 'center', paddingTop: spacing[16], paddingHorizontal: spacing[5], gap: spacing[3] },
   text: { fontFamily: 'Inter', fontSize: 15, color: colors.textMuted, textAlign: 'center' },
   button: { minWidth: 140 },

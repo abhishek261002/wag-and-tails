@@ -1,14 +1,22 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, TextInput, KeyboardAvoidingView, Platform } from 'react-native';
 import { router } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../../src/components/Screen';
 import { Button, Icon, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { useBookingStore } from '../../../src/store/booking.store';
 import { goBack } from '../../../src/lib/nav';
+import { fetchQuote, quoteInput } from '../../../src/lib/groomingSteps';
+import { useBookingConfig } from '../../../src/lib/website';
 
 export default function GroomerNoteScreen() {
   const { groomingDraft, updateGroomingDraft } = useBookingStore();
+
+  // The price for the next page is worked out while the note is written.
+  const cfg = useBookingConfig();
+  useEffect(() => {
+    if (cfg?.connected && groomingDraft.packageId && groomingDraft.addressId) fetchQuote(quoteInput(groomingDraft, groomingDraft.couponCode, groomingDraft.usePoints)).catch(() => {});
+  }, [cfg?.connected]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">

@@ -35,8 +35,20 @@ export const partnerPrices: PriceRule = {
 const SIZE = /^(x{0,2}-?small|medium|x{0,2}-?large|x{0,2}s|m|x{0,2}l|\d+(\.\d+)?\s*(ml|l|litres?|liters?|g|gm|kg|cm|inch|inches))$/i;
 const COLOUR = /^(black|white|blue|red|green|yellow|orange|pink|purple|violet|grey|gray|brown|beige|cream|maroon|navy|turquoise|peach)$/i;
 
+type Described = ReturnType<typeof describe>;
+/** Worked out once for each product the server sent: a store page asks for the same ones on every redraw. */
+const described = new WeakMap<PriceRule, WeakMap<object, Described>>();
+
 /** What a store card needs to know about a product's options. */
-export function describeOptions(product: any, prices: PriceRule = customerPrices) {
+export function describeOptions(product: any, prices: PriceRule = customerPrices): Described {
+  let known = described.get(prices);
+  if (!known) described.set(prices, (known = new WeakMap()));
+  let answer = known.get(product);
+  if (!answer) known.set(product, (answer = describe(product, prices)));
+  return answer;
+}
+
+function describe(product: any, prices: PriceRule) {
   const options: ProductOption[] = [...(product.variants ?? [])].sort((a, b) => prices.pay(a) - prices.pay(b));
   // The cheapest one in stock: the price shown on the card.
   const cheapest = options.find((v) => v.stockQty > 0);

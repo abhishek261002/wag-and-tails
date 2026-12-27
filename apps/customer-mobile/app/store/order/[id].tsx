@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../../src/components/Screen';
 import { Badge, Button, Icon, PageState, inr, orderStatusLabel, BackArrow } from '@wag/ui-mobile';
 import type { CancelQuote } from '@wag/api-client';
 import { CancelSheet } from '../../../src/components/CancelSheet';
@@ -9,13 +9,18 @@ import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { format } from 'date-fns';
 import { goBack } from '../../../src/lib/nav';
-import { payWithProvider } from '../../../src/lib/razorpay';
+import { isUncertain, isUnconfirmed, payForStoreOrder } from '../../../src/lib/payAgain';
+import { useCached } from '../../../src/lib/cached';
 
 export default function OrderDetailScreen() {
   const { id: orderId } = useLocalSearchParams<{ id: string }>();
-  const [order, setOrder] = useState<any>(null);
+  // The status is worked in the shop (WooCommerce): asked again now and then while the page is open.
+  const { data, failed, refresh: load } = useCached<any>(orderId ? `order:${orderId}` : null, () => wagApi.store.getOrder(orderId!), { pollMs: 60_000 });
+  const order = data ?? null;
   const [paying, setPaying] = useState(false);
-  const [failed, setFailed] = useState(false);
+  // Paid already, but the server has not confirmed it: offer to check again, never to pay again.
+  const [checking, setChecking] = useState(false);
+  useEffect(() => { if (orderId) isUnconfirmed('order', orderId).then(setChecking); }, [orderId, data]);
   // Cancel the whole order until it is dispatched (everything about cost and refund is in the drawer).
   const [cancelOpen, setCancelOpen] = useState(false);
   const [quote, setQuote] = useState<CancelQuote | null>(null);
@@ -35,29 +40,15 @@ export default function OrderDetailScreen() {
     load();
   };
 
-  const load = () => {
-    if (!orderId) return;
-    setFailed(false);
-    wagApi.store.getOrder(orderId).then(setOrder).catch(() => setFailed(true));
-  };
-  useEffect(load, [orderId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // The order status is worked in the shop (WooCommerce); check again now and then while it is being handled.
-  useEffect(() => {
-    const t = setInterval(load, 60_000);
-    return () => clearInterval(t);
-  }, [orderId]); // eslint-disable-line react-hooks/exhaustive-deps
-
   const unpaid = !!order && order.paymentMethod !== 'cod' && order.paymentStatus !== 'paid' && !['cancelled', 'refunded'].includes(order.status);
   const payNow = async () => {
     setPaying(true);
     try {
-      const pay = await wagApi.payments.createStoreOrderPayment(order.id);
-      const res = await payWithProvider({ keyId: pay.keyId, providerOrderId: pay.providerOrderId, amountInr: Number(pay.payment.amount), description: `Order ${order.orderNumber}` });
-      await wagApi.payments.confirm(pay.payment.id, { method: 'upi', providerPaymentId: res.providerPaymentId, signature: res.signature });
+      await payForStoreOrder(order);
       load();
     } catch (err: any) {
-      Alert.alert('Payment not completed', err?.message ?? 'Please try again.');
+      setChecking(isUncertain(err));
+      Alert.alert(isUncertain(err) ? 'Still checking' : 'Payment not completed', err?.message ?? 'Please try again.');
     } finally {
       setPaying(false);
     }
@@ -94,9 +85,9 @@ export default function OrderDetailScreen() {
         </View>
         {unpaid && (
           <View style={{ backgroundColor: colors.white, borderRadius: radii.xl, padding: spacing[4], marginVertical: spacing[3], borderWidth: 1, borderColor: colors.borderLight }}>
-            <Text style={{ fontFamily: 'Inter', color: colors.textPrimary, marginBottom: spacing[2] }}>Payment pending. Your items are kept for you for a short while. Pay to confirm the order.</Text>
+            <Text style={{ fontFamily: 'Inter', color: colors.textPrimary, marginBottom: spacing[2] }}>{checking ? "Your payment was made, but we could not confirm it yet. Please don't pay again." : 'Payment pending. Your items are kept for you for a short while. Pay to confirm the order.'}</Text>
             <TouchableOpacity onPress={payNow} disabled={paying} accessibilityRole="button" style={{ backgroundColor: colors.brandBrown, borderRadius: radii.lg, paddingVertical: spacing[3], alignItems: 'center' }}>
-              <Text style={{ color: colors.white, fontFamily: 'Inter', fontWeight: '600' }}>{paying ? 'Opening payment…' : `Pay ${inr(Number(order.total))} now`}</Text>
+              <Text style={{ color: colors.white, fontFamily: 'Inter', fontWeight: '600' }}>{checking ? (paying ? 'Checking…' : 'Check again') : paying ? 'Opening payment…' : `Pay ${inr(Number(order.total))} now`}</Text>
             </TouchableOpacity>
           </View>
         )}

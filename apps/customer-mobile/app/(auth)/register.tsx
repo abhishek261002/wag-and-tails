@@ -3,7 +3,7 @@ import {
   View, Text, StyleSheet, ScrollView, Alert, KeyboardAvoidingView, Platform, TouchableOpacity, TextInput,
 } from 'react-native';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { Button, Icon, Input, OptionPicker, useFormBack } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import {
@@ -14,6 +14,7 @@ import { wagApi } from '../../src/lib/api';
 import { useAuthStore } from '../../src/store/auth.store';
 import { goBack } from '../../src/lib/nav';
 import { useServiceCities } from '../../src/lib/cities';
+import { warmHome } from '../../src/lib/startup';
 
 type PetDraft = {
   key: string;
@@ -151,6 +152,7 @@ export default function RegisterScreen() {
       };
       const res = await wagApi.auth.register(body);
       await setTokens(res.tokens.accessToken, res.tokens.refreshToken, res.user.id, res.user.role);
+      await warmHome(1500);
       router.replace('/(tabs)/home');
     } catch (err: any) {
       const status = err?.statusCode;

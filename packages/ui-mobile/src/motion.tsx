@@ -40,6 +40,8 @@ function Sinking({ style, activeOpacity: _unused, onPressIn, onPressOut, childre
     if (reduced) return down.setValue(v);
     Animated.spring(down, { toValue: v, speed: v ? 60 : 28, bounciness: v ? 0 : 6, useNativeDriver: true }).start();
   };
+  // The caller's own fade (a disabled button at 50%) must survive the press effect.
+  const base = Number((StyleSheet.flatten(style) as ViewStyle | undefined)?.opacity ?? 1);
   return (
     <AnimatedPressable
       {...(rest as object)}
@@ -50,7 +52,7 @@ function Sinking({ style, activeOpacity: _unused, onPressIn, onPressOut, childre
       style={[
         style,
         {
-          opacity: down.interpolate({ inputRange: [0, 1], outputRange: [1, 0.92], extrapolate: 'clamp' }),
+          opacity: down.interpolate({ inputRange: [0, 1], outputRange: [base, base * 0.92], extrapolate: 'clamp' }),
           transform: [{ scale: reduced ? 1 : down.interpolate({ inputRange: [0, 1], outputRange: [1, 0.975] }) }],
         },
       ]}
@@ -116,19 +118,24 @@ export function useFill(delay = 120, duration = 380) {
   return v;
 }
 
+/** A cosine from full strength down and back, in steps small enough to look round. */
+const BREATH = Array.from({ length: 17 }, (_, i) => 0.5 + 0.5 * Math.cos((i / 16) * 2 * Math.PI));
+
 /** Breathes slowly between two strengths; used only for "loading" and "happening now". */
 function useBreath(low: number) {
   const v = useRef(new Animated.Value(1)).current;
   useEffect(() => {
     if (still()) return;
-    const loop = Animated.loop(Animated.sequence([
-      Animated.timing(v, { toValue: low, duration: 750, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-      Animated.timing(v, { toValue: 1, duration: 750, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-    ]));
+    // One single run, there and back: a loop round a sequence is restarted from JavaScript each time and stutters.
+    const loop = Animated.loop(Animated.timing(v, { toValue: 0, duration: 1500, easing: Easing.linear, useNativeDriver: true }));
     loop.start();
     return () => loop.stop();
-  }, [low, v]);
-  return v;
+  }, [v]);
+  const [breath] = useState(() => v.interpolate({
+    inputRange: BREATH.map((_, i) => i / (BREATH.length - 1)),
+    outputRange: BREATH.map((b) => low + (1 - low) * b),
+  }));
+  return breath;
 }
 
 /** The dot beside a status that is happening right now. */
@@ -136,7 +143,55 @@ export function LiveDot({ style }: { style?: StyleProp<ViewStyle> }) {
   return <Animated.View style={[style, { opacity: useBreath(0.3) }]} />;
 }
 
-const Bone = ({ w, h, r = 6, style }: { w: DimensionValue; h: number; r?: number; style?: ViewStyle }) => (
+/**
+ * Shows `placeholder` until `ready`, then melts it into the content. When the content is ready from the start
+ * (remembered from last time) it is simply there, with no animation. The two overlap while they swap, so nothing blinks.
+ */
+export function Loaded({ ready, placeholder, children, style, fill = false }: { ready: boolean; placeholder: React.ReactNode; children: React.ReactNode; style?: StyleProp<ViewStyle>; /** For a page or list that takes all the room there is. */ fill?: boolean }) {
+  const strength = useRef<Animated.Value | null>(null);
+  strength.current ??= new Animated.Value(ready ? 1 : 0);
+  const [melting, setMelting] = useState(false);
+  const was = useRef(ready);
+  if (ready !== was.current) {
+    // Decided while drawing, so not one frame shows the content at full strength before it starts to fade in.
+    was.current = ready;
+    // A new value, not a change to the old one: that would redraw other parts in the middle of drawing.
+    strength.current = new Animated.Value(ready && still() ? 1 : 0);
+    if (melting !== (ready && !still())) setMelting(ready && !still());
+  }
+  const v = strength.current;
+  useEffect(() => {
+    if (!ready || !melting) return;
+    const run = Animated.timing(v, { toValue: 1, duration: 220, easing: Easing.out(Easing.quad), useNativeDriver: true });
+    run.start(({ finished }) => { if (finished) setMelting(false); });
+    return () => run.stop();
+  }, [ready, melting, v]);
+  return (
+    <View style={[fill && styles.fill, style]}>
+      {ready && <Animated.View style={[fill && styles.fill, { opacity: v }]}>{children}</Animated.View>}
+      {(!ready || melting) && (
+        <Animated.View
+          pointerEvents="none"
+          style={[ready && StyleSheet.absoluteFill, { opacity: v.interpolate({ inputRange: [0, 1], outputRange: [1, 0] }), overflow: 'hidden' }]}
+        >
+          {placeholder}
+        </Animated.View>
+      )}
+    </View>
+  );
+}
+
+/** Wrap your own arrangement of Bones in this: they breathe together. Match the real layout's sizes exactly. */
+export function Bones({ what, style, children }: { what: string; style?: StyleProp<ViewStyle>; children: React.ReactNode }) {
+  return (
+    <Animated.View style={[style, { opacity: useBreath(0.5) }]} accessible accessibilityLabel={`Loading ${what}`} accessibilityRole="progressbar">
+      {children}
+    </Animated.View>
+  );
+}
+
+/** One grey shape standing in for a line of text, a picture or a button. */
+export const Bone = ({ w, h, r = 6, style }: { w: DimensionValue; h: number; r?: number; style?: ViewStyle }) => (
   <View style={[{ width: w, height: h, borderRadius: r, backgroundColor: colors.biscuitLight }, style]} />
 );
 
@@ -161,6 +216,7 @@ export function Skeleton({ kind, count = kind === 'grid' ? 4 : 3, what }: { kind
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
   rows: { gap: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, borderRadius: radii.xl, borderWidth: 1, borderColor: colors.borderLight, backgroundColor: colors.white },
   rowText: { flex: 1, gap: 8 },

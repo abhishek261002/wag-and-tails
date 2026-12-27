@@ -27,7 +27,7 @@ export default function PartnerSupportTicketScreen() {
     if (!ticketId) return;
     try {
       const msgs = await wagApi.support.getMessages(ticketId);
-      setMessages(msgs as any[]);
+      setMessages([...(msgs as any[])].reverse()); // the server sends the newest first
     } catch {}
   }, [ticketId]);
 
@@ -48,8 +48,8 @@ export default function PartnerSupportTicketScreen() {
       setMessages((prev) => {
         if (prev.some((m) => m.id === payload.messageId)) return prev;
         return [
-          { id: payload.messageId, conversationId: payload.conversationId, senderId: payload.senderId, senderName: payload.senderName, senderRole: payload.senderRole, content: payload.content, attachmentUrl: payload.attachmentUrl, attachmentType: payload.attachmentType, sentAt: payload.sentAt },
           ...prev,
+          { id: payload.messageId, conversationId: payload.conversationId, senderId: payload.senderId, senderName: payload.senderName, senderRole: payload.senderRole, content: payload.content, attachmentUrl: payload.attachmentUrl, attachmentType: payload.attachmentType, sentAt: payload.sentAt },
         ];
       });
       setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);

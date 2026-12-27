@@ -1,14 +1,15 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, Alert } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { Icon, ListState, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
+import { useRemembered } from '../../src/lib/cached';
 
 export default function AddressesScreen() {
-  const [addresses, setAddresses] = useState<any[] | null>(null);
+  const [addresses, setAddresses] = useRemembered<any[]>('addresses');
   const [failed, setFailed] = useState(false);
   const load = () => {
     setFailed(false);

@@ -1,7 +1,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../../src/components/Screen';
 import { format } from 'date-fns';
 import { Icon, AddressCard, AddressSheet, CheckoutCard, inr, type IconName, type CheckoutAddress, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
@@ -14,8 +14,10 @@ import { BookingFooter } from '../../../src/components/BookingFooter';
 import { PolicySheet } from '../../../src/components/CancelSheet';
 import { useWalkPrice } from '../../../src/lib/walkPrice';
 import { useOwedFees } from '../../../src/lib/owedFees';
-import { goBack, goTab } from '../../../src/lib/nav';
+import { dismissFlow, goBack, goTab } from '../../../src/lib/nav';
+import { useHoldPage } from '../../../src/hooks/useHoldPage';
 import { useBookingConfig, websiteCity } from '../../../src/lib/website';
+import { useRemembered } from '../../../src/lib/cached';
 
 const WALKER_ROWS = {
   anyTitle: 'First available walker',
@@ -27,13 +29,14 @@ const WALKER_ROWS = {
 /** Everything about the walk on one page, with the price and how it is paid, before anything is booked. */
 export default function WalkCheckoutScreen() {
   const bookingCfg = useBookingConfig();
-  const { walkDraft, updateWalkDraft } = useBookingStore();
+  const { walkDraft, updateWalkDraft, resetWalkDraft } = useBookingStore();
   const startSearch = useActiveSearchStore((s) => s.start);
   const { price, failed: priceFailed, loaded: priceLoaded, retry: retryPrice } = useWalkPrice(walkDraft.durationMinutes);
-  const [addresses, setAddresses] = useState<CheckoutAddress[] | null>(null);
+  const [addresses, setAddresses] = useRemembered<CheckoutAddress[]>('addresses');
   const [addressFailed, setAddressFailed] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  useHoldPage(loading);
   const [policyOpen, setPolicyOpen] = useState(false);
   // The addresses known when "Add new address" was pressed, so the new one can be picked on the way back.
   const beforeAdding = useRef<string[] | null>(null);
@@ -57,7 +60,7 @@ export default function WalkCheckoutScreen() {
   // On every return, so an address added from the next screen appears.
   useFocusEffect(loadAddresses);
 
-  const address = addresses?.find((a) => a.id === walkDraft.addressId) ?? null;
+  const address = addresses?.find((a) => a.id === walkDraft.addressId) ?? addresses?.find((a) => a.isDefault) ?? addresses?.[0] ?? null;
   // The website switches walking on per city. Say so here, before anything is booked.
   const city = websiteCity(bookingCfg, address?.city);
   const walkingOff = !!bookingCfg?.connected && !!address && !!city && city.walking === false;
@@ -100,9 +103,13 @@ export default function WalkCheckoutScreen() {
         // No full-screen loader: the search banner (mounted in the root layout) tracks this in the background so the
         // customer can keep using the app while a walker is found.
         startSearch({ bookingId: booking.id, petName: walkDraft.pet?.name ?? 'your dog' });
+        resetWalkDraft();
         goTab('/(tabs)/home');
       } else {
-        router.replace({ pathname: '/booking/confirmed', params: { id: booking.id } } as any);
+        // The steps are finished: Back must not lead into a filled-in form again.
+        resetWalkDraft();
+        dismissFlow();
+        router.push({ pathname: '/booking/confirmed', params: { id: booking.id } } as any);
       }
     } catch (err: any) {
       const data = err?.response?.data;

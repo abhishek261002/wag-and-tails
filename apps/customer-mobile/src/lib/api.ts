@@ -31,6 +31,9 @@ export function resolveMediaUrl(url: string | null | undefined): string | undefi
   return `${API_ORIGIN}${url.startsWith('/') ? '' : '/'}${url}`;
 }
 
+/** Several requests can find out at once that the session ended; only the first one signs out. */
+let leaving = false;
+
 export const wagApi = createWagApiClient({
   baseURL: BASE_URL,
   getAccessToken: () => useAuthStore.getState().accessToken,
@@ -42,7 +45,15 @@ export const wagApi = createWagApiClient({
     }
   },
   onAuthFailure: async () => {
-    await useAuthStore.getState().clearTokens();
-    router.replace('/(auth)/login');
+    // Nobody is signed in: this is a wrong login code, not an ended session. Stay on the page and show its message.
+    if (leaving || !useAuthStore.getState().isAuthenticated) return;
+    leaving = true;
+    try {
+      await useAuthStore.getState().clearTokens();
+      if (router.canDismiss()) router.dismissAll();
+      router.replace('/(auth)/login');
+    } finally {
+      leaving = false;
+    }
   },
 });

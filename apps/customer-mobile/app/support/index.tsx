@@ -1,13 +1,14 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Alert, Linking, KeyboardAvoidingView } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { Button, Icon, Badge, SUPPORT_CONTACT, ListState, ticketStatusLabel, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import type { SupportTicket } from '@wag/api-client';
 import { formatDistanceToNow } from 'date-fns';
 import { goBack } from '../../src/lib/nav';
+import { useRemembered } from '../../src/lib/cached';
 
 const FAQS = [
   { q: 'How do I cancel a booking?', a: 'Open the booking from My Bookings and tap Cancel. Before you confirm, the screen shows exactly what it costs, if anything, and what you get back. Free cancellation applies up to a set time before your slot; our Cancellation policy has the details. Once your partner is on the way, please call us.' },
@@ -23,7 +24,7 @@ export default function SupportScreen() {
   // Sent by the booking confirmation screen: start a ticket for that booking straight away.
   const { bookingId } = useLocalSearchParams<{ bookingId?: string }>();
   const bookingRef = typeof bookingId === 'string' && /^[0-9a-f-]{36}$/i.test(bookingId) ? `#${bookingId.slice(-8).toUpperCase()}` : null;
-  const [tickets, setTickets] = useState<SupportTicket[] | null>(null);
+  const [tickets, setTickets] = useRemembered<SupportTicket[]>('tickets');
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
   const [showNewTicket, setShowNewTicket] = useState(!!bookingRef);

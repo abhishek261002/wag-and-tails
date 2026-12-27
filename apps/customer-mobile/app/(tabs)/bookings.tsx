@@ -1,11 +1,12 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator, Pressable } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { format, isToday, isTomorrow } from 'date-fns';
-import { PetAvatar, Icon, inr, Appear, LiveDot, Press, Skeleton } from '@wag/ui-mobile';
+import { PetAvatar, Icon, inr, Loaded, LiveDot, Press, Skeleton } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
+import { onAppReturn, peekCached, putCached, useCached, warmCached } from '../../src/lib/cached';
 
 type Scope = 'upcoming' | 'past';
 type TypeFilter = 'all' | 'grooming' | 'walking';
@@ -50,6 +51,8 @@ function partnerLine(b: any): string {
   return name ? `${name} · ${code}` : code;
 }
 
+const NONE: any[] = [];
+
 /** Bookings, per the prototype: two big tabs (Upcoming / Past), a card per booking with the actions that matter. */
 export default function BookingsScreen() {
   const [scope, setScope] = useState<Scope>('upcoming');
@@ -57,13 +60,18 @@ export default function BookingsScreen() {
   const [days, setDays] = useState<Days>(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [rowBottom, setRowBottom] = useState(0);
-  const [items, setItems] = useState<any[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  // Each tab and filter remembers its own list, so switching back to one shows it straight away.
+  const key = `bookings:${scope}|${type}|${days}`;
+  const [shown, setShown] = useState<{ key: string; items: any[]; total: number } | null>(null);
+  const now = shown?.key === key ? shown : peekCached<{ key: string; items: any[]; total: number }>(key) ?? null;
+  const items: any[] = now?.items ?? NONE;
+  const total = now?.total ?? 0;
+  const loading = !now;
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [petPhotos, setPetPhotos] = useState<Record<string, string | null>>({});
+  const pets = useCached<any[]>('pets', () => wagApi.pets.list(), { persist: true });
+  const petPhotos = useMemo<Record<string, string | null>>(() => Object.fromEntries((pets.data ?? []).map((p) => [p.id, p.avatarUrl])), [pets.data]);
   const request = useRef(0);
   // How many pages are on screen, and for which tab and filter.
   const pages = useRef(1);
@@ -71,16 +79,13 @@ export default function BookingsScreen() {
 
   // Everything on screen, from the top (also used by pull-to-refresh and the poll), so refreshing never throws away
   // older bookings that were scrolled to. A response for an older tab/filter is discarded.
-  const refresh = useCallback(async (quiet = false) => {
+  const refresh = useCallback(async () => {
     const mine = ++request.current;
-    const key = `${scope}|${type}|${days}`;
     if (shownFor.current !== key) {
       shownFor.current = key;
       pages.current = 1;
-      setItems([]);
-      setTotal(0);
     }
-    if (!quiet) setLoading(true);
+    setFailed(false);
     try {
       const count = pages.current;
       const results = await Promise.all(Array.from({ length: count }, (_, i) =>
@@ -88,15 +93,16 @@ export default function BookingsScreen() {
       // Superseded, or another page was added while this was on its way: the next refresh covers it.
       if (mine !== request.current || pages.current !== count) return;
       const seen = new Set<string>();
-      setItems(results.flatMap((r) => r.data as any[]).filter((b) => !seen.has(b.id) && !!seen.add(b.id)));
-      setTotal(results[results.length - 1]!.total);
-      setFailed(false);
+      const next = { key, items: results.flatMap((r) => r.data as any[]).filter((b) => !seen.has(b.id) && !!seen.add(b.id)), total: results[results.length - 1]!.total };
+      putCached(key, next);
+      // Nothing new: the same objects stay, and no card is drawn again.
+      setShown((cur) => (cur?.key === key && JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
+      // The ones most likely to be opened, so their pages open complete.
+      if (scope === 'upcoming') next.items.slice(0, 2).forEach((b) => { if (!peekCached(`booking:${b.id}`)) warmCached(`booking:${b.id}`, () => wagApi.bookings.get(b.id)); });
     } catch {
       if (mine === request.current) setFailed(true);
-    } finally {
-      if (mine === request.current) setLoading(false);
     }
-  }, [scope, type, days]);
+  }, [key, scope, type, days]);
 
   const loadMore = useCallback(async () => {
     if (loadingMore || loading || items.length >= total) return;
@@ -106,28 +112,22 @@ export default function BookingsScreen() {
     try {
       const res = await wagApi.bookings.list({ scope, type: type === 'all' ? undefined : type, days: days || undefined, page: next, pageSize: PAGE_SIZE });
       if (mine !== request.current) return;
-      setItems((cur) => {
-        const seen = new Set(cur.map((b) => b.id));
-        return [...cur, ...(res.data as any[]).filter((b) => !seen.has(b.id))];
-      });
+      const seen = new Set(items.map((b) => b.id));
       pages.current = next;
-      setTotal(res.total);
+      setShown({ key, items: [...items, ...(res.data as any[]).filter((b) => !seen.has(b.id))], total: res.total });
     } catch { /* the next scroll retries */ }
     finally { setLoadingMore(false); }
-  }, [loadingMore, loading, items.length, total, scope, type, days]);
+  }, [loadingMore, loading, items, total, key, scope, type, days]);
 
   // Reload on focus and every 15 s while visible, so a partner accepting or setting off shows without a refresh.
   useFocusEffect(useCallback(() => {
     refresh();
-    const t = setInterval(() => refresh(true), POLL_MS);
-    return () => clearInterval(t);
+    const t = setInterval(refresh, POLL_MS);
+    const stop = onAppReturn(refresh);
+    return () => { clearInterval(t); stop(); };
   }, [refresh]));
 
-  useEffect(() => {
-    wagApi.pets.list().then((ps) => setPetPhotos(Object.fromEntries(ps.map((p) => [p.id, p.avatarUrl])))).catch(() => {});
-  }, []);
-
-  const onRefresh = async () => { setRefreshing(true); await refresh(true); setRefreshing(false); };
+  const onRefresh = async () => { setRefreshing(true); await refresh(); setRefreshing(false); };
 
   const open = (b: any) => router.push({ pathname: '/booking/[id]', params: { id: b.id } });
   const track = (b: any) => router.push({ pathname: '/booking/confirmed', params: { id: b.id } });
@@ -171,6 +171,7 @@ export default function BookingsScreen() {
         </TouchableOpacity>
       </View>
 
+      <Loaded key={key} ready={!loading || failed} placeholder={<View style={styles.list}><Skeleton kind="rows" what="your bookings" /></View>} fill>
       <FlatList
         data={items}
         keyExtractor={(b) => b.id}
@@ -179,7 +180,7 @@ export default function BookingsScreen() {
         onEndReached={loadMore}
         onEndReachedThreshold={0.4}
         ListEmptyComponent={
-          loading ? <Skeleton kind="rows" what="your bookings" />
+          loading && !failed ? null
           : failed ? (
             <TouchableOpacity onPress={() => refresh()}><Text style={styles.error}>Could not load your bookings. Tap to try again.</Text></TouchableOpacity>
           ) : (
@@ -197,12 +198,11 @@ export default function BookingsScreen() {
           )
         }
         ListFooterComponent={loadingMore ? <ActivityIndicator style={{ marginVertical: spacing[4] }} color={colors.brandBrown} /> : null}
-        renderItem={({ item: b, index }) => {
+        renderItem={({ item: b }) => {
           const pill = (b.deskGroomer && b.status === 'needs_partner' ? STATUS_PILL['assigned'] : STATUS_PILL[b.status]) ?? { label: String(b.status).replace(/_/g, ' '), tone: 'tan' as const };
           const live = b.status === 'partner_on_the_way';
           const service = b.type === 'grooming' ? b.packageName ?? 'Grooming' : `${b.durationMinutes ?? 30} min walk`;
           return (
-            <Appear order={index}>
             <Press style={styles.card} onPress={() => open(b)} activeOpacity={0.9} accessibilityRole="button" accessibilityLabel={`${service} for ${b.petName}, ${pill.label}`}>
               <View style={styles.cardTop}>
                 <View style={live ? styles.liveRing : undefined}>
@@ -238,10 +238,10 @@ export default function BookingsScreen() {
                 </View>
               </View>
             </Press>
-            </Appear>
           );
         }}
       />
+      </Loaded>
 
       {menuOpen && (
         <>

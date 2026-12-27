@@ -1,17 +1,18 @@
 import React, { useCallback, useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Alert, Linking, Image, Modal, ActivityIndicator,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Alert, Linking, Modal,
 } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView } from '../../src/components/Screen';
 import { format } from 'date-fns';
 import { formatPetAge, speciesSupportsService, type PetDetail } from '@wag/shared-types';
 import type { GroomingHistoryEntry } from '@wag/api-client';
-import { Icon, PetAvatar } from '@wag/ui-mobile';
+import { Skeleton, Photo, Icon, PetAvatar } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import { useAuthStore } from '../../src/store/auth.store';
 import { goBack, goTab } from '../../src/lib/nav';
+import { useRemembered } from '../../src/lib/cached';
 
 const cap = (s: string | null | undefined) => (s ? s.charAt(0).toUpperCase() + s.slice(1).replace(/_/g, ' ') : '—');
 const fmtDate = (d: string | null | undefined) => (d ? format(new Date(d), 'd MMM yyyy') : '—');
@@ -23,8 +24,8 @@ const fmtDate = (d: string | null | undefined) => (d ? format(new Date(d), 'd MM
 export default function PetDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const userId = useAuthStore((s) => s.userId);
-  const [pet, setPet] = useState<PetDetail | null>(null);
-  const [history, setHistory] = useState<GroomingHistoryEntry[] | null>(null);
+  const [pet, setPet] = useRemembered<PetDetail>(`pet:${id}`);
+  const [history, setHistory] = useRemembered<GroomingHistoryEntry[]>(`pet:${id}:grooming`);
   const [error, setError] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [viewer, setViewer] = useState<{ uri: string; label: string } | null>(null);
@@ -52,7 +53,7 @@ export default function PetDetailScreen() {
         </View>
         {error
           ? <TouchableOpacity onPress={load}><Text style={styles.error}>Could not load this pet. Tap to try again.</Text></TouchableOpacity>
-          : <ActivityIndicator style={{ marginTop: spacing[10] }} color={colors.brandBrown} />}
+          : <View style={{ paddingHorizontal: spacing[5], paddingTop: spacing[4] }}><Skeleton kind="rows" what="this pet" /></View>}
       </SafeAreaView>
     );
   }
@@ -177,7 +178,7 @@ export default function PetDetailScreen() {
         {/* Grooming history */}
         <SectionHead title="Grooming history" sub={history === null ? '' : `${history.length} visit${history.length === 1 ? '' : 's'}`} />
         {history === null ? (
-          <ActivityIndicator color={colors.brandBrown} />
+          <View><Skeleton kind="rows" what="past visits" /></View>
         ) : history.length === 0 ? (
           <View style={[styles.card, { alignItems: 'center', gap: spacing[2] }]}>
             <Text style={styles.healthTitle}>No visits yet</Text>
@@ -217,7 +218,7 @@ export default function PetDetailScreen() {
       {/* Full-size photo */}
       <Modal visible={!!viewer} transparent animationType="fade" onRequestClose={() => setViewer(null)}>
         <TouchableOpacity style={styles.viewer} activeOpacity={1} onPress={() => setViewer(null)}>
-          {viewer && <Image source={{ uri: viewer.uri }} style={styles.viewerImg} resizeMode="contain" />}
+          {viewer && <Photo uri={viewer.uri} style={styles.viewerImg} fit="contain" tint="transparent" />}
           {viewer && <Text style={styles.viewerLabel}>{viewer.label}</Text>}
         </TouchableOpacity>
       </Modal>
@@ -267,7 +268,7 @@ function PhotoSlot({ uri, tag, onOpen }: { uri?: string; tag: 'BEFORE' | 'AFTER'
   const full = uri ? resolveMediaUrl(uri) : undefined;
   return (
     <TouchableOpacity style={styles.slot} disabled={!full} onPress={() => full && onOpen({ uri: full, label: tag })} activeOpacity={0.85} accessibilityLabel={full ? `${tag} photo` : `${tag}: no photo`}>
-      {full ? <Image source={{ uri: full }} style={styles.slotImg} resizeMode="cover" /> : <Text style={styles.slotEmpty}>No photo</Text>}
+      {full ? <Photo uri={full} style={styles.slotImg} /> : <Text style={styles.slotEmpty}>No photo</Text>}
       <View style={styles.tag}><Text style={styles.tagText}>{tag}</Text></View>
     </TouchableOpacity>
   );
