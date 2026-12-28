@@ -95,6 +95,9 @@ describe('the booking page follows the job, step by step, and matches the partne
     expect(live.trackUrl).toMatch(/^https?:\/\/.+\/api\/v1\/track\/.+/);
     const page = await http('GET', live.trackUrl.replace(/^https?:\/\/[^/]+/, 'http://127.0.0.1:3001'));
     expect(page.s).toBe(200);
+    // The WhatsApp message only carries this link, so the page behind it must show the code.
+    const shown = await http('GET', live.trackUrl.replace(/^https?:\/\/[^/]+/, 'http://127.0.0.1:3001') + '/data');
+    expect(shown.b.code).toEqual({ kind: 'start', value: live.startCode });
   });
 
   it('nobody else can read this booking: another website customer, a logged-out visitor, or a wrong phone number', async () => {

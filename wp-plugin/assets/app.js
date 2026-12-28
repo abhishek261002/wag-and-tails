@@ -715,6 +715,7 @@ function trackBooking(b) {
 let wtBookSeen = false;
 const wtBookView = () => { try { if (!wtBookSeen && /^#book\b/.test(location.hash) && window.fbq) { wtBookSeen = true; fbq('track', 'ViewContent', {content_name: 'Booking page', content_category: cityName(S.city || '')}); } } catch (x) { /* ignore */ } };
 window.addEventListener('hashchange', wtBookView); setTimeout(wtBookView, 1500);
+const CODE_NOTE = '<p class="small muted">When your groomer is on the way, we\'ll WhatsApp you a link. Open it to see your start and end codes.</p>';
 function pageBooked() {
   const b = S.lastBooking; if (!b) return pageHome();
   const p = pkgObj(b.pkg);
@@ -732,6 +733,7 @@ function pageBooked() {
     <div class="sumline"><span>Where</span><b style="text-align:right">${esc(b.address)}, ${esc(cityName(b.city))} ${esc(b.pincode)}</b></div>
     <div class="sumline"><span>Payment</span><b>${b.payStatus === 'Paid' ? 'Paid online' : 'Pay after service'}</b></div>
     <div class="sumline total"><span>Total</span><span class="num">${money(b.total)}</span></div>
+    ${B.codeLink ? CODE_NOTE : ''}
     <div class="row">${wa ? `<a class="btn" href="${esc(wa)}" target="_blank" rel="noopener">Message us on WhatsApp</a>` : ''}<button class="btn ghost" data-act="go" data-v="shop">Browse the store</button></div>
   </div>
   ${redoCity(b.city) ? `<div class="card stack" style="margin-top:16px"><h3>Happy-groom promise</h3><p class="muted">Not happy with anything? Within <b>24 hours</b> of the groom, log in here with your mobile number and raise a complaint. We'll send the groomer back for a <b>free redo</b>.</p>
@@ -3757,6 +3759,7 @@ function mbCardHtml() {
   const partner = L && L.partner;
   const eta = L && L.etaMins != null && stage === 'on_the_way' ? `<p class="small">About <b>${L.etaMins} min</b> away</p>` : '';
   const codes = L && (L.startCode || L.endCode) ? `<div class="mb-code"><span class="small muted">${L.endCode ? 'When the groom is done, tell your groomer this end code' : 'When your groomer arrives, tell them this start code'}</span><b class="num">${esc(L.endCode || L.startCode)}</b></div>` : '';
+  const codeNote = B.codeLink && L && !cancelled && !b.groomerName && ['searching', 'offered', 'needs_staff', 'assigned'].includes(stage) ? CODE_NOTE : '';
   const track = L && L.trackUrl ? `<a class="btn" href="${esc(L.trackUrl)}" target="_blank" rel="noopener">Watch your groomer live</a>` : '';
   const steps = L && L.timeline ? `<ol class="mb-steps">${L.timeline.map(s => `<li class="${s.done ? 'on' : ''}"><i></i><span>${esc(s.label)}</span>${s.done && s.at ? `<small>${esc(whenShort(s.at))}</small>` : ''}</li>`).join('')}</ol>` : '';
   const actions = isOpenBooking(b) && !cancelled ? `<div class="row"><button class="btn ghost" data-act="mb-move">Change time</button><button class="btn ghost danger" data-act="mb-cancel">Cancel booking</button></div>` : '';
@@ -3765,7 +3768,7 @@ function mbCardHtml() {
     <p class="muted">${esc(b.petName ? b.petName + ' · ' : '')}${esc(b.breed || b.petType || '')} · ${fmtDate(b.date)}, ${esc(b.slot)}</p>
     <div class="mb-stage ${cancelled ? 'bad' : stage === 'completed' || b.status === 'Completed' ? 'ok' : ''}"><b>${esc(headline)}</b>${eta}</div>
     ${partner ? `<div class="mb-partner">${partner.photo ? `<img src="${esc(partner.photo)}" alt="" width="52" height="52">` : `<span class="mb-ph">${esc((partner.name || '?').charAt(0))}</span>`}<div><b>${esc(partner.name || 'Your groomer')}</b><div class="small muted">${partner.reviews ? `★ ${Number(partner.rating).toFixed(1)} · ${partner.reviews} review${partner.reviews === 1 ? '' : 's'}` : b.groomerName ? 'Wag &amp; Tails groomer' : 'New groomer'}${partner.jobs ? ` · ${partner.jobs} grooms` : ''}</div></div></div>` : (L && !cancelled && b.status !== 'Completed' ? '<p class="small muted">Your groomer\'s name and photo appear here once someone accepts the booking.</p>' : '')}
-    ${codes}${track}${steps}${mbMoneyHtml(L && L.money)}
+    ${codes}${codeNote}${track}${steps}${mbMoneyHtml(L && L.money)}
     ${b.status === 'Completed' || (L && L.review) ? mbRatingHtml(L, b) : ''}${google}
     ${!L ? '<p class="small muted">Live details are not available for this booking.</p>' : ''}
     ${actions}

@@ -162,6 +162,8 @@ function wt_boot_data() {
 		'legal'       => wt_legal_links(),
 		// Apps and partners (includes/apps.php): only the desk and admin need it.
 		'apps'        => in_array( $role, array( 'admin', 'staff' ), true ) && function_exists( 'wt_api_apps_status' ) ? wt_api_apps_status() : null,
+		// Website bookings get a WhatsApp link to their codes only when the apps are connected and live tracking is on.
+		'codeLink'    => function_exists( 'wt_apps_on' ) && wt_apps_on() && wt_apps_settings( wt_config()['settings'] )['liveTracking'],
 		'blockedDays' => wt_blocked_days(),
 		'events'      => wt_events_boot(),
 		'jobs'        => function_exists( 'wt_jobs_open' ) ? count( wt_jobs_open() ) : 0,
