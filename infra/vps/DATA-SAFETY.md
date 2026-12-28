@@ -57,6 +57,8 @@ Stored on the VPS, never in WordPress. The number is encrypted in the backend da
 
 **F. Smoke test with one real partner phone** (docs/deploy-wp-integration.md, section 6), then watch the first week.
 
+**E3. Connect BigShip (deliveries), after our plugin (1.30.0 or newer) is on the live site.** Plugins, Add New: install "Bigship REST API" by BigShip Technologies, version 1.0.11 or newer (older ones have a security hole). Create a separate administrator login only for BigShip with a long password, then connect the store with it in the BigShip panel. No API keys are needed from BigShip. Place one cash on delivery test order, make its shipment in BigShip, check the order shows the tracking number and still says Processing, then cancel both.
+
 ## 4. If something looks wrong (rollback, any time)
 
 | Problem | Fix | Data lost? |
