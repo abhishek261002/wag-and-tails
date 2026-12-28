@@ -326,6 +326,12 @@ function wt_api_event_buy( $in ) {
 }
 
 function wt_api_event_verify( $in ) {
+	return wt_conn_locked( 'EP' . sanitize_text_field( $in['ref'] ?? '' ), function () use ( $in ) {
+		return wt_api_event_verify_run( $in );
+	} );
+}
+
+function wt_api_event_verify_run( $in ) {
 	$rec = wt_rec_get( 'evpass', sanitize_text_field( $in['ref'] ?? '' ) );
 	if ( ! $rec ) {
 		return wt_err( 'Pass not found.', 'wt_404', 404 );

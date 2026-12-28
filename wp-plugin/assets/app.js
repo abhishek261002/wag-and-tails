@@ -900,7 +900,7 @@ function deskCard(b) {
     ${b.extraDiscount ? `<p class="small" style="color:var(--ok)"><b>Discount −${money(b.extraDiscount)}</b> (was ${money(b.totalBefore)}) · ${esc(b.discountReason || '')}${b.discountBy ? ' · by ' + esc(b.discountBy) : ''}</p>` : ''}
     ${crmStrip(b)}
     <div class="row between deskacts">
-      <div class="row">${appsBtn(b)}${open ? `<button class="btn sm" data-act="desk-complete" data-id="${esc(b.id)}">Mark complete</button><button class="btn ghost sm" data-act="desk-resched" data-id="${esc(b.id)}">Reschedule</button><button class="btn danger sm" data-act="desk-cancel" data-id="${esc(b.id)}">Cancel</button>` : ''}
+      <div class="row">${appsBtn(b)}${open ? `<button class="btn sm" data-act="desk-complete" data-id="${esc(b.id)}">Mark complete</button><button class="btn ghost sm" data-act="desk-resched" data-id="${esc(b.id)}">Reschedule</button><button class="btn danger sm" data-act="desk-cancel" data-id="${esc(b.id)}">Cancel</button>` : b.status === 'Pending payment' && b.payStatus === 'Paid' ? `<button class="btn sm" data-act="desk-resched" data-id="${esc(b.id)}">Reschedule</button><button class="btn danger sm" data-act="desk-cancel" data-id="${esc(b.id)}">Cancel</button>` : b.status === 'Pending payment' && b.pay === 'online' && b.source === 'Website' ? `<button class="btn ghost sm" data-act="desk-paycheck" data-id="${esc(b.id)}">Check payment</button>` : ''}
         ${b.status === 'Completed' && b.redoLeft > 0 ? `<button class="btn ghost sm" data-act="desk-redo" data-id="${esc(b.id)}" title="Available for ${redoDays(b.redoLeft)} more">Redo service <span class="small muted">(${redoDays(b.redoLeft)} left)</span></button>` : ''}
         ${['Confirmed','Rescheduled','Completed'].includes(b.status) && !b.redo ? `<button class="btn ghost sm" data-act="desk-disc" data-id="${esc(b.id)}">${b.extraDiscount ? 'Edit discount' : 'Give discount'}</button>` : ''}
         ${b.status !== 'Cancelled' && b.status !== 'Pending payment' ? `<button class="btn ghost sm" data-act="desk-edit" data-id="${esc(b.id)}">Edit booking</button>` : ''}
@@ -1552,6 +1552,7 @@ document.addEventListener('click', async e => {
     case 'desk-disc-remove': await deskAct(id, {action: 'discount', value: 0, reason: 'Discount removed'}, 'Discount removed'); break;
     case 'desk-complete': completeModal(findBooking(id)); break;
     case 'desk-cancel': cancelModal(findBooking(id)); break;
+    case 'desk-paycheck': t.disabled = true; deskAct(id, {action: 'paycheck'}, 'Razorpay has the payment. Booking updated.').then(() => { if (t.isConnected) t.disabled = false; }); break;
     case 'desk-resched': reschedModal(findBooking(id)); break;
     case 'desk-edit': { const b = findBooking(id); if (b) editModal(b); break; }
     case 'bk-view': bookingDetail(id); break;

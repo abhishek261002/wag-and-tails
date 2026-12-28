@@ -294,7 +294,7 @@ footer button{background:none;border:0;padding:3px 0;cursor:pointer;color:var(--
 .plus{color:var(--ok);font-weight:800}.minus{color:var(--bad);font-weight:800}
 
 /* minimal Leaflet styles (Leaflet's stylesheet must be inlined) */
-.leaflet-container{overflow:hidden;position:relative;outline:0;touch-action:none;cursor:crosshair}
+.leaflet-container{isolation:isolate;overflow:hidden;position:relative;outline:0;touch-action:none;cursor:crosshair}
 .leaflet-pane,.leaflet-tile,.leaflet-marker-icon,.leaflet-tile-container,.leaflet-pane>svg,.leaflet-pane>canvas,.leaflet-layer{position:absolute;left:0;top:0}
 .leaflet-tile{visibility:hidden;user-select:none}.leaflet-tile-loaded{visibility:inherit}
 .leaflet-container img.leaflet-tile{max-width:none!important;max-height:none!important;width:256px;height:256px}

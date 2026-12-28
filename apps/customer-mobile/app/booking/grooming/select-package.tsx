@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from '../../../src/components/Screen';
-import { Skeleton, Icon, inr, BackArrow, Appear, Pop, Press } from '@wag/ui-mobile';
+import { Skeleton, Icon, inr, BackArrow, Pop, Press } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
@@ -11,6 +11,7 @@ import { goBack } from '../../../src/lib/nav';
 import { useBookingConfig } from '../../../src/lib/website';
 import { StepBar } from '../../../src/components/StepBar';
 import { BookingFooter } from '../../../src/components/BookingFooter';
+import { PackageSheet } from '../../../src/components/PackageSheet';
 import { ADD_ONS_KEY, packagesKey, groomingSteps, groomingTotal, groomingSummary } from '../../../src/lib/groomingSteps';
 import { useRemembered } from '../../../src/lib/cached';
 
@@ -36,11 +37,12 @@ const norm = (t: string) => t.trim().toLowerCase();
  * top of the one before ("Everything in Basic, plus 3 more"), or just how many services it has.
  */
 function ladderLine(prev: GroomingPackage | null, pkg: GroomingPackage): string {
-  const mine = servicesOf(pkg);
+  // A note about an extra charge is not a service.
+  const mine = servicesOf(pkg).filter((x) => !/^extra:/i.test(x));
   if (mine.length === 0) return '';
   if (prev) {
     const have = new Set(mine.map(norm));
-    const before = servicesOf(prev);
+    const before = servicesOf(prev).filter((x) => !/^extra:/i.test(x));
     if (before.length > 0 && before.every((s) => have.has(norm(s)))) {
       const extra = mine.length - before.length;
       if (extra > 0) return `Everything in ${prev.name}, plus ${extra} more`;
@@ -60,7 +62,9 @@ export default function SelectPackageScreen() {
   const [attempt, setAttempt] = useState(0);
   const [addOns, setAddOns] = useRemembered<AddOn[]>(ADD_ONS_KEY);
   const [addOnsFailed, setAddOnsFailed] = useState(false);
-  const [expanded, setExpanded] = useState<string | null>(null);
+  // The package whose details are open; kept while the drawer slides away.
+  const [details, setDetails] = useState<GroomingPackage | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const cfg = useBookingConfig();
 
   useEffect(() => {
@@ -129,7 +133,6 @@ export default function SelectPackageScreen() {
         )}
         {(packages ?? []).map((pkg, index, all) => {
           const selected = groomingDraft.packageId === pkg.id;
-          const isExpanded = expanded === pkg.id;
           const services = servicesOf(pkg);
           const tags = (pkg.tags ?? []).filter((t) => TAG_LABEL[t]).slice(0, 2);
           const ladder = ladderLine(index > 0 ? all[index - 1]! : null, pkg);
@@ -159,15 +162,14 @@ export default function SelectPackageScreen() {
                   {services.length > 0 && (
                     <TouchableOpacity
                       style={styles.viewBtn}
-                      onPress={() => setExpanded(isExpanded ? null : pkg.id)}
+                      onPress={() => { setDetails(pkg); setDetailsOpen(true); }}
                       hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                       accessibilityRole="button"
-                      accessibilityState={{ expanded: isExpanded }}
-                      accessibilityLabel={`${isExpanded ? 'Hide' : 'View'} services in the ${pkg.name} package`}
+                      accessibilityLabel={`What's included in the ${pkg.name}`}
                     >
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                        <Text style={styles.viewText}>{isExpanded ? 'Hide services' : 'View services'}</Text>
-                        <View style={{ transform: [{ rotate: isExpanded ? '-90deg' : '90deg' }] }}><Icon name="chev" size={12} color={colors.marigoldDark} /></View>
+                        <Text style={styles.viewText}>What's included</Text>
+                        <Icon name="chev" size={12} color={colors.marigoldDark} />
                       </View>
                     </TouchableOpacity>
                   )}
@@ -177,17 +179,6 @@ export default function SelectPackageScreen() {
                   {Number(pkg.mrp) > Number(pkg.price) && <Text style={styles.mrp}>{inr(Number(pkg.mrp))}</Text>}
                 </View>
               </View>
-
-              {isExpanded && services.length > 0 && (
-                <Appear rise={-6} style={styles.inclusions}>
-                  {services.map((item, i) => (
-                    <View key={i} style={styles.inclusionRow}>
-                      <Icon name="check" size={14} color={colors.success} />
-                      <Text style={styles.inclusionText}>{item}</Text>
-                    </View>
-                  ))}
-                </Appear>
-              )}
             </Press>
           );
         })}
@@ -231,6 +222,14 @@ export default function SelectPackageScreen() {
         disabled={!chosen}
         onPress={() => router.push('/booking/grooming/select-date-time')}
       />
+      <PackageSheet
+        pkg={details}
+        services={details ? servicesOf(details) : []}
+        summary={details ? ladderLine(null, details) : ''}
+        visible={detailsOpen}
+        onClose={() => setDetailsOpen(false)}
+        onChoose={() => { if (details) updateGroomingDraft({ packageId: details.id, package: details }); setDetailsOpen(false); }}
+      />
     </SafeAreaView>
   );
 }
@@ -269,10 +268,6 @@ const styles = StyleSheet.create({
   priceCol: { flexShrink: 0, alignItems: 'flex-end' },
   price: { fontFamily: 'Inter', fontSize: 17, fontWeight: '800', color: colors.brandBrown },
   mrp: { fontFamily: 'Inter', fontSize: 12, color: colors.textMuted, textDecorationLine: 'line-through' },
-  inclusions: { borderTopWidth: 1, borderTopColor: colors.borderLight, paddingTop: spacing[3], marginTop: spacing[3] },
-  inclusionRow: { flexDirection: 'row', gap: spacing[2], marginBottom: spacing[2] },
-  check: { color: colors.success, fontWeight: '700', fontSize: typography.fontSize.sm },
-  inclusionText: { fontFamily: 'Inter', fontSize: typography.fontSize.sm, color: colors.textSecondary, flex: 1 },
   extra: { flexDirection: 'row', alignItems: 'center', gap: spacing[3], borderWidth: 1.5, borderColor: colors.borderLight, borderRadius: radii.lg, paddingHorizontal: spacing[3], paddingVertical: spacing[3] + 2, backgroundColor: colors.white },
   extraOn: { borderColor: colors.brandBrown, backgroundColor: colors.biscuitLighter },
   box: { width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: colors.borderMedium, alignItems: 'center', justifyContent: 'center' },

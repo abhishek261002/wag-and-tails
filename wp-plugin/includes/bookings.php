@@ -288,6 +288,19 @@ function wt_create_web_booking( $in ) {
 	return wt_confirm_booking( $rec, '', '' );
 }
 
+/** Takes the reward points a booking was paid with, once. */
+function wt_take_points( $rec ) {
+	if ( ! empty( $rec['pointsUsed'] ) && empty( $rec['ptsTaken'] ) ) {
+		$take = min( (int) $rec['pointsUsed'], wt_points_balance( $rec['acct'] ) );
+		if ( $take > 0 ) {
+			wt_points_add( $rec['acct'], -$take, 'Redeemed on grooming ' . $rec['id'], $rec['id'] );
+		}
+		$rec['pointsUsed'] = $take;
+		$rec['ptsTaken']   = true;
+	}
+	return $rec;
+}
+
 /** Move a booking to Confirmed, take any points used, send the confirmations. */
 function wt_confirm_booking( $rec, $pay_mode, $pay_id ) {
 	if ( $pay_mode ) {
@@ -298,20 +311,21 @@ function wt_confirm_booking( $rec, $pay_mode, $pay_id ) {
 		$rec['payBy']     = 'Website (Razorpay)';
 	}
 	$rec['status'] = 'Confirmed';
-	if ( ! empty( $rec['pointsUsed'] ) && empty( $rec['ptsTaken'] ) ) {
-		$take = min( (int) $rec['pointsUsed'], wt_points_balance( $rec['acct'] ) );
-		if ( $take > 0 ) {
-			wt_points_add( $rec['acct'], -$take, 'Redeemed on grooming ' . $rec['id'], $rec['id'] );
-		}
-		$rec['pointsUsed'] = $take;
-		$rec['ptsTaken']   = true;
-	}
+	$rec           = wt_take_points( $rec );
 	wt_rec_save( 'booking', $rec );
 	wt_notify_booking_new( $rec );
 	return array( 'booking' => wt_booking_for_customer( $rec ) );
 }
 
+/** One at a time with the 5-minute payment check, so a booking is never confirmed (and messaged) twice. */
 function wt_verify_web_booking( $in ) {
+	$b0 = wt_rec_get( 'booking', sanitize_text_field( $in['ref'] ?? '' ) );
+	return wt_conn_locked( $b0 ? wt_slot_lock_key( $b0['city'] ?? '', $b0['date'] ?? '' ) : 'S-none', function () use ( $in ) {
+		return wt_verify_web_booking_run( $in );
+	} );
+}
+
+function wt_verify_web_booking_run( $in ) {
 	$rec = wt_rec_get( 'booking', sanitize_text_field( $in['ref'] ?? '' ) );
 	if ( ! $rec ) {
 		return wt_err( 'Booking not found.', 'wt_404', 404 );
@@ -721,8 +735,27 @@ Reason: %s", $first, $b['id'], wt_fmt_date( $b['date'] ), $b['slot'], $b['cancel
 			}
 			break;
 
+		case 'paycheck':
+			if ( 'Pending payment' !== $b['status'] || empty( $b['rzpOrder'] ) || 'Paid' === ( $b['payStatus'] ?? '' ) ) {
+				return wt_err( 'This booking is not waiting for an online payment.' );
+			}
+			$paid = wt_rzp_captured( $b['rzpOrder'] );
+			if ( null === $paid ) {
+				return wt_err( 'Could not reach Razorpay. Please try again in a moment.' );
+			}
+			if ( '' === $paid ) {
+				return wt_err( 'Razorpay has no payment for this booking.' );
+			}
+			$done = wt_rzp_settle_booking( $b['id'], $paid );
+			if ( is_wp_error( $done ) ) {
+				return $done;
+			}
+			$b = wt_rec_get( 'booking', $b['id'] );
+			break;
+
 		case 'reschedule':
-			if ( ! $open ) {
+			// Also a booking that was paid online too late to keep its time.
+			if ( ! $open && ! ( 'Pending payment' === $b['status'] && 'Paid' === ( $b['payStatus'] ?? '' ) ) ) {
 				return wt_err( 'Only confirmed or rescheduled bookings can be moved.' );
 			}
 			$date = wt_str( $in, 'date', 10 );
