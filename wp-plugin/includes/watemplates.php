@@ -124,7 +124,7 @@ function wt_wa_template_defs() {
 			'text'     => "Hi {{1}}, your complaint {{2}} has been resolved.\n\nWhat we did: {{3}}\n\nThank you for your patience. If anything is still not right, just reply to this message. – Team Wag & Tails",
 			'example'  => array( 'Riya', 'CM-ABC123', 'Free redo done and nails trimmed properly' ),
 		),
-		// No start or end code here: Meta refuses templates that hand over a code. The link's page shows it instead.
+		// No start or end code here: Meta refuses utility templates that hand over a code, or even mention one (three rejected, Dec 2026). The link's page shows it instead.
 		'groomer_on_way'       => array(
 			'name'     => 'wag_groomer_on_the_way',
 			'category' => 'UTILITY',
