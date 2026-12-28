@@ -545,7 +545,7 @@ function slotGrid() {
   if (c.loading) return '<p class="loading">Checking available times…</p>';
   if (c.error) return `<p class="err">${esc(c.error)}</p>`;
   if (!c.list.length) return `<p class="muted">No times left on ${fmtDate(b.date)}. Please choose another date.</p>`;
-  if (!c.list.some(s => s.free)) return `<p class="muted">${fmtDate(b.date)} is fully booked. Please choose another date.</p>` + slotButtons(c.list);
+  if (!c.list.some(s => s.free)) return `<p class="muted">${b.date === B.today ? 'All slots for today are booked. Please choose tomorrow or a later date.' : fmtDate(b.date) + ' is fully booked. Please choose another date.'}</p>` + slotButtons(c.list);
   return slotButtons(c.list);
 }
 function slotButtons(list) {

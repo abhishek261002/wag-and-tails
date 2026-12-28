@@ -55,6 +55,22 @@ const num = (v: unknown): number | null => {
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 const money = (n: number) => Math.round(n * 100) / 100;
 
+/**
+ * The services in a package, one per line. Some packages are saved on the website as a single line joined with dots
+ * ("Bath · Blow Dry · Nail Clipping"), and some carry the headings "Included" and "Extra": headings are not services,
+ * and what stands under "Extra" costs more, so it says so.
+ */
+export function servicesFrom(items: unknown): string[] {
+  if (!Array.isArray(items)) return [];
+  const out: string[] = [];
+  let extra = false;
+  for (const line of items.map(str).flatMap((s) => s.split(/\s*[·•|\n]\s*/)).map((s) => s.trim()).filter(Boolean)) {
+    if (/^(included|includes|extras?)\s*:?$/i.test(line)) { extra = /^extra/i.test(line); continue; }
+    out.push(extra ? `Extra: ${line}` : line);
+  }
+  return out.slice(0, 50);
+}
+
 export function mapWpConfig(cfg: WpConfig): MappedConfig {
   const warnings: string[] = [];
 
@@ -96,7 +112,7 @@ export function mapWpConfig(cfg: WpConfig): MappedConfig {
     const pet = str(p?.pet).toLowerCase();
     const species = pet === 'dog' ? ['dog'] : pet === 'cat' ? ['cat'] : ['dog', 'cat'];
     const mins = num(p?.mins) ?? num(/(\d+)/.exec(str(p?.duration))?.[1]);
-    const items = Array.isArray(p?.items) ? p.items.map(str).filter(Boolean).slice(0, 50) : [];
+    const items = servicesFrom(p?.items);
     packages.push({ wpId, name, mrp, price, applicableSpecies: species, durationMinutes: mins && mins > 0 ? Math.round(mins) : null, items, cityPrices });
   }
 

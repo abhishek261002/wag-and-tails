@@ -35,8 +35,11 @@ export class GroomingController {
     @Query('date') date: string,
     @Query('addressId') addressId: string,
     @Query('cityId') cityId?: string,
-    @Query('bookingId') bookingId?: string
+    @Query('bookingId') bookingId?: string,
+    @Query('taken') taken?: string
   ) {
+    // `taken=1`: the times already booked as well, so the app can show them greyed out.
+    if (taken === '1') return this.groomingService.getDaySlots(packageId, date, addressId, cityId, bookingId);
     return this.groomingService.getAvailableSlots(packageId, date, addressId, cityId, bookingId);
   }
 

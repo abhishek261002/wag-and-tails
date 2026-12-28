@@ -66,6 +66,39 @@ describe('per-city times', () => {
   });
 });
 
+describe('customers book from tomorrow (client, 28 Dec 2026)', () => {
+  const today = istDate(0);
+  const sameDay = (list: string) => wp(`$c = get_option( 'wt_config' ); $c['settings']['sameDayCities'] = array( ${list} ); update_option( 'wt_config', $c, false );`);
+  const slotsOf = async (date: string) => (await signedWp('GET', '/wt/v1/connector/slots', { query: { city: 'lucknow', date, pkg: 'pkfull' } })).b.slots as { start: string; free: boolean }[];
+  beforeAll(async () => { sameDay(''); await api(admin, 'POST', '/admin/wp/sync'); });
+  it('today is listed but every time is booked, whatever the hour; tomorrow is open', async () => {
+    const t = await slotsOf(today);
+    expect(t.length).toBeGreaterThan(5);
+    expect(t.some((s) => s.free)).toBe(false);
+    expect((await slotsOf(istDate(1))).some((s) => s.free)).toBe(true);
+    expect(() => websiteBooking(today, '18:00')).toThrow(/tomorrow/);
+  });
+  it('the app gets the booked times too when it asks, and only free ones otherwise', async () => {
+    const cust = await otpLogin(APP_CUSTOMER);
+    const cid = userId(APP_CUSTOMER);
+    const addr = sql(`select id from addresses where user_id='${cid}' and lower(city)='lucknow' limit 1`) || sql(`select id from addresses where user_id='${cid}' limit 1`);
+    const pkg = sql(`select id from grooming_packages where wp_id='pkfull'`);
+    const q = (extra: string, date = today) => api<any[]>(cust, 'GET', `/grooming/slots?packageId=${pkg}&date=${date}&addressId=${addr}&cityId=lucknow${extra}`);
+    const all = (await q('&taken=1')).b;
+    expect(all.length).toBeGreaterThan(5);
+    expect(all.every((s) => s.free === false && !Number.isNaN(Date.parse(s.at)))).toBe(true);
+    expect((await q('')).b).toEqual([]);
+    expect(typeof (await q('', istDate(1))).b[0]).toBe('string');
+    expect((await api<any>(cust, 'GET', '/config/booking')).b.sameDayCities ?? 'missing').toEqual([]);
+  });
+  it('a city the admin ticks for same-day no longer has the whole day closed', async () => {
+    sameDay(`'lucknow'`);
+    expect((await slotsOf(today)).length).toBeLessThanOrEqual((await slotsOf(istDate(1))).length);
+    expect(() => websiteBooking(today, '18:00')).not.toThrow(/tomorrow/);
+    sameDay('');
+  });
+});
+
 describe('locking a time slot', () => {
   it('a locked slot is closed on the website and for the app, and opens again', async () => {
     const r = desk('POST', '/wt/v1/admin/blocks', { city: 'lucknow', svc: 'grooming', from: D, to: D, start: '13:00', end: '13:30', note: 'Locked slot' });

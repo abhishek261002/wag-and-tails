@@ -112,7 +112,7 @@ function wt_default_config() {
 			'waToken'        => '',
 			'waLang'         => 'en',
 			'redoCities'     => array( 'kanpur', 'lucknow' ),
-			'sameDayCities'  => array( 'kanpur', 'lucknow' ),
+			'sameDayCities'  => array(), // client, 28 Dec 2026: customers book from tomorrow in every city
 			'insPartner'     => 'Bajaj Insurance',
 			'insFrom'        => 250,
 			'igHandle'       => 'wag_and_tails',

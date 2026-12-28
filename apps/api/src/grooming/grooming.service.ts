@@ -94,7 +94,13 @@ export class GroomingService {
     return this.prisma.addOn.findMany({ where: { isActive: true }, orderBy: { name: 'asc' } });
   }
 
+  /** Free start times of a day, as ISO instants. */
   async getAvailableSlots(packageId: string, date: string, addressId: string, cityId?: string, excludeBookingId?: string): Promise<string[]> {
+    return (await this.getDaySlots(packageId, date, addressId, cityId, excludeBookingId)).filter((s) => s.free).map((s) => s.at);
+  }
+
+  /** Every start time of a day, and whether it can still be booked. */
+  async getDaySlots(packageId: string, date: string, addressId: string, cityId?: string, excludeBookingId?: string): Promise<{ at: string; free: boolean }[]> {
     // With the website connected, slots come from its calendar (city capacity, buffer, holidays), so the website and
     // the app can never double-book (ground rule 2). The answer keeps the same shape: start times as ISO instants.
     if (this.wpBookings.enabled) {
@@ -106,11 +112,11 @@ export class GroomingService {
         if (!day) throw new BadRequestException('date must be YYYY-MM-DD');
         const ref = excludeBookingId ? (await this.prisma.booking.findUnique({ where: { id: excludeBookingId }, select: { wpRef: true } }))?.wpRef : null;
         const res = await this.wpBookings.slots(city.id, day, pkg.wpId, null, ref);
-        return (res.slots ?? []).filter((s) => s.free).map((s) => istToDate(day, s.start)?.toISOString()).filter((s): s is string => !!s);
+        return (res.slots ?? []).map((s) => ({ at: istToDate(day, s.start)?.toISOString() ?? '', free: s.free })).filter((s) => !!s.at);
       }
     }
     // Generate time slots for the given date (09:00–18:00, 1h intervals)
-    const slots: string[] = [];
+    const slots: { at: string; free: boolean }[] = [];
     const targetDate = new Date(date);
 
     for (let h = 9; h <= 17; h++) {
@@ -130,9 +136,7 @@ export class GroomingService {
         },
       });
 
-      if (count < 8) {
-        slots.push(slotTime.toISOString());
-      }
+      slots.push({ at: slotTime.toISOString(), free: count < 8 });
     }
 
     return slots;

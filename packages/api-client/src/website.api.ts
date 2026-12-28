@@ -12,6 +12,8 @@ export interface BookingConfig {
   rewards?: RewardRules | null;
   aggression?: string[];
   maxDaysAhead?: number;
+  /** Website city ids where a groom can be booked for today. Elsewhere bookings start tomorrow. */
+  sameDayCities?: string[];
   selfServiceCutoffHours?: number;
 }
 export interface WebsiteQuote {

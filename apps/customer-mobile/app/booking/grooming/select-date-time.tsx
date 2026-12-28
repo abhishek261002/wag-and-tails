@@ -45,6 +45,7 @@ export default function SelectDateTimeScreen() {
             addressId={groomingDraft.addressId!}
             cityId={groomingDraft.cityId}
             daysAhead={cfg.maxDaysAhead ?? 10}
+            sameDay={!!groomingDraft.cityId && !!cfg.sameDayCities?.includes(groomingDraft.cityId)}
             onChange={setWhen}
           />
         ) : (

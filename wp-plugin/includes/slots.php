@@ -133,7 +133,8 @@ function wt_day_slots( $city_id, $date, $mins, $exclude_ref = '', $desk = false 
 	}
 	sort( $starts );
 	foreach ( $starts as $s ) {
-		if ( $s < $earliest || $s + $mins > $st['close'] ) {
+		// No same-day booking here: the whole of today shows as booked, so customers see that they need tomorrow or later.
+		if ( ( ! $no_same_day && $s < $earliest ) || $s + $mins > $st['close'] ) {
 			continue;
 		}
 		$out[] = array(
@@ -159,6 +160,9 @@ function wt_check_slot( $city, $date, $start, $mins, $exclude_ref = '', $desk = 
 	}
 	if ( $date > wt_today( max( 1, (int) $c['settings']['maxDaysAhead'] ) ) ) {
 		return wt_err( 'Bookings open up to ' . (int) $c['settings']['maxDaysAhead'] . ' days ahead.' );
+	}
+	if ( wt_today() === $date && ! wt_same_day_ok( $city ) ) {
+		return wt_err( 'All slots for today are booked. Please choose tomorrow or a later date.' );
 	}
 	$start = (string) $start;
 	foreach ( wt_day_slots( $city, $date, $mins, $exclude_ref ) as $sl ) {

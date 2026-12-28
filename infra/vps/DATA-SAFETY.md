@@ -45,10 +45,11 @@ Stored on the VPS, never in WordPress. The number is encrypted in the backend da
 
 **D2. Settings to bring over from staging** (in the plugin panel, once the count check in D passes).
 1. Do **not** copy the "Staging safety" or "Staging link" plugins to the live site. They block messages and payments.
-2. Packages & prices: set the package minutes the client confirms. His list says 60 for Basic, Bath + Basic and Standard, and 120 for Luxury; Full Grooming and Bath + Haircut are open questions.
+2. Packages & prices: leave prices and minutes as they are on the live site (user's decision, 28 Dec 2026).
 3. Walk plans: add "30-minute walk" and "60-minute walk" at the prices the client confirms (staging uses Rs 199 and Rs 349). Customers see them in the walk form at once. The monthly plans stay as they are.
 4. Settings, WhatsApp: fill in the same template names as staging, including `wag_groomer_on_the_way` for "Groomer on the way". Its link opens the tracking page, which shows the start and end codes.
 5. Payments: the live site keeps its own live Razorpay keys. Staging only ever gets test keys.
+6. Settings, Same-day booking: untick every city. The client wants customers to book from tomorrow, but the live site still has Kanpur and Lucknow ticked, and the update keeps what is saved.
 
 **E. Clear the apps' test data, then link the two sides.** First, on the VPS as root: `bash /opt/wag/app/infra/vps/clear-test-data.sh` (only while no real customer or partner uses the apps; it backs up first). Then: Add the two `define` lines to `wp-config.php` (README step 9), add the two `WP_CONNECTOR_*` lines on the VPS and restart. Then `GET /api/v1/admin/wp/status` must show `lastError: null`.
 

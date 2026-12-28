@@ -141,6 +141,12 @@ export class BookingsApi {
     return this.client.get('/grooming/slots', { params: { packageId, date, addressId, ...opts } });
   }
 
+  /** Every start time of a day, booked ones included. A server that does not know about them sends the free ones only. */
+  async getDaySlots(packageId: string, date: string, addressId: string, opts: { cityId?: string; bookingId?: string } = {}): Promise<{ at: string; free: boolean }[]> {
+    const list = await this.client.get<unknown>('/grooming/slots', { params: { packageId, date, addressId, taken: 1, ...opts } });
+    return Array.isArray(list) ? list.map((s) => (typeof s === 'string' ? { at: s, free: true } : (s as { at: string; free: boolean }))) : [];
+  }
+
   // Booking creation
   createGroomingBooking(data: CreateGroomingBookingInput): Promise<GroomingBooking> {
     return this.client.post('/bookings/grooming', data);

@@ -1,6 +1,6 @@
 import { createHmac } from 'crypto';
 import { canonicalRoute, signedHeaders, verifyWpSignature, wpSignature } from './wp-sign';
-import { mapWpConfig, matchWpCity } from './wp-config-map';
+import { mapWpConfig, matchWpCity, servicesFrom } from './wp-config-map';
 
 describe('wp-sign', () => {
   it('sorts the query and encodes it like PHP http_build_query', () => {
@@ -29,6 +29,15 @@ describe('wp-sign', () => {
     expect(verifyWpSignature('k', hdr, 'POST', '/api/v1/connector/events', '{"x":1}', now + 301_000)).toBe(false);
     expect(verifyWpSignature('k', { ...hdr, nonce: 'short' }, 'POST', '/api/v1/connector/events', '{"x":1}', now)).toBe(false);
     expect(verifyWpSignature('', hdr, 'POST', '/api/v1/connector/events', '{"x":1}', now)).toBe(false);
+  });
+});
+
+describe('servicesFrom', () => {
+  it('splits services saved as one line', () => {
+    expect(servicesFrom(['Bath With Shampoo & Conditioner · Blow Dry with dryer · Nail Clipping'])).toEqual(['Bath With Shampoo & Conditioner', 'Blow Dry with dryer', 'Nail Clipping']);
+  });
+  it('drops headings and marks what costs extra', () => {
+    expect(servicesFrom(['Included', 'Full Body Haircut (Trimming, zero trim)', 'Combing/Brushing', 'Extra', 'Styling Rs.200 extra'])).toEqual(['Full Body Haircut (Trimming, zero trim)', 'Combing/Brushing', 'Extra: Styling Rs.200 extra']);
   });
 });
 

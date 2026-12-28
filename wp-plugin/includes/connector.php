@@ -119,7 +119,7 @@ function wt_conn_config() {
 		'aggression' => WT_AGGRESSION,
 		'settings'  => array(
 			'dayStart' => $s['dayStart'], 'dayEnd' => $s['dayEnd'], 'slotStep' => (int) $s['slotStep'], 'bufferMins' => (int) $s['bufferMins'],
-			'leadMins' => (int) $s['leadMins'], 'maxDaysAhead' => (int) $s['maxDaysAhead'], 'razorpayKey' => $s['razorpayKey'],
+			'leadMins' => (int) $s['leadMins'], 'maxDaysAhead' => (int) $s['maxDaysAhead'], 'razorpayKey' => $s['razorpayKey'], 'sameDayCities' => array_values( (array) $s['sameDayCities'] ),
 			'timezone' => wp_timezone_string(),
 		),
 		'blockedDays' => wt_blocked_days(),

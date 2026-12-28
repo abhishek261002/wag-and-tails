@@ -61,7 +61,7 @@ export default function RescheduleScreen() {
         {booking === null || cfg === null ? (
           <ListState loading failed={failed} onRetry={load} what="this booking" />
         ) : website ? (
-          <WebsiteSlotPicker packageId={booking.packageId} addressId={booking.addressId} cityId={booking.wpCityId} bookingId={bookingId} daysAhead={cfg.maxDaysAhead ?? 10} onChange={setWhen} />
+          <WebsiteSlotPicker packageId={booking.packageId} addressId={booking.addressId} cityId={booking.wpCityId} bookingId={bookingId} daysAhead={cfg.maxDaysAhead ?? 10} sameDay={!!booking.wpCityId && !!cfg.sameDayCities?.includes(booking.wpCityId)} onChange={setWhen} />
         ) : (
           <SlotPicker onChange={setWhen} dateLabel="CHOOSE NEW DATE" timeLabel="CHOOSE NEW TIME" />
         )}

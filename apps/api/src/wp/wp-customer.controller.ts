@@ -58,6 +58,8 @@ export class WpCustomerController {
       rewards,
       aggression: v.aggression ?? [],
       maxDaysAhead: Number(v.settings?.maxDaysAhead ?? 10),
+      // Cities where a groom can be booked for today; everywhere else bookings start tomorrow.
+      sameDayCities: Array.isArray(v.settings?.sameDayCities) ? v.settings.sameDayCities : [],
       selfServiceCutoffHours: selfServiceCutoffHours(),
     };
   }

@@ -28,7 +28,7 @@ export interface SyncResult {
 }
 
 // Raise this when mapWpConfig changes what gets saved, so an unchanged website config is applied again after a deploy.
-const MAPPING_VERSION = 3;
+const MAPPING_VERSION = 4;
 
 @Injectable()
 export class WpConfigSyncService implements OnApplicationBootstrap {
