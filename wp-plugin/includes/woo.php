@@ -459,6 +459,7 @@ function wt_customer_orders( $user_id, $phone ) {
 			'ptsEarned'  => (int) $o->get_meta( '_wt_pts_earned' ),
 			'pointsUsed' => (int) $o->get_meta( '_wt_pts_taken' ),
 			'url'        => $o->get_view_order_url(),
+			'tracking'   => wt_order_tracking( $o ),
 		);
 	}
 	return $out;

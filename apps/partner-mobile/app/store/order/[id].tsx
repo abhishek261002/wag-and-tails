@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from '@wag/ui-mobile';
-import { useCached, Badge, Icon, PageState, inr, orderStatusLabel, BackArrow } from '@wag/ui-mobile';
+import { useCached, Badge, Button, Icon, PageState, inr, orderStatusLabel, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { format } from 'date-fns';
@@ -111,7 +111,11 @@ export default function PartnerOrderDetailScreen() {
           <>
             <SectionTitle title="Tracking" />
             <View style={styles.card}>
-              <Text style={styles.tracking}>#{order.trackingNumber}</Text>
+              {!!order.courier && <Text style={styles.addrText}>{order.courier}</Text>}
+              <Text style={styles.tracking} selectable>{order.trackingNumber}</Text>
+              {!!order.trackingUrl && (
+                <Button variant="outline" size="sm" style={{ marginTop: spacing[3] }} onPress={() => { Linking.openURL(order.trackingUrl).catch(() => Alert.alert('Could not open the page', 'Please try again.')); }}>Track parcel</Button>
+              )}
             </View>
           </>
         )}

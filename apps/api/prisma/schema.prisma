@@ -1188,6 +1188,8 @@ model StoreOrder {
   status         OrderStatus @default(placed)
   notes          String?
   trackingNumber String?     @map("tracking_number")
+  courier        String?
+  trackingUrl    String?     @map("tracking_url")
   // The same order in WooCommerce (created at checkout, handled in WooCommerce → Orders).
   wcOrderId      Int?        @unique @map("wc_order_id")
   wcStatus       String?     @map("wc_status")

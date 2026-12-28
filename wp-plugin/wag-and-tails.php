@@ -2,7 +2,7 @@
 /**
  * Plugin Name:       Wag & Tails
  * Description:       Home pet grooming bookings with city-wise prices, Razorpay or pay-after-service, booking desk for staff, customer accounts with reward points, pet insurance leads, dog walking, and a WooCommerce-powered store.
- * Version:           1.29.0
+ * Version:           1.30.0
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Wag & Tails
@@ -14,7 +14,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WT_VER', '1.29.0' );
+define( 'WT_VER', '1.30.0' );
 define( 'WT_FILE', __FILE__ );
 define( 'WT_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WT_URL', plugin_dir_url( __FILE__ ) );
@@ -49,6 +49,7 @@ require_once WT_DIR . 'includes/account.php';
 require_once WT_DIR . 'includes/delete-account.php';
 require_once WT_DIR . 'includes/panel.php';
 require_once WT_DIR . 'includes/appstore.php';
+require_once WT_DIR . 'includes/tracking.php';
 
 register_activation_hook( __FILE__, 'wt_activate' );
 register_deactivation_hook(

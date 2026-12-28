@@ -300,7 +300,9 @@ function wt_store_out( $order, $extra = array() ) {
 			'coupons'   => $order->get_coupon_codes(),
 			'partner'   => (bool) $order->get_meta( '_wt_partner' ),
 			'appOrder'  => (string) $order->get_meta( '_wt_app_order' ),
-			'tracking'  => (string) ( $order->get_meta( '_wt_tracking' ) ?: $order->get_meta( '_tracking_number' ) ),
+			'tracking'  => wt_order_tracking( $order )['number'],
+			'courier'   => wt_order_tracking( $order )['courier'],
+			'trackUrl'  => wt_order_tracking( $order )['url'],
 		),
 		$extra
 	);

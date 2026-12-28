@@ -206,6 +206,29 @@ describe('placing orders', () => {
     expect((await api(cust, 'POST', '/payments/orders', { orderId: o.b.id })).s).toBe(409);
   });
 
+  it('a tracking number typed on the order reaches the app with its link, and taking it off undoes it', async () => {
+    const id = orders[1];
+    const app = sql(`select id from store_orders where wc_order_id=${id}`);
+    const save = (courier: string, no: string, url = '') => wp(`$r = wt_save_order_tracking( wc_get_order( ${id} ), '${courier}', '${no}', '${url}', true ); echo is_wp_error( $r ) ? 'refused' : ( $r ? 'saved' : 'same' );`);
+    const seen = (want: string) => waitFor(() => { runWpQueue(); return sql(`select status || '|' || coalesce(tracking_number,'') from store_orders where id='${app}'`) === want ? true : undefined; }, 60000, 3000);
+    expect(save('Other', 'AB12', 'http://plain.example')).toContain('refused');
+    expect(save('Other', 'AB12', 'javascript:alert(1)')).toContain('refused');
+    expect(save('Delhivery', '14 32-<b>9</b>')).toContain('saved');
+    expect(await seen('out_for_delivery|1432-b9/b')).toBe(true);
+    expect(save('Delhivery', '1432900')).toContain('saved');
+    expect(save('Delhivery', '1432900')).toContain('same');
+    expect(await seen('out_for_delivery|1432900')).toBe(true);
+    const o = (await api(cust, 'GET', `/store/orders/${app}`)).b;
+    expect([o.courier, o.trackingNumber, o.trackingUrl]).toEqual(['Delhivery', '1432900', 'https://www.delhivery.com/track-v2/package/1432900']);
+    // Handed to the courier: no longer cancellable in the app.
+    expect((await api(cust, 'POST', `/store/orders/${app}/cancel`, { reason: 'changed_mind' })).s).toBeGreaterThanOrEqual(400);
+    // The customer got one note per saved number, and the website lists it.
+    expect(wp(`echo count( wc_get_order( ${id} )->get_customer_order_notes() );`)).toContain('2');
+    expect(save('Other', '')).toContain('saved');
+    expect(await seen('placed|')).toBe(true);
+    expect((await api(cust, 'GET', `/store/orders/${app}`)).b.trackingUrl).toBeNull();
+  });
+
   it('the customer sees what WooCommerce does with the order (packed, shipped, delivered)', async () => {
     const id = Number(sql(`select wc_order_id from store_orders where wc_order_id=${orders[1]}`));
     const app = sql(`select id from store_orders where wc_order_id=${id}`);

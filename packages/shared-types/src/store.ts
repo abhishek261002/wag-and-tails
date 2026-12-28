@@ -102,6 +102,8 @@ export interface StoreOrder {
   shippedAt: string | null;
   deliveredAt: string | null;
   trackingNumber: string | null;
+  courier: string | null;
+  trackingUrl: string | null;
   labelUrl: string | null;
   notes: string | null;
   createdAt: string;

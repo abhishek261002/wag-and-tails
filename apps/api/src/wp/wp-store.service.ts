@@ -33,6 +33,8 @@ export interface WcOrderOut {
   /** `subtotal` is the line before any coupon (plugin 1.18.0+); `total` is after it. */
   lines: { product: number; variation: number; name: string; qty: number; total: number; subtotal?: number }[];
   couponError?: string; cod?: boolean; late?: boolean;
+  /** Parcel tracking the team typed on the order (courier and link: plugin 1.30.0+). */
+  tracking?: string; courier?: string; trackUrl?: string;
   /** Quote only: website coupons ticked "Show in app" (plugin 1.18.0+). */
   offers?: StoreCouponOffer[];
 }
@@ -323,7 +325,13 @@ export class WpStoreService implements OnModuleInit, OnModuleDestroy {
       if (e instanceof WpError && e.status === 404) return { ignored: 'gone' };
       throw e;
     }
-    const status = statusFromWc(wc.status, o.status);
+    let status = statusFromWc(wc.status, o.status);
+    // The team filled in the parcel's tracking number: it has been handed over, so it is on its way (and can no longer
+    // be cancelled in the app). Taking the number off again undoes that. Plugin 1.30.0+ always sends `courier`.
+    const tracking = String(wc.tracking ?? '').slice(0, 120) || null;
+    const open = ['processing', 'on-hold'].includes(wc.status);
+    if (open && tracking) status = 'out_for_delivery';
+    else if (open && !tracking && o.trackingNumber && wc.courier !== undefined && o.status === 'out_for_delivery') status = 'placed';
     const data: Prisma.StoreOrderUpdateInput = { wcStatus: wc.status, status };
     // A cash-on-delivery order the team marks "Failed" in WooCommerce was refused at the door: it counts towards switching cash on delivery off.
     if (o.paymentMethod === 'cod' && wc.status === 'failed' && !o.refusedAt) data.refusedAt = new Date();
@@ -332,12 +340,17 @@ export class WpStoreService implements OnModuleInit, OnModuleDestroy {
     if (status === 'delivered' && !o.deliveredAt) data.deliveredAt = new Date();
     if (status === 'out_for_delivery' && !o.shippedAt) data.shippedAt = new Date();
     if (status === 'packed' && !o.packedAt) data.packedAt = new Date();
-    if ((wc as any).tracking) data.trackingNumber = String((wc as any).tracking).slice(0, 120);
+    if (tracking || wc.courier !== undefined) {
+      data.trackingNumber = tracking;
+      data.courier = String(wc.courier ?? '').slice(0, 60) || null;
+      data.trackingUrl = /^https:\/\/\S+$/.test(wc.trackUrl ?? '') ? wc.trackUrl!.slice(0, 500) : null;
+    }
+    if (status === 'placed' && o.shippedAt) data.shippedAt = null;
     await this.prisma.storeOrder.update({ where: { id: o.id }, data });
     if (status !== o.status) {
       const text: Partial<Record<OrderStatus, string>> = {
         packed: 'Your order is packed.',
-        out_for_delivery: 'Your order is on its way.',
+        out_for_delivery: tracking ? `Your order is on its way${wc.courier ? ` with ${wc.courier}` : ''}. Tracking number ${tracking}.` : 'Your order is on its way.',
         delivered: 'Your order was delivered. Enjoy!',
         cancelled: 'Your order was cancelled.',
         refunded: 'Your order was refunded.',
