@@ -123,6 +123,9 @@ function wt_default_config() {
 			'waAppSecret'    => '',
 			'webhookUrl'     => '',
 			'shipPanel'      => 'https://app.shiprocket.in/',
+			'bigshipUser'    => '',
+			'bigshipPass'    => '',
+			'bigshipKey'     => '',
 			// Store links for the "Get the app" prompts on the website (blank = the prompts are hidden).
 			'appAndroidUrl'  => '',
 			'appIosUrl'      => '',
@@ -255,6 +258,9 @@ function wt_client_config( $role ) {
 		$admin_settings['razorpaySecret'] = '';
 		$admin_settings['waToken']        = '';
 		$admin_settings['waAppSecret']    = '';
+		$admin_settings['bigshipPass']    = '';
+		$admin_settings['bigshipKey']     = '';
+		$admin_settings['bigshipSet']     = '' !== $s['bigshipPass'] && '' !== $s['bigshipKey'];
 		$admin_settings['secretSet']      = '' !== $s['razorpaySecret'];
 		$admin_settings['waTokenSet']     = '' !== $s['waToken'];
 		$admin_settings['razorpayOn']     = $pub_settings['razorpayOn'];
@@ -293,6 +299,9 @@ function wt_clean_value( $v, $key = '' ) {
 		return $v;
 	}
 	$v = (string) $v;
+	if ( 'bigshipPass' === $key ) {
+		return preg_replace( '/[\x00-\x1F]/', '', $v ); // A password keeps every character.
+	}
 	if ( in_array( $key, array( 'img', 'reviewLink', 'webhookUrl', 'shipPanel', 'appAndroidUrl', 'appIosUrl', 'gmbLink', 'igReels' ), true ) ) {
 		return esc_url_raw( $v );
 	}
@@ -320,12 +329,12 @@ function wt_merge_admin_config( $in ) {
 		}
 	}
 	// Secrets are never sent to the browser; a blank value means "keep the saved one".
-	foreach ( array( 'razorpaySecret', 'waToken', 'waAppSecret' ) as $secret ) {
+	foreach ( array( 'razorpaySecret', 'waToken', 'waAppSecret', 'bigshipPass', 'bigshipKey' ) as $secret ) {
 		if ( empty( $new['settings'][ $secret ] ) ) {
 			$new['settings'][ $secret ] = $old['settings'][ $secret ];
 		}
 	}
-	unset( $new['settings']['secretSet'], $new['settings']['waTokenSet'], $new['settings']['razorpayOn'], $new['settings']['waHookUrl'], $new['settings']['waHookToken'] );
+	unset( $new['settings']['bigshipSet'], $new['settings']['secretSet'], $new['settings']['waTokenSet'], $new['settings']['razorpayOn'], $new['settings']['waHookUrl'], $new['settings']['waHookToken'] );
 	$new['suggested'] = array_values( array_map( 'intval', (array) $new['suggested'] ) );
 	$r                = &$new['rewards'];
 	$r['enabled']     = ! empty( $r['enabled'] );

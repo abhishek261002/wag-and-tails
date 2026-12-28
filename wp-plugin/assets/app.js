@@ -1123,7 +1123,7 @@ function saveConfig(msg, immediate) {
   const run = async () => {
     try {
       const r = await api('admin/config', {method: 'POST', body: cfgPayload()});
-      ['razorpaySecret','waToken'].forEach(k => { db.settings[k] = ''; });
+      ['razorpaySecret','waToken','bigshipPass','bigshipKey'].forEach(k => { db.settings[k] = ''; }); db.settings.bigshipSet = r.config.settings.bigshipSet;
       db.settings.secretSet = r.config.settings.secretSet; db.settings.waTokenSet = r.config.settings.waTokenSet; db.settings.razorpayOn = r.config.settings.razorpayOn;
       toast(msg || 'Saved');
       if (immediate) rerenderKeep();
@@ -1403,6 +1403,10 @@ const ADMIN = {
       <div class="tablewrap waTable"><table><thead><tr><th>Message</th><th>Template variables, in order</th><th>Template name</th></tr></thead><tbody>
       ${Object.entries(ev).map(([k, e]) => `<tr><td><b>${esc(e.label)}</b></td><td class="small">${e.vars.map((v, i) => `{{${i + 1}}} ${esc(v)}`).join('<br>')}</td><td><input type="text" name="tpl_${esc(k)}" value="${esc((s.waTemplates || {})[k] || '')}" aria-label="Template name"></td></tr>`).join('')}</tbody></table></div>
       <h3>Shipping panel</h3><div class="field"><label for="s-sp">Link to your Shiprocket or BigShip panel</label><input id="s-sp" name="shipPanel" type="url" value="${esc(s.shipPanel)}"></div>
+      <h3>BigShip deliveries</h3><p class="small muted">Lets your team see courier prices, book a pickup and print the label from a store order. Use the email and password of your BigShip login; the access key is in BigShip under Profile → API. ${s.bigshipUser && s.bigshipSet ? pill('Saved') : '<span class="pill warn">Not connected</span>'}</p>
+      <div class="f2"><div class="field"><label for="s-bu">BigShip login email</label><input id="s-bu" name="bigshipUser" type="text" autocomplete="off" value="${esc(s.bigshipUser || '')}"></div>
+      <div class="field"><label for="s-bp">BigShip password</label><input id="s-bp" name="bigshipPass" type="password" autocomplete="new-password" placeholder="${s.bigshipSet ? 'Saved. Leave blank to keep it' : ''}"></div>
+      <div class="field"><label for="s-bk">Access key</label><input id="s-bk" name="bigshipKey" type="password" autocomplete="new-password" placeholder="${s.bigshipSet ? 'Saved. Leave blank to keep it' : ''}"></div></div>
       <h3>Contact details shown on the site</h3><div class="f2">
         <div class="field"><label for="s-ph">Phone</label><input id="s-ph" name="phone" type="text" value="${esc(s.phone)}"></div>
         <div class="field"><label for="s-em">Email</label><input id="s-em" name="email" type="email" value="${esc(s.email)}"></div></div>
@@ -1712,7 +1716,8 @@ document.addEventListener('submit', async e => {
     case 'rewards': { const r = db.rewards; r.enabled = !!fd.enabled; ['bookingRate','orderRate','pointValue','minRedeem','maxPct','signupBonus'].forEach(x => { const n = Number(fd[x]); if (!isNaN(n) && n >= 0) r[x] = n; }); cfg('Reward settings saved'); break; }
     case 'settings': {
       const s = db.settings;
-      ['notifyEmail','notifyWhatsApp','dayStart','dayEnd','appAndroidUrl','appIosUrl','reviewMsg','razorpayKey','razorpaySecret','waMode','waLang','waPhoneId','waToken','webhookUrl','shipPanel','phone','email','address'].forEach(x => { if (fd[x] !== undefined) s[x] = String(fd[x]).trim(); });
+      ['notifyEmail','notifyWhatsApp','dayStart','dayEnd','appAndroidUrl','appIosUrl','reviewMsg','razorpayKey','razorpaySecret','waMode','waLang','waPhoneId','waToken','webhookUrl','shipPanel','bigshipUser','bigshipKey','phone','email','address'].forEach(x => { if (fd[x] !== undefined) s[x] = String(fd[x]).trim(); });
+      if (fd.bigshipPass !== undefined) s.bigshipPass = String(fd.bigshipPass);
       s.maxDaysAhead = Number(fd.maxDaysAhead) || 45; s.slotStep = Math.max(15, Number(fd.slotStep) || 30); s.bufferMins = Math.max(0, Number(fd.bufferMins) || 0); s.leadMins = Math.max(0, Number(fd.leadMins) || 0);
       s.redoCities = db.cities.filter(c => fd['redo_' + c.id] !== undefined).map(c => c.id);
       s.snapPixel = String(fd.snapPixel || '').trim();
