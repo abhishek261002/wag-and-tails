@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from '../../../src/components/Screen';
-import { Badge, Button, PageState, inr, orderStatusLabel, BackArrow, OrderItems } from '@wag/ui-mobile';
+import { Badge, Button, PageState, inr, orderPaymentLabel, orderStatusLabel, BackArrow, OrderItems } from '@wag/ui-mobile';
 import type { CancelQuote } from '@wag/api-client';
 import { CancelSheet } from '../../../src/components/CancelSheet';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
@@ -143,7 +143,7 @@ export default function OrderDetailScreen() {
           )}
           <PriceRow label="Shipping" value={Number(order.shippingFee) === 0 ? 'Free' : `${inr(Number(order.shippingFee))}`} />
           <PriceRow label="Total" value={`${inr(Number(order.total))}`} bold />
-          <PriceRow label="Payment" value={order.paymentMethod === 'cod' ? 'Cash on delivery' : order.paymentStatus === 'paid' ? 'Paid online' : 'Awaiting payment'} />
+          <PriceRow label="Payment" value={orderPaymentLabel(order)} />
         </View>
 
         {['placed', 'packed'].includes(order.status) && (

@@ -449,6 +449,29 @@ describe('cancelling an order and refused cash on delivery (the cancellation pol
     expect(ok.s).toBe(200);
     expect(sql(`select status from refund_requests where order_id='${o.b.id}'`)).toBe('paid');
     expect(sql(`select payment_status from store_orders where id='${o.b.id}'`)).toBe('refunded');
+    // WooCommerce still counts the order as paid: its next update must not turn "Refunded" back into "Paid".
+    wp(`wc_get_order( ${o.b.wcOrderId} )->update_status( 'refunded' ); echo 'ok';`);
+    expect(await waitFor(() => { runWpQueue(); return sql(`select status from store_orders where id='${o.b.id}'`) === 'refunded' ? true : undefined; }, 60000, 3000)).toBe(true);
+    expect(sql(`select payment_status from store_orders where id='${o.b.id}'`)).toBe('refunded');
+  });
+
+  it('a partner can cancel their own order before it is dispatched, but not after', async () => {
+    const order = async () => {
+      await clearCart(partner);
+      await addToCart(partner, appProduct(simple.id), appVariant(simple.id), 1);
+      const total = (await api(partner, 'POST', '/store/quote', { addressId: partnerAddressId })).b.total;
+      const o = await api(partner, 'POST', '/store/orders', { addressId: partnerAddressId, paymentMethod: 'upi', expectedTotal: total });
+      expect(o.s).toBeLessThan(300);
+      orders.push(o.b.wcOrderId);
+      return o;
+    };
+    const o = await order();
+    expect((await api(partner, 'GET', `/store/orders/${o.b.id}/cancel-quote`)).b).toMatchObject({ canCancel: true, outcome: 'free' });
+    expect((await api(partner, 'POST', `/store/orders/${o.b.id}/cancel`, { reason: 'Ordered by mistake' })).b).toMatchObject({ cancelled: true });
+    expect(await waitWc(o.b.wcOrderId, 'cancelled')).toBe(true);
+    const late = await order();
+    sql(`update store_orders set status='out_for_delivery' where id='${late.b.id}'`);
+    expect((await api(partner, 'POST', `/store/orders/${late.b.id}/cancel`, { reason: 'Changed my mind' })).s).toBe(409);
   });
 
   it('once it is out for delivery or delivered the app will not cancel it', async () => {

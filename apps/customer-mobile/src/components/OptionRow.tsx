@@ -1,7 +1,9 @@
-import React, { useRef } from 'react';
-import { View, Text, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
-import { Icon, Pop, Press, type IconName } from '@wag/ui-mobile';
+import React from 'react';
+import { View, Text, StyleSheet } from 'react-native';
+import { Chosen, Icon, Press, type IconName } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
+
+export { Chosen };
 
 interface Props {
   icon: IconName;
@@ -10,13 +12,6 @@ interface Props {
   selected?: boolean;
   /** Without it the row is information only: no radio, nothing to press. */
   onPress?: () => void;
-}
-
-/** The mark of a choice (a dot, a tick). It pops when it is chosen; one that was chosen before the page opened is just there. */
-export function Chosen({ on, style, children }: { on: boolean; style?: StyleProp<ViewStyle>; children?: React.ReactNode }) {
-  const touched = useRef(false);
-  if (!on) { touched.current = true; return null; }
-  return touched.current ? <Pop style={style}>{children}</Pop> : <View style={style}>{children}</View>;
 }
 
 /** One choice in a list of choices, in the same style as the payment options at store checkout. */

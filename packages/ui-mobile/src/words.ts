@@ -28,3 +28,11 @@ export const orderStatusLabel = pick(ORDER);
 export const jobStatusLabel = pick(JOB);
 export const ticketStatusLabel = pick(TICKET);
 export const payoutStatusLabel = pick(PAYOUT);
+
+/** How an order was paid, in one line. An order that is refunded or was cancelled unpaid is no longer waiting for money. */
+export function orderPaymentLabel(o: { status: string; paymentMethod: string; paymentStatus: string }): string {
+  if (o.status === 'refunded' || o.paymentStatus === 'refunded') return 'Refunded';
+  if (o.paymentMethod === 'cod') return 'Cash on delivery';
+  if (o.paymentStatus === 'paid') return 'Paid online';
+  return o.status === 'cancelled' ? 'Not paid' : 'Awaiting payment';
+}

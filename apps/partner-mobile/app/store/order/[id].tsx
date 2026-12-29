@@ -2,7 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView, OrderItems } from '@wag/ui-mobile';
-import { useCached, Badge, Button, PageState, inr, orderStatusLabel, BackArrow } from '@wag/ui-mobile';
+import { useCached, Badge, Button, PageState, inr, orderPaymentLabel, orderStatusLabel, BackArrow, CancelSheet } from '@wag/ui-mobile';
+import type { CancelQuote } from '@wag/api-client';
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../../src/lib/api';
 import { format } from 'date-fns';
@@ -18,6 +19,25 @@ export default function PartnerOrderDetailScreen() {
   // Paid already, but the server has not confirmed it: offer to check again, never to pay again.
   const [checking, setChecking] = useState(false);
   useEffect(() => { if (orderId) isUnconfirmed(`order:${orderId}`).then(setChecking); }, [orderId, data]);
+
+  // Cancel the whole order until it is dispatched (everything about cost and refund is in the drawer).
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [quote, setQuote] = useState<CancelQuote | null>(null);
+  const openCancel = () => {
+    setCancelOpen(true);
+    setQuote(null);
+    wagApi.store.cancelOrderQuote(orderId!).then(setQuote).catch(() => { setCancelOpen(false); Alert.alert('Could not check', 'Please try again in a moment.'); });
+  };
+  const confirmCancel = async (reason: string) => {
+    try {
+      const r = await wagApi.store.cancelOrder(orderId!, reason);
+      setCancelOpen(false);
+      if (r.needsApproval) Alert.alert('Order cancelled', `Our team will approve your refund of ${inr(r.refund)}. ${r.timing ?? ''}`.trim());
+    } catch (err: any) {
+      Alert.alert('Could not cancel', err?.response?.data?.message ?? err?.message ?? 'Please try again.');
+    }
+    load();
+  };
 
   const unpaid = !!order && order.paymentMethod !== 'cod' && order.paymentStatus !== 'paid' && !['cancelled', 'refunded'].includes(order.status);
   const payNow = async () => {
@@ -116,9 +136,14 @@ export default function PartnerOrderDetailScreen() {
           )}
           <PriceRow label="Shipping" value={Number(order.shippingFee) === 0 ? 'Free' : `${inr(Number(order.shippingFee))}`} />
           <PriceRow label="Total" value={`${inr(Number(order.total))}`} bold />
-          <PriceRow label="Payment" value={order.paymentMethod === 'cod' ? 'Cash on delivery' : order.paymentStatus === 'paid' ? 'Paid online' : 'Awaiting payment'} />
+          <PriceRow label="Payment" value={orderPaymentLabel(order)} />
         </View>
+
+        {['placed', 'packed'].includes(order.status) && (
+          <Button variant="outline" onPress={openCancel} fullWidth style={{ marginTop: spacing[5] }}>Cancel order</Button>
+        )}
       </ScrollView>
+      <CancelSheet visible={cancelOpen} quote={quote} noun="order" onClose={() => setCancelOpen(false)} onConfirm={confirmCancel} />
     </SafeAreaView>
   );
 }

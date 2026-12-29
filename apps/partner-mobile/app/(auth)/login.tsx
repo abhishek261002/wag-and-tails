@@ -33,7 +33,7 @@ export default function PartnerLoginScreen() {
           {/* Brand */}
           <View style={styles.brand}>
             <View style={styles.logoCircle}>
-              <Logo size={44} ground={colors.marigold} />
+              <Logo size={58} />
             </View>
             <Text style={styles.brandName}>Wag & Tails</Text>
             <Text style={styles.brandSub}>Partner App</Text>

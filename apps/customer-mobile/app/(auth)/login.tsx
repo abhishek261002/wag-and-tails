@@ -38,7 +38,7 @@ export default function LoginScreen() {
           {/* Logo / Brand */}
           <View style={styles.brand}>
             <View style={styles.logoCircle}>
-              <Logo size={44} ground={colors.marigold} />
+              <Logo size={58} />
             </View>
             <Text style={styles.brandName}>Wag & Tails</Text>
             <Text style={styles.welcome}>Welcome to Wag & Tails, your pet care service provider.</Text>

@@ -335,7 +335,8 @@ export class WpStoreService implements OnModuleInit, OnModuleDestroy {
     const data: Prisma.StoreOrderUpdateInput = { wcStatus: wc.status, status };
     // A cash-on-delivery order the team marks "Failed" in WooCommerce was refused at the door: it counts towards switching cash on delivery off.
     if (o.paymentMethod === 'cod' && wc.status === 'failed' && !o.refusedAt) data.refusedAt = new Date();
-    if (wc.paid && o.paymentStatus !== 'paid' && o.paymentMethod !== 'cod') data.paymentStatus = 'paid';
+    // WooCommerce keeps saying "paid" after a refund: a refunded order stays refunded.
+    if (wc.paid && !['paid', 'refunded'].includes(o.paymentStatus) && o.paymentMethod !== 'cod') data.paymentStatus = 'paid';
     if (o.paymentMethod === 'cod' && status === 'delivered') data.paymentStatus = 'paid';
     if (status === 'delivered' && !o.deliveredAt) data.deliveredAt = new Date();
     if (status === 'out_for_delivery' && !o.shippedAt) data.shippedAt = new Date();
