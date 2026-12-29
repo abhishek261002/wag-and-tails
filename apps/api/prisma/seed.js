@@ -49,7 +49,7 @@ async function main() {
     // ── Admin ──────────────────────────────────────────────────────────────────
     console.log('  Creating admin...');
     const admin = await prisma.user.upsert({
-        where: { email: 'admin@wagandtails.in' },
+        where: { email_role: { email: 'admin@wagandtails.in', role: 'admin' } },
         update: {},
         create: {
             phone: '+911234567890',
@@ -65,7 +65,7 @@ async function main() {
     // ── Staff ──────────────────────────────────────────────────────────────────
     console.log('  Creating staff...');
     const staff = await prisma.user.upsert({
-        where: { email: 'staff@wagandtails.in' },
+        where: { email_role: { email: 'staff@wagandtails.in', role: 'staff' } },
         update: {},
         create: {
             phone: '+911234567891',
@@ -82,7 +82,7 @@ async function main() {
     // ── Customers ─────────────────────────────────────────────────────────────
     console.log('  Creating customers...');
     const customerArjun = await prisma.user.upsert({
-        where: { phone: '+919876543210' },
+        where: { phone_role: { phone: '+919876543210', role: 'customer' } },
         update: {},
         create: {
             phone: '+919876543210',
@@ -100,7 +100,7 @@ async function main() {
         },
     });
     const customerSahana = await prisma.user.upsert({
-        where: { phone: '+919876543211' },
+        where: { phone_role: { phone: '+919876543211', role: 'customer' } },
         update: {},
         create: {
             phone: '+919876543211',
@@ -118,7 +118,7 @@ async function main() {
         },
     });
     const customerRohan = await prisma.user.upsert({
-        where: { phone: '+919876543212' },
+        where: { phone_role: { phone: '+919876543212', role: 'customer' } },
         update: {},
         create: {
             phone: '+919876543212',
@@ -326,7 +326,7 @@ async function main() {
     // ── Partners ───────────────────────────────────────────────────────────────
     console.log('  Creating partners (Ritika, Aman, Neha, Karan)...');
     const partnerRitika = await prisma.user.upsert({
-        where: { phone: '+919900001111' },
+        where: { phone_role: { phone: '+919900001111', role: 'partner' } },
         update: {},
         create: {
             phone: '+919900001111',
@@ -364,7 +364,7 @@ async function main() {
         },
     });
     const partnerAman = await prisma.user.upsert({
-        where: { phone: '+919900002222' },
+        where: { phone_role: { phone: '+919900002222', role: 'partner' } },
         update: {},
         create: {
             phone: '+919900002222',
@@ -403,7 +403,7 @@ async function main() {
         },
     });
     const partnerNeha = await prisma.user.upsert({
-        where: { phone: '+919900003333' },
+        where: { phone_role: { phone: '+919900003333', role: 'partner' } },
         update: {},
         create: {
             phone: '+919900003333',
@@ -440,7 +440,7 @@ async function main() {
         },
     });
     const partnerKaran = await prisma.user.upsert({
-        where: { phone: '+919900004444' },
+        where: { phone_role: { phone: '+919900004444', role: 'partner' } },
         update: {},
         create: {
             phone: '+919900004444',

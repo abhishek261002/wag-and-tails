@@ -25,7 +25,7 @@ const rolesToModes = (r: Role): ('grooming' | 'walking')[] =>
 export default function PartnerSignupScreen() {
   const { setTokens } = useAuthStore();
   // The number was proven with a WhatsApp code on the screen before.
-  const { phone, token } = useLocalSearchParams<{ phone?: string; token?: string }>();
+  const { phone, token, fromLogin } = useLocalSearchParams<{ phone?: string; token?: string; fromLogin?: string }>();
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [email, setEmail] = useState('');
@@ -140,7 +140,7 @@ export default function PartnerSignupScreen() {
 
           <Text style={styles.title}>Become a partner</Text>
           <Text style={styles.subtitle}>
-            Step 1 of 2 · Your details
+            {fromLogin ? 'There is no partner account for this number yet, so let’s create one.\n' : ''}Step 1 of 2 · Your details
           </Text>
           <View style={styles.progressRow}>
             <View style={[styles.progressSeg, styles.progressSegActive]} />

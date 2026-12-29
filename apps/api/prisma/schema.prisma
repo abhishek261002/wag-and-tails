@@ -185,8 +185,9 @@ enum DiscountType {
 
 model User {
   id                     String                    @id @default(dbgenerated("uuid_generate_v4()")) @db.Uuid
-  phone                  String                    @unique
-  email                  String?                   @unique
+  // One person can be a customer and a partner with the same number: two separate accounts, one per app.
+  phone                  String
+  email                  String?
   passwordHash           String?                   @map("password_hash")
   role                   UserRole                  @default(customer)
   isActive               Boolean                   @default(true) @map("is_active")
@@ -216,6 +217,8 @@ model User {
   supportTickets         SupportTicket[]
   insuranceRequests      PetInsuranceRequest[]
 
+  @@unique([phone, role])
+  @@unique([email, role])
   @@map("users")
 }
 

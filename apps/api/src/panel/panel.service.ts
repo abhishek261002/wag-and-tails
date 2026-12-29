@@ -47,7 +47,7 @@ export class PanelService {
   async actor(c: PanelCaller): Promise<PanelActor> {
     if (!this.systemUserId) {
       const u = await this.prisma.user.upsert({
-        where: { phone: SYSTEM_PHONE },
+        where: { phone_role: { phone: SYSTEM_PHONE, role: 'admin' } },
         update: {},
         create: { phone: SYSTEM_PHONE, role: 'admin', isActive: false, profile: { create: { firstName: 'Website', lastName: 'panel' } } },
         select: { id: true },
@@ -469,8 +469,10 @@ export class PanelService {
   async customer(phone: string) {
     const p = toAppPhone(phone);
     if (!p) throw new BadRequestException('Enter a valid mobile number.');
-    const u = await this.prisma.user.findUnique({
+    // The customer account first, when the same number is also a partner.
+    const u = await this.prisma.user.findFirst({
       where: { phone: p },
+      orderBy: { role: 'asc' },
       select: {
         id: true, role: true, createdAt: true, isActive: true,
         profile: { select: { firstName: true, lastName: true } },

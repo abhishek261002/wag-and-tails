@@ -52,6 +52,7 @@ limited('one number can ask for 6 codes in 15 minutes', async () => {
 });
 
 it('a used refresh token works for one more minute, never after signing out', async () => {
+  sql(`delete from otp_tokens where phone='${PHONE2}'`); // the test before this one used up the number's codes
   const me = await signUp(PHONE2);
   const refresh = (t: string) => api(null, 'POST', '/auth/refresh', { refreshToken: t });
   const one = await refresh(me.refresh);

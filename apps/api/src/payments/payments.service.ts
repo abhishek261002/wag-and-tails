@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from 'crypto';
 import { Injectable, Logger, BadRequestException, ForbiddenException, NotFoundException, ConflictException } from '@nestjs/common';
 import { createPaymentProvider, type PaymentProvider } from './payment-provider.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { realPartnersOnly } from '../auth/review-accounts.js';
+import { ownPartnerId, realPartnersOnly } from '../auth/review-accounts.js';
 import { MapsLocationService } from '../maps-location/maps-location.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { isLocationFilteringEnabled } from '../common/feature-flags.js';
@@ -312,9 +312,12 @@ export class PaymentsService {
     await this.pushGroomingJob(eligible.map((p) => p.id), payload);
   }
 
-  /** Partners who already have a job too close to this one: they could not accept it, so they are not rung. */
-  private async busyFor(booking: Parameters<typeof spanOf>[0] & Parameters<typeof gapMinutesFor>[1], ids: string[]) {
-    return busyPartners(this.prisma, ids, spanOf(booking), await gapMinutesFor(this.prisma, booking));
+  /** Partners who could not accept this job, so they are not rung: a job too close to it, or it is their own booking. */
+  private async busyFor(booking: { customerId: string } & Parameters<typeof spanOf>[0] & Parameters<typeof gapMinutesFor>[1], ids: string[]) {
+    const busy = new Set(await busyPartners(this.prisma, ids, spanOf(booking), await gapMinutesFor(this.prisma, booking)));
+    const own = await ownPartnerId(this.prisma, booking.customerId);
+    if (own) busy.add(own);
+    return busy;
   }
 
   /** Job ringtone push to each partner; one failure never stops the rest (sendPush itself never throws on delivery). */

@@ -36,9 +36,8 @@ export class AccountDeletionService {
   async deleteByPhone(rawPhone: string) {
     const phone = toAppPhone(rawPhone);
     if (!phone) throw new BadRequestException('A valid phone is required');
-    const user = await this.prisma.user.findUnique({ where: { phone }, select: { id: true, role: true } });
+    const user = await this.prisma.user.findUnique({ where: { phone_role: { phone, role: 'customer' } }, select: { id: true } });
     if (!user) return { deleted: true };
-    if (user.role !== 'customer') throw new BadRequestException('Only customer accounts can be deleted here');
     return this.deleteAccount(user.id, 'website');
   }
 

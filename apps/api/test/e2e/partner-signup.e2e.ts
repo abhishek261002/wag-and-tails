@@ -12,6 +12,7 @@ const form = {
 const email = form.email.toLowerCase();
 let tok = '';
 let id = '';
+let customerId = '';
 
 /** The WhatsApp code step the partner app does (local test mode hands the code back). */
 async function proveNumber(phone: string) {
@@ -23,7 +24,8 @@ let signupToken = '';
 beforeAll(preflight);
 afterAll(() => {
   if (id) sql(`delete from audit_logs where entity_id='${id}'`);
-  sql(`delete from users where email='${email}'`);
+  if (customerId) sql(`delete from bookings where customer_id='${customerId}'`);
+  sql(`delete from users where phone='${PHONE}'`);
 });
 
 it('a new number is verified first, then the form makes a pending account', async () => {
@@ -48,11 +50,35 @@ it('refuses under 18, a missing field and a second account; the same number then
   expect((await api(null, 'POST', '/auth/register/partner', { ...form, signupToken })).s).toBe(409);
   const back = await proveNumber(PHONE);
   expect(back.b).toMatchObject({ isNewUser: false, user: { id, role: 'partner' } });
-  // The customer app does not let a partner in.
+});
+
+it('the same number and email can also be a customer: two separate accounts, each opened by its own app', async () => {
   const sent = await api(null, 'POST', '/auth/otp/request', { phone: PHONE });
   const asCustomer = await api(null, 'POST', '/auth/otp/verify', { phone: PHONE, otp: sent.b.otp });
-  expect(asCustomer.s).toBe(403);
-  expect(asCustomer.b.message).toMatch(/Partner app/);
+  expect(asCustomer.b).toMatchObject({ isNewUser: true });
+  const pets = [{ name: 'Moti', species: 'dog', breed: 'Beagle', sex: 'male', ageYears: 3, ageMonths: 2 }];
+  const reg = await api(null, 'POST', '/auth/register', { phone: PHONE, otp: sent.b.otp, name: 'Signup Tester', city: 'Lucknow', email, pets });
+  expect(reg.s).toBe(201);
+  customerId = reg.b.user.id;
+  expect(customerId).not.toBe(id);
+  const again = await api(null, 'POST', '/auth/otp/request', { phone: PHONE });
+  expect((await api(null, 'POST', '/auth/otp/verify', { phone: PHONE, otp: again.b.otp })).b).toMatchObject({ isNewUser: false, user: { id: customerId, role: 'customer' } });
+  expect((await proveNumber(PHONE)).b).toMatchObject({ isNewUser: false, user: { id, role: 'partner' } });
+  // Neither sign-in reaches the other side.
+  expect((await api(reg.b.tokens.accessToken, 'GET', '/partner/profile')).s).toBe(403);
+  expect((await api(tok, 'GET', '/pets')).s).toBe(403);
+  // Still one account of each kind.
+  expect(() => sql(`insert into users(phone, role, updated_at) values ('${PHONE}', 'customer', now())`)).toThrow();
+});
+
+it('a team member\'s number opens neither app', async () => {
+  const staff = `+91977${stamp}`;
+  sql(`insert into users(phone, role, updated_at) values ('${staff}', 'staff', now())`);
+  try {
+    expect((await proveNumber(staff)).s).toBe(403);
+    const sent = await api(null, 'POST', '/auth/otp/request', { phone: staff });
+    expect((await api(null, 'POST', '/auth/otp/verify', { phone: staff, otp: sent.b.otp })).s).toBe(403);
+  } finally { sql(`delete from users where phone='${staff}'`); }
 });
 
 it('can be approved only after the number and both photos are in', async () => {
@@ -75,4 +101,19 @@ it('can be approved only after the number and both photos are in', async () => {
   expect(JSON.stringify(tools.b)).toMatch(/tool/i);
   sql(`update partner_profiles set modes='{walking}' where user_id='${id}'`);
   expect((await approve()).s).toBeLessThan(300);
+});
+
+it('their own booking is never offered to them as a job; the same booking by someone else is', async () => {
+  const copy = (owner: string) => sql(`insert into bookings select (json_populate_record(b, json_build_object('id', uuid_generate_v4(), 'customer_id', '${owner}', 'wp_ref', null, 'track_token', null, 'partner_id', null,
+    'requested_partner_id', null, 'assignment_mode', 'any', 'request_outcome', null, 'withdraw_choice', null, 'desk_groomer', null, 'status', 'needs_partner', 'pet_species', 'dog', 'scheduled_at', now() + interval '3 days'))).*
+    from bookings b where type='walking' limit 1 returning id`).split(/\s/)[0]!;
+  const other = sql(`select id from users where role='customer' and is_active and id<>'${customerId}' limit 1`);
+  sql(`update partner_profiles set is_online=true, city=null where user_id='${id}'`);
+  const mine = copy(customerId), theirs = copy(other);
+  try {
+    const open = (await api(tok, 'GET', '/partner/jobs/open')).b.map((j: any) => j.id ?? j.bookingId);
+    expect(open).toContain(theirs);
+    expect(open).not.toContain(mine);
+    expect((await api(tok, 'POST', `/partner/jobs/${mine}/claim`)).s).toBe(409);
+  } finally { sql(`delete from bookings where id in ('${mine}','${theirs}')`); }
 });

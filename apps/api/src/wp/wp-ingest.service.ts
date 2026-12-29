@@ -536,10 +536,10 @@ export class WpIngestService {
 
   /** One identity (ground rule 4): the same mobile number is the same customer on the website and in the app. */
   async ensureCustomer(phone: string, name: string, email: string, city: string): Promise<string> {
-    const found = await this.prisma.user.findUnique({ where: { phone }, select: { id: true } });
+    const found = await this.prisma.user.findUnique({ where: { phone_role: { phone, role: 'customer' } }, select: { id: true } });
     if (found) return found.id;
     const [first, ...rest] = (name.trim() || 'Customer').split(/\s+/);
-    const emailFree = email && /@/.test(email) ? !(await this.prisma.user.findUnique({ where: { email: email.toLowerCase() }, select: { id: true } })) : false;
+    const emailFree = email && /@/.test(email) ? !(await this.prisma.user.findUnique({ where: { email_role: { email: email.toLowerCase(), role: 'customer' } }, select: { id: true } })) : false;
     try {
       const u = await this.prisma.user.create({
         data: {
@@ -554,7 +554,7 @@ export class WpIngestService {
       return u.id;
     } catch (e) {
       if ((e as any)?.code === 'P2002') {
-        const again = await this.prisma.user.findUnique({ where: { phone }, select: { id: true } });
+        const again = await this.prisma.user.findUnique({ where: { phone_role: { phone, role: 'customer' } }, select: { id: true } });
         if (again) return again.id;
       }
       throw e;

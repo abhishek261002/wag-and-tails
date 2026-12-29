@@ -10,7 +10,7 @@ import { ModuleRef } from '@nestjs/core';
 import { RoutingService } from '../routing/routing.service.js';
 import { encodePolyline } from '../common/navigation.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { isReviewPartner, realPartnersOnly } from '../auth/review-accounts.js';
+import { isReviewPartner, ownPartnerId, realPartnersOnly } from '../auth/review-accounts.js';
 import { customerHistory } from './customer-history.js';
 import { DispatchService, dispatchState, directRequestTtlMinutes } from './dispatch.service.js';
 import { isLocationFilteringEnabled } from '../common/feature-flags.js';
@@ -254,7 +254,8 @@ export class BookingsService {
       const span = spanOf({ type: q.type, scheduledAt: at, durationMinutes: Number(q.minutes) || null, package: pkg });
       busy = await busyPartners(this.prisma, ids, span, await gapMinutesFor(this.prisma, { wpCityId: q.cityId, address }), { withRequests: true });
     }
-    const available = partners.filter((p) => !busy.has(p.userId) && !isOverLimit(dues.get(p.userId) ?? 0, limitFor(p.commissionLimitOverride, settings)));
+    const own = await ownPartnerId(this.prisma, customerId);
+    const available = partners.filter((p) => p.userId !== own && !busy.has(p.userId) && !isOverLimit(dues.get(p.userId) ?? 0, limitFor(p.commissionLimitOverride, settings)));
 
     const history = await this.prisma.booking.groupBy({
       by: ['partnerId'],

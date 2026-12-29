@@ -1,7 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import { AuthService } from './auth.service';
 import { OtpService } from './otp.service';
-import { isReviewPartner, realPartnersOnly, reviewCode, reviewJobsOnly } from './review-accounts';
+import { isReviewPartner, realPartnersOnly, reviewCode, jobsForPartner } from './review-accounts';
 
 const REVIEW = '+916000000001', PARTNER = '+916000000002', OTHER = '+919000000101';
 
@@ -53,7 +53,7 @@ describe('the app store reviewers\' login', () => {
     const auth = (user: unknown) => {
       const a = Object.create(AuthService.prototype) as any;
       a.otpService = { verifyOtp: jest.fn(async () => true) };
-      a.prisma = { user: { findUnique: jest.fn(async () => user) } };
+      a.prisma = { user: { findUnique: jest.fn(async () => user), findFirst: jest.fn(async () => null) } };
       a.jwtService = { sign: jest.fn(() => 'token') };
       a.issueTokens = jest.fn(async () => ({ accessToken: 'a' }));
       return a;
@@ -73,11 +73,11 @@ describe('the app store reviewers\' login', () => {
       await expect(auth(null).registerCustomer({ phone: PARTNER, otp: '593024' })).rejects.toBeInstanceOf(ForbiddenException);
     });
 
-    it('sees only the review customer\'s jobs, and real partners are not limited', async () => {
-      await expect(reviewJobsOnly(db(PARTNER), 'p')).resolves.toEqual({ customer: { phone: REVIEW } });
-      await expect(reviewJobsOnly(db(OTHER), 'p')).resolves.toEqual({});
+    it('sees only the review customer\'s jobs, and real partners see all but their own bookings', async () => {
+      await expect(jobsForPartner(db(PARTNER), 'p')).resolves.toEqual({ customer: { phone: REVIEW } });
+      await expect(jobsForPartner(db(OTHER), 'p')).resolves.toEqual({ customer: { phone: { not: OTHER } } });
       delete process.env['REVIEW_LOGIN_PHONE'];
-      await expect(reviewJobsOnly(db(PARTNER), 'p')).resolves.toEqual({ customer: { phone: 'none' } });
+      await expect(jobsForPartner(db(PARTNER), 'p')).resolves.toEqual({ customer: { phone: 'none' } });
     });
 
     it('is left out when partners are alerted or offered, and nothing changes when it is off', async () => {

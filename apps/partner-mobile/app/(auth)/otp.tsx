@@ -5,7 +5,7 @@ import {
 } from 'react-native';
 import { Redirect, router, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from '@wag/ui-mobile';
-import { Button, BackArrow, Icon, useAfterSlide } from '@wag/ui-mobile';
+import { Button, BackArrow, Icon, showToast, useAfterSlide } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { useAuthStore } from '../../src/store/auth.store';
@@ -17,7 +17,7 @@ import { warmJobs } from '../../src/lib/startup';
 const OTP_LENGTH = 6;
 
 export default function PartnerOtpScreen() {
-  const { phone } = useLocalSearchParams<{ phone: string }>();
+  const { phone, mode } = useLocalSearchParams<{ phone: string; mode?: string }>();
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState<'sending' | 'sent' | 'failed'>('sending');
@@ -76,11 +76,12 @@ export default function PartnerOtpScreen() {
     try {
       const res = await wagApi.auth.verifyPartnerOtp({ phone: phone!, otp: digits });
       if (res.isNewUser) {
-        router.replace({ pathname: '/(auth)/signup', params: { phone: phone!, token: res.signupToken } });
+        router.replace({ pathname: '/(auth)/signup', params: { phone: phone!, token: res.signupToken, fromLogin: mode === 'login' ? '1' : '' } });
         return;
       }
       Keyboard.dismiss();
       await setTokens(res.tokens.accessToken, res.tokens.refreshToken, res.user.id);
+      if (mode === 'signup') showToast('Welcome back! You already have a partner account, so we logged you in.');
       const profile = await fetchProfile().catch(() => null);
       if (profile && profile.status !== 'approved') { router.replace('/(auth)/pending-approval'); return; }
       if (profile) await rememberApproval(res.user.id, true);

@@ -30,9 +30,21 @@ export async function isReviewPartner(prisma: Pick<PrismaClient, 'user'>, userId
   return (await prisma.user.findUnique({ where: { id: userId }, select: { phone: true } }))?.phone === phone;
 }
 
-/** Added to the search for jobs a partner may see or take. Nothing for real partners. */
-export async function reviewJobsOnly(prisma: Pick<PrismaClient, 'user'>, partnerId: string): Promise<Prisma.BookingWhereInput> {
-  return (await isReviewPartner(prisma, partnerId)) ? { customer: { phone: customerPhone() ?? 'none' } } : {};
+/**
+ * Added to the search for jobs a partner may see or take. The review partner: only the review customer's. Everyone else:
+ * not their own bookings, as one person can be a customer and a partner with the same number.
+ */
+export async function jobsForPartner(prisma: Pick<PrismaClient, 'user'>, partnerId: string): Promise<Prisma.BookingWhereInput> {
+  const own = (await prisma.user.findUnique({ where: { id: partnerId }, select: { phone: true } }))?.phone;
+  if (own && own === partnerPhone()) return { customer: { phone: customerPhone() ?? 'none' } };
+  return own ? { customer: { phone: { not: own } } } : {};
+}
+
+/** The partner account of the person who made a booking, if they have one: they are not offered or alerted about it. */
+export async function ownPartnerId(prisma: Pick<PrismaClient, 'user'>, customerId: string): Promise<string | null> {
+  const phone = (await prisma.user.findUnique({ where: { id: customerId }, select: { phone: true } }))?.phone;
+  if (!phone) return null;
+  return (await prisma.user.findUnique({ where: { phone_role: { phone, role: 'partner' } }, select: { id: true } }))?.id ?? null;
 }
 
 /** Added to searches for partners to alert, offer or assign: leaves the review partner out. */

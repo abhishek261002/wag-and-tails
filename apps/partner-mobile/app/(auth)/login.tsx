@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import {
-  View, Text, StyleSheet, ScrollView,
+  View, Text, StyleSheet, ScrollView, TouchableOpacity,
   KeyboardAvoidingView,
 } from 'react-native';
 import { router } from 'expo-router';
@@ -9,7 +9,10 @@ import { Button, Input, Logo } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { cleanPhone } from '../../src/lib/phone';
 
+type Mode = 'signup' | 'login';
+
 export default function PartnerLoginScreen() {
+  const [mode, setMode] = useState<Mode>('login');
   const [phone, setPhone] = useState('');
   const [error, setError] = useState('');
 
@@ -20,7 +23,7 @@ export default function PartnerLoginScreen() {
       return;
     }
     setError('');
-    router.push({ pathname: '/(auth)/otp', params: { phone: result.e164 } });
+    router.push({ pathname: '/(auth)/otp', params: { phone: result.e164, mode } });
   };
 
   return (
@@ -37,8 +40,24 @@ export default function PartnerLoginScreen() {
           </View>
 
           <View style={styles.card}>
-            <Text style={styles.title}>Sign in or sign up</Text>
-            <Text style={styles.subtitle}>Enter your mobile number. We send a code to it on WhatsApp.</Text>
+            <View style={styles.modeRow} accessibilityRole="tablist">
+              {([['signup', 'Sign up'], ['login', 'Log in']] as [Mode, string][]).map(([m, label]) => (
+                <TouchableOpacity
+                  key={m}
+                  style={[styles.modeBtn, mode === m && styles.modeBtnOn]}
+                  onPress={() => { setMode(m); setError(''); }}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: mode === m }}
+                >
+                  <Text style={[styles.modeText, mode === m && styles.modeTextOn]}>{label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <Text style={styles.title}>{mode === 'signup' ? 'Become a partner' : 'Welcome back'}</Text>
+            <Text style={styles.subtitle}>
+              {mode === 'signup' ? 'New here? Enter your number and we send a code on WhatsApp to start your application.' : 'Enter your number and we send a code on WhatsApp.'}
+            </Text>
 
             <Input
               label="Mobile number"
@@ -53,11 +72,10 @@ export default function PartnerLoginScreen() {
               accessibilityLabel="Mobile number"
             />
 
-            <Button onPress={next} fullWidth style={{ marginTop: spacing[6] }}>Get code on WhatsApp</Button>
+            <Button onPress={next} fullWidth style={{ marginTop: spacing[6] }}>{mode === 'signup' ? 'Sign up with phone number' : 'Log in with phone number'}</Button>
           </View>
 
-          <Text style={styles.hint}>New here? The same code starts your partner application.</Text>
-
+          <Text style={styles.hint}>Already a Wag & Tails customer? You can use the same number here.</Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -72,8 +90,13 @@ const styles = StyleSheet.create({
   brandName: { fontFamily: 'Inter', fontSize: 28, fontWeight: '800', color: colors.brandBrown },
   brandSub: { fontFamily: 'Inter', fontSize: 14, color: colors.textMuted, marginTop: 2, letterSpacing: 1 },
   card: { backgroundColor: colors.white, borderRadius: radii['2xl'], padding: spacing[6], borderWidth: 1, borderColor: colors.borderLight },
+  modeRow: { flexDirection: 'row', backgroundColor: colors.biscuitLight, borderRadius: radii.lg, padding: 4, marginBottom: spacing[5] },
+  modeBtn: { flex: 1, height: 42, borderRadius: radii.md, alignItems: 'center', justifyContent: 'center' },
+  modeBtnOn: { backgroundColor: colors.white },
+  modeText: { fontFamily: 'Inter', fontSize: typography.fontSize.base, fontWeight: '600', color: colors.textMuted },
+  modeTextOn: { color: colors.brandBrown, fontWeight: '800' },
   title: { fontFamily: 'Inter', fontSize: 22, fontWeight: '800', color: colors.textPrimary, marginBottom: spacing[1] },
-  subtitle: { fontFamily: 'Inter', fontSize: 14, color: colors.textMuted, marginBottom: spacing[5] },
+  subtitle: { fontFamily: 'Inter', fontSize: 14, lineHeight: 20, minHeight: 40, color: colors.textMuted, marginBottom: spacing[5] }, // two lines kept for both tabs
   hint: { textAlign: 'center', fontFamily: 'Inter', fontSize: 13, color: colors.textMuted, marginTop: spacing[5] },
   link: { color: colors.marigoldDark, fontWeight: '700' },
   devBox: { marginTop: spacing[6], backgroundColor: colors.infoLight, borderRadius: radii.lg, padding: spacing[4] },

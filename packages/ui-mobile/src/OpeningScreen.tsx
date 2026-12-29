@@ -4,16 +4,17 @@ import Svg, { Path } from 'react-native-svg';
 import { colors } from '@wag/design-tokens';
 
 /** The app's assets/opening.json. The phone's own opening picture is made from the same file (plugins/withSmoothAndroid.js), so the two are one. */
-export interface OpeningArt { size: number; logo: string; bar: { x: number; y: number; w: number; h: number }; holdAt: number }
+export interface OpeningArt { size: number; logo: string; name: string; est: string; estOpacity: number; bar: { x: number; y: number; w: number; h: number }; holdAt: number }
 const BG = '#4B1E01';
 const WAITING = 0.92;
 
 /**
- * Logo and loading bar. The phone shows this picture by itself from the first moment, before our code runs; this
+ * Logo, WAG & TAILS, EST. 2022 and the loading bar. The words are outlines, so they look the same before any font has
+ * loaded. The phone shows this picture by itself from the first moment, before our code runs; this
  * carries on from it, lets the bar creep while the first page is fetched, fills it once `ready`, and fades away.
  */
 export function OpeningScreen({ art, ready, onDrawn, onFade, onDone }: { art: OpeningArt; ready: boolean; onDrawn: () => void; onFade: () => void; onDone: () => void }) {
-  const { size, logo, bar, holdAt } = art;
+  const { size, logo, name, est, estOpacity, bar, holdAt } = art;
   const [gone, setGone] = useState(false);
   // From where the phone's own bar usually is when we take over.
   const fill = useRef(new Animated.Value(holdAt - 0.03)).current;
@@ -48,7 +49,11 @@ export function OpeningScreen({ art, ready, onDrawn, onFade, onDone }: { art: Op
       accessibilityLabel="Wag & Tails is loading"
     >
       <View style={{ width: size, height: size }}>
-        <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}><Path d={logo} fill={colors.white} fillRule="evenodd" /></Svg>
+        <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
+          <Path d={logo} fill={colors.white} fillRule="evenodd" />
+          <Path d={name} fill={colors.white} />
+          <Path d={est} fill={colors.white} fillOpacity={estOpacity} />
+        </Svg>
         <View style={[styles.track, { left: bar.x, top: bar.y, width: bar.w, height: bar.h, borderRadius: bar.h / 2 }]}>
           <Animated.View style={[styles.bar, { width: bar.w, height: bar.h, borderRadius: bar.h / 2 }, { transform: [{ translateX: fill.interpolate({ inputRange: [0, 1], outputRange: [-bar.w, 0] }) }] }]} />
         </View>

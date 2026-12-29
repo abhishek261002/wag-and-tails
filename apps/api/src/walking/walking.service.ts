@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, ConflictException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { reviewJobsOnly } from '../auth/review-accounts.js';
+import { jobsForPartner, ownPartnerId } from '../auth/review-accounts.js';
 import { MapsLocationService } from '../maps-location/maps-location.service.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
@@ -70,7 +70,8 @@ export class WalkingService {
     const wantedNow = !booking.scheduledAt || booking.scheduledAt.getTime() - booking.createdAt.getTime() < 30 * 60_000;
     const { onDuty } = await splitByDuty(this.prisma, walkers.map((p) => p.id), wantedNow ? null : booking.scheduledAt);
     const busy = await busyPartners(this.prisma, [...onDuty], spanOf(booking), await gapMinutesFor(this.prisma, booking));
-    const eligiblePartners = walkers.filter((p) => onDuty.has(p.id) && !busy.has(p.id));
+    const own = await ownPartnerId(this.prisma, booking.customerId);
+    const eligiblePartners = walkers.filter((p) => onDuty.has(p.id) && !busy.has(p.id) && p.id !== own);
 
     // Notify each partner of the walk request
     const expiresAt = addSeconds(new Date(), BUSINESS_CONFIG.WALK_REQUEST_EXPIRY_SECONDS);
@@ -130,11 +131,11 @@ export class WalkingService {
     // Conditional update: of several walkers accepting at once, exactly one row matches. A walk
     // reserved for someone else never matches.
     const startOtp = generateOtp();
-    const review = await reviewJobsOnly(this.prisma, partnerId);
+    const allowed = await jobsForPartner(this.prisma, partnerId);
     const claimed = await whilePartnerFree(this.prisma, partnerId, bookingId,
       (f) => `You have a job at ${f.jobAt}. With ${f.gapMinutes} minutes to travel you are free from ${f.freeFrom}.`,
       (tx) => tx.booking.updateMany({
-        where: { id: bookingId, status: { in: open as any }, partnerId: null, ...claimableBy(partnerId), ...review },
+        where: { id: bookingId, status: { in: open as any }, partnerId: null, ...claimableBy(partnerId), ...allowed },
         data: { partnerId, status: 'accepted', startOtp },
       }));
     if (claimed.count === 0) {

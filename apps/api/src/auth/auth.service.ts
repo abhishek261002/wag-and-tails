@@ -30,7 +30,8 @@ export class AuthService {
   async verifyOtp(phone: string, otp: string) {
     // Each store reviewers' code opens its own app only.
     if (reviewApp(phone) === 'partner') throw new ForbiddenException('This number is a partner account. Please use the Wag & Tails Partner app.');
-    const existing = await this.prisma.user.findUnique({ where: { phone } });
+    // Only the customer account: the same number may also have a partner account, which has its own app and sign-in.
+    const existing = await this.prisma.user.findUnique({ where: { phone_role: { phone, role: 'customer' } } });
 
     if (existing) {
       // Returning user: this OTP check *is* the login, so consume it now
@@ -39,11 +40,6 @@ export class AuthService {
       // code be replayed.
       const valid = await this.otpService.verifyOtp(phone, otp);
       if (!valid) throw new UnauthorizedException('Invalid or expired OTP');
-      // A phone code signs in customers only. Partners, staff and admins use email and password: without this check,
-      // knowing (or intercepting) the code for their number would hand over their account and its powers.
-      if (existing.role !== 'customer') {
-        throw new ForbiddenException(existing.role === 'partner' ? 'This number is a partner account. Please use the Wag & Tails Partner app.' : 'This number cannot be used to log in here.');
-      }
       const session = await this.issueTokens(existing.id, existing.role);
       return { isNewUser: false, ...session };
     }
@@ -52,11 +48,17 @@ export class AuthService {
     // register step actually completes the account and consumes it.
     const valid = await this.otpService.verifyOtp(phone, otp, { consume: false });
     if (!valid) throw new UnauthorizedException('Invalid or expired OTP');
+    if (await this.isTeamNumber(phone)) throw new ForbiddenException('This number cannot be used to log in here.');
     const sessionToken = this.jwtService.sign(
       { phone, purpose: 'otp_verified' },
       { expiresIn: '10m', secret: process.env['JWT_SECRET'] }
     );
     return { isNewUser: true, sessionToken };
+  }
+
+  /** Staff and admins sign in with email and password; their numbers never open a customer or partner account. */
+  private async isTeamNumber(phone: string) {
+    return !!(await this.prisma.user.findFirst({ where: { phone, role: { in: ['staff', 'admin'] } }, select: { id: true } }));
   }
 
   /**
@@ -72,12 +74,13 @@ export class AuthService {
     const data = prepareSignup(body);
 
     const already = await this.prisma.user.findFirst({
-      where: { OR: [{ phone }, ...(data.email ? [{ email: data.email }] : [])] },
+      where: { role: 'customer', OR: [{ phone }, ...(data.email ? [{ email: data.email }] : [])] },
       select: { phone: true },
     });
     if (already) {
       throw new ConflictException(already.phone === phone ? 'An account with this phone number already exists. Please log in.' : 'That email is already used by another account');
     }
+    if (await this.isTeamNumber(phone)) throw new ForbiddenException('This number cannot be used here.');
 
     const valid = await this.otpService.verifyOtp(phone, otp);
     if (!valid) throw new UnauthorizedException('Invalid or expired OTP');
@@ -120,23 +123,23 @@ export class AuthService {
 
   /**
    * The partner app's sign-in: the code on WhatsApp. Separate from the customers' one, and it only ever signs in a
-   * partner: team accounts keep their password. A new number gets a short-lived proof to finish signing up with.
+   * partner: team accounts keep their password. A customer with the same number is a separate account. A new number gets a short-lived proof to finish signing up with.
    */
   async verifyPartnerOtp(phone: string, otp: string) {
     // Each store reviewers' code opens its own app only.
     if (reviewApp(phone) === 'customer') throw new ForbiddenException('This number cannot be used to log in here.');
     const valid = await this.otpService.verifyOtp(phone, otp);
     if (!valid) throw new UnauthorizedException('Invalid or expired OTP');
-    const existing = await this.prisma.user.findUnique({ where: { phone } });
+    const existing = await this.prisma.user.findUnique({ where: { phone_role: { phone, role: 'partner' } } });
     if (!existing) {
       // The reviewers' account is made by us; its code never opens a sign-up.
       if (reviewApp(phone)) throw new ForbiddenException('This number cannot be used to log in here. Please contact us.');
+      if (await this.isTeamNumber(phone)) throw new ForbiddenException('This number cannot be used to log in here. Please contact us.');
       // Its own secret, so this can never be used as a sign-in token.
       const signupToken = this.jwtService.sign({ phone, purpose: 'partner_signup' }, { expiresIn: '1h', secret: partnerSignupSecret() });
       return { isNewUser: true as const, signupToken };
     }
-    if (existing.role === 'customer') throw new ForbiddenException('This number is a customer account. Sign up as a partner with a different number.');
-    if (existing.role !== 'partner' || !existing.isActive) throw new ForbiddenException('This number cannot be used to log in here. Please contact us.');
+    if (!existing.isActive) throw new ForbiddenException('This number cannot be used to log in here. Please contact us.');
     return { isNewUser: false as const, ...(await this.issueTokens(existing.id, existing.role)) };
   }
 
@@ -165,7 +168,7 @@ export class AuthService {
     }
 
     const email = data.email?.trim().toLowerCase() || null;
-    const existing = await this.prisma.user.findFirst({ where: { OR: [{ phone }, ...(email ? [{ email }] : [])] }, select: { phone: true } });
+    const existing = await this.prisma.user.findFirst({ where: { role: 'partner', OR: [{ phone }, ...(email ? [{ email }] : [])] }, select: { phone: true } });
     if (existing) throw new ConflictException(existing.phone === phone ? 'An account with this number already exists. Please log in.' : 'That email is already used by another account');
 
     const modes = Array.from(new Set(data.modes));
@@ -194,25 +197,14 @@ export class AuthService {
   }
 
   async loginWithEmail(email: string, password: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { email },
-      include: { profile: true },
-    });
-
-    if (!user || !user.isActive) {
-      throw new UnauthorizedException('Invalid credentials');
+    // One email can belong to a customer and a partner account; the password says which one is meant.
+    const users = await this.prisma.user.findMany({ where: { email, isActive: true } });
+    if (!users.length) throw new UnauthorizedException('Invalid credentials');
+    if (!users.some((u) => u.passwordHash)) throw new UnauthorizedException('Please login with OTP');
+    for (const user of users) {
+      if (user.passwordHash && (await bcrypt.compare(password, user.passwordHash))) return this.issueTokens(user.id, user.role);
     }
-
-    if (!user.passwordHash) {
-      throw new UnauthorizedException('Please login with OTP');
-    }
-
-    const valid = await bcrypt.compare(password, user.passwordHash);
-    if (!valid) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
-
-    return this.issueTokens(user.id, user.role);
+    throw new UnauthorizedException('Invalid credentials');
   }
 
   async refreshTokens(refreshToken: string) {
