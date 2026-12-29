@@ -79,3 +79,5 @@ export { CartPill, CART_PILL_SPACE } from './CartPill';
 export { enableMotion, releaseMotion, Press, Appear, Pop, LiveDot, Skeleton, Loaded, Bones, Bone, useNudge, useFill, reduceMotion } from './motion';
 export { Photo, preloadPhotos } from './Photo';
 export type { PhotoProps } from './Photo';
+export * from './OrderItems';
+export * from './productName';

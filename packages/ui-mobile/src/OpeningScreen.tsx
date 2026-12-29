@@ -4,17 +4,17 @@ import Svg, { Path } from 'react-native-svg';
 import { colors } from '@wag/design-tokens';
 
 /** The app's assets/opening.json. The phone's own opening picture is made from the same file (plugins/withSmoothAndroid.js), so the two are one. */
-export interface OpeningArt { size: number; logo: string; name: string; est: string; estOpacity: number; bar: { x: number; y: number; w: number; h: number }; holdAt: number }
+export interface OpeningArt { size: number; logo: string; name: string; tag?: string; est: string; estOpacity: number; bar: { x: number; y: number; w: number; h: number }; holdAt: number }
 const BG = '#4B1E01';
 const WAITING = 0.92;
 
 /**
- * Logo, WAG & TAILS, EST. 2022 and the loading bar. The words are outlines, so they look the same before any font has
+ * Logo, WAG & TAILS (PARTNER under it in the partner app), EST. 2022 and the loading bar. The words are outlines, so they look the same before any font has
  * loaded. The phone shows this picture by itself from the first moment, before our code runs; this
  * carries on from it, lets the bar creep while the first page is fetched, fills it once `ready`, and fades away.
  */
 export function OpeningScreen({ art, ready, onDrawn, onFade, onDone }: { art: OpeningArt; ready: boolean; onDrawn: () => void; onFade: () => void; onDone: () => void }) {
-  const { size, logo, name, est, estOpacity, bar, holdAt } = art;
+  const { size, logo, name, tag, est, estOpacity, bar, holdAt } = art;
   const [gone, setGone] = useState(false);
   // From where the phone's own bar usually is when we take over.
   const fill = useRef(new Animated.Value(holdAt - 0.03)).current;
@@ -52,6 +52,7 @@ export function OpeningScreen({ art, ready, onDrawn, onFade, onDone }: { art: Op
         <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
           <Path d={logo} fill={colors.white} fillRule="evenodd" />
           <Path d={name} fill={colors.white} />
+          {!!tag && <Path d={tag} fill={colors.marigold} />}
           <Path d={est} fill={colors.white} fillOpacity={estOpacity} />
         </Svg>
         <View style={[styles.track, { left: bar.x, top: bar.y, width: bar.w, height: bar.h, borderRadius: bar.h / 2 }]}>

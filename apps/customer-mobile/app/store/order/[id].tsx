@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from '../../../src/components/Screen';
-import { Badge, Button, Icon, PageState, inr, orderStatusLabel, BackArrow } from '@wag/ui-mobile';
+import { Badge, Button, PageState, inr, orderStatusLabel, BackArrow, OrderItems } from '@wag/ui-mobile';
 import type { CancelQuote } from '@wag/api-client';
 import { CancelSheet } from '../../../src/components/CancelSheet';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
@@ -112,19 +112,7 @@ export default function OrderDetailScreen() {
 
         {/* Items */}
         <SectionTitle title="Items" />
-        <View style={styles.itemsCard}>
-          {order.items?.map((item: any) => (
-            <View key={item.id} style={styles.item}>
-              <View style={styles.itemImg}><Icon name="bag" size={20} color={colors.textDisabled} /></View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.itemName}>{item.productName}</Text>
-                {item.variantName && !String(item.productName ?? '').toLowerCase().includes(String(item.variantName).toLowerCase()) && <Text style={styles.itemVariant}>{item.variantName}</Text>}
-                <Text style={styles.itemQty}>Qty: {item.quantity}</Text>
-              </View>
-              <Text style={styles.itemPrice}>{inr(Number(item.totalPrice))}</Text>
-            </View>
-          ))}
-        </View>
+        <OrderItems items={order.items ?? []} />
 
         {/* Delivery address */}
         <SectionTitle title="Delivery Address" />
@@ -198,13 +186,6 @@ const styles = StyleSheet.create({
   trackerLine: { position: 'absolute', top: 7, left: '50%', right: '-50%', height: 2, backgroundColor: colors.borderLight },
   trackerLineActive: { backgroundColor: colors.marigold },
   sectionTitle: { fontFamily: 'Inter', fontSize: 12, fontWeight: '700', color: colors.textMuted, textTransform: 'uppercase', letterSpacing: 1, marginTop: spacing[4], marginBottom: spacing[2] },
-  itemsCard: { backgroundColor: colors.white, borderRadius: radii.xl, padding: spacing[4], borderWidth: 1, borderColor: colors.borderLight, gap: spacing[3] },
-  item: { flexDirection: 'row', alignItems: 'center', gap: spacing[3] },
-  itemImg: { width: 48, height: 48, borderRadius: radii.md, backgroundColor: colors.biscuitLight, alignItems: 'center', justifyContent: 'center' },
-  itemName: { fontFamily: 'Inter', fontSize: 14, fontWeight: '700', color: colors.textPrimary },
-  itemVariant: { fontFamily: 'Inter', fontSize: 12, color: colors.textMuted },
-  itemQty: { fontFamily: 'Inter', fontSize: 12, color: colors.textMuted },
-  itemPrice: { fontFamily: 'Inter', fontSize: 14, fontWeight: '800', color: colors.brandBrown },
   card: { backgroundColor: colors.white, borderRadius: radii.xl, padding: spacing[4], borderWidth: 1, borderColor: colors.borderLight },
   addrText: { fontFamily: 'Inter', fontSize: 14, color: colors.textPrimary },
   tracking: { fontFamily: 'Inter', fontSize: 15, fontWeight: '700', color: colors.brandBrown },

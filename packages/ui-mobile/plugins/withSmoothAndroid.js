@@ -28,12 +28,13 @@ const arriveAt = () => opening.holdAt - 0.06;
 const trim = (filled) => Number(((opening.bar.w * filled - opening.bar.h) / (opening.bar.w - opening.bar.h)).toFixed(4));
 
 function vector(barColor, filled, root = NS) {
-  const { size, logo, name, est, estOpacity, bar } = opening;
+  const { size, logo, name, tag, est, estOpacity, bar } = opening;
   const line = `M${bar.x + bar.h / 2},${bar.y + bar.h / 2}h${bar.w - bar.h}`;
   const stroke = `android:pathData="${line}" android:strokeWidth="${bar.h}" android:strokeLineCap="round"`;
   return `<vector ${root} android:width="${size}dp" android:height="${size}dp" android:viewportWidth="${size}" android:viewportHeight="${size}">
   <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd" android:pathData="${logo}" />
-  <path android:fillColor="#FFFFFFFF" android:pathData="${name}" />
+  <path android:fillColor="#FFFFFFFF" android:pathData="${name}" />${tag ? `
+  <path android:fillColor="${barColor}" android:pathData="${tag}" />` : ''}
   <path android:fillColor="#FFFFFFFF" android:fillAlpha="${estOpacity}" android:pathData="${est}" />
   <path android:strokeColor="#2EFFFFFF" ${stroke} />
   <path android:name="bar" android:strokeColor="${barColor}" android:trimPathEnd="${trim(filled)}" ${stroke} />
