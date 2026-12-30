@@ -27,7 +27,9 @@
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_LOCATION"
       ],
-      "blockedPermissions": ["android.permission.ACCESS_BACKGROUND_LOCATION"],
+      "blockedPermissions": [
+        "android.permission.ACCESS_BACKGROUND_LOCATION"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#4B1E01"
@@ -52,8 +54,12 @@
       ],
       [
         "expo-notifications",
-        { "icon": "./assets/notification-icon.png", "color": "#F07B2C",
-          "sounds": ["./assets/sounds/woof.wav"]
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#F07B2C",
+          "sounds": [
+            "./assets/sounds/woof.wav"
+          ]
         }
       ],
       [
@@ -80,9 +86,10 @@
       "router": {},
       "pushProjectId": "626733b7-9de8-401a-a86b-21820e0eddc7",
       "eas": {
-        "projectId": "626733b7-9de8-401a-a86b-21820e0eddc7"
+        "projectId": "c01ac606-f1a9-4469-99b4-75a2ae568b92"
       }
     },
-    "icon": "./assets/icon.png"
+    "icon": "./assets/icon.png",
+    "owner": "abhishekworks-team"
   }
 }

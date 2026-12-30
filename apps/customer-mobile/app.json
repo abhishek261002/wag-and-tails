@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Wag & Tails",
-    "slug": "wag-and-tails-customer",
+    "slug": "wag-and-tails",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -72,7 +72,7 @@
       "router": {},
       "pushProjectId": "7230b194-83fe-46f1-9550-9aaf695c08e0",
       "eas": {
-        "projectId": "7230b194-83fe-46f1-9550-9aaf695c08e0"
+        "projectId": "91a8f5a9-ecb0-4868-a511-377291c1c300"
       }
     },
     "web": {
