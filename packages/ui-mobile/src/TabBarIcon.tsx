@@ -25,7 +25,7 @@ export function TabBarIcon({ name, label, focused, open }: TabBarIconProps) {
         {focused && <View style={styles.pip} />}
         <Icon name={name} size={22} color={color} variant={focused ? 'fill' : 'stroke'} />
       </Animated.View>
-      <Text style={[styles.label, { color }, focused && styles.labelActive]} numberOfLines={1}>
+      <Text maxFontSizeMultiplier={1.15} style={[styles.label, { color }, focused && styles.labelActive]} numberOfLines={1}>
         {label}
       </Text>
     </View>

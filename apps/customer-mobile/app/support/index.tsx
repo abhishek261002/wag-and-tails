@@ -147,7 +147,7 @@ export default function SupportScreen() {
         )}
 
         {/* FAQs */}
-        <Text style={[styles.sectionTitle, { marginTop: spacing[6] }]}>Frequently Asked Questions</Text>
+        <Text style={[styles.sectionTitle, { marginTop: spacing[6], marginBottom: spacing[3] }]}>Frequently Asked Questions</Text>
         {FAQS.map((faq, i) => (
           <TouchableOpacity key={i} style={styles.faqCard} onPress={() => setExpanded(expanded === i ? null : i)} accessibilityRole="button">
             <View style={styles.faqHeader}>

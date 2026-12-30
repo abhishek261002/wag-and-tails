@@ -76,6 +76,12 @@ export default function PartnerLoginScreen() {
           </View>
 
           <Text style={styles.hint}>Already a Wag & Tails customer? You can use the same number here.</Text>
+          <Text style={styles.hint}>
+            By continuing, you agree to our{' '}
+            <Text style={styles.link} onPress={() => router.push('/account/terms' as any)}>Partner Terms</Text>
+            {' '}and{' '}
+            <Text style={styles.link} onPress={() => router.push('/legal/privacy' as any)}>Privacy Policy</Text>
+          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

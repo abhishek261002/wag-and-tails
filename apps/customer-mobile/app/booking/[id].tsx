@@ -3,6 +3,7 @@ import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking,
 } from 'react-native';
 import { router, useLocalSearchParams, useFocusEffect } from 'expo-router';
+import { missedTime, MISSED_LABEL } from '../../src/lib/missed';
 import { SafeAreaView } from '../../src/components/Screen';
 import { Button, Card, Badge, Icon, useElapsedSeconds, PageState, inr, paymentLabel, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
@@ -35,6 +36,11 @@ const STATUS_LABELS: Record<string, string> = {
   accepted: 'Partner Accepted',
   expired: 'Expired',
 };
+
+/** "partially_refunded" -> "Partially refunded". */
+const sentence = (v: unknown) => { const t = String(v ?? '').replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
+/** The customer moved it themselves: that line says "Rescheduled", not the status it went back to. */
+const movedNote = (note?: string | null) => !!note && note.startsWith('Rescheduled by the customer');
 
 // A job is under way (or about to be): its status and codes can change while this page is open.
 const UNDER_WAY = ['assigned', 'accepted', 'partner_on_the_way', 'arrived', 'in_progress'];
@@ -187,7 +193,8 @@ export default function BookingDetailScreen() {
   const isGrooming = booking.type === 'grooming';
   // The team gave it to one of their own groomers, who is not in the app: it is arranged, not still being looked for.
   const ownGroomer: string | null = booking.status === 'needs_partner' ? booking.deskGroomer ?? null : null;
-  const statusLabel = ownGroomer ? 'Groomer Assigned' : STATUS_LABELS[booking.status] ?? booking.status;
+  const missed = missedTime(booking);
+  const statusLabel = missed ? MISSED_LABEL : ownGroomer ? 'Groomer Assigned' : STATUS_LABELS[booking.status] ?? booking.status;
   const isCompleted = booking.status === 'completed';
   const isCancelled = booking.status === 'cancelled';
   const walkMinutes = booking.durationMinutes ?? 30;
@@ -228,6 +235,14 @@ export default function BookingDetailScreen() {
             />
           </View>
         </Card>
+
+        {missed && (
+          <View style={styles.payCard}>
+            <Text style={styles.payTitle}>We're sorry, nobody could take this booking in time</Text>
+            <Text style={styles.paySub}>You can cancel it below at no charge and book a new time, or message our team and we'll help you.</Text>
+            <Button variant="outline" onPress={() => router.push({ pathname: '/support', params: { bookingId: booking.id } } as any)} fullWidth>Contact our team</Button>
+          </View>
+        )}
 
         {/* A finished walk: the route the walker took, how far and how long. */}
         {!isGrooming && isCompleted && <WalkRouteCard bookingId={booking.id} />}
@@ -290,6 +305,18 @@ export default function BookingDetailScreen() {
           </View>
         )}
 
+        {/* Notifications and the Home strip open this page, so the live map has to be reachable from here. */}
+        {(booking.status === 'partner_on_the_way' || (!isGrooming && booking.status === 'in_progress')) && !booking.wpGroomer && (
+          <Button
+            onPress={() => router.push({ pathname: booking.status === 'in_progress' ? '/booking/walking/live' : '/booking/confirmed', params: { id } } as any)}
+            fullWidth
+            leftIcon={<Icon name="route" size={16} color={colors.white} />}
+            style={{ marginBottom: spacing[4] }}
+          >
+            {booking.status === 'in_progress' ? 'See the walk live' : `See where your ${partnerWord} is`}
+          </Button>
+        )}
+
         {/* The codes the customer reads out: start once the partner has arrived, end once the job is running. */}
         {booking.status === 'arrived' && !!booking.startOtp && (
           <CodeTile kind="start" code={booking.startOtp} hint={`Share this with your ${partnerWord} to start`} />
@@ -304,7 +331,7 @@ export default function BookingDetailScreen() {
         )}
 
         {/* Dispatch: the chosen partner's answer, or asking the customer to choose again */}
-        {searching && booking.dispatch?.mode === 'specific' && (
+        {searching && !missed && booking.dispatch?.mode === 'specific' && (
           <Card style={styles.statusCard}>
             {booking.dispatch.state === 'awaiting_partner' && (
               <Text style={styles.statusTitle}>
@@ -334,7 +361,7 @@ export default function BookingDetailScreen() {
             </View>
           </Card>
         )}
-        {searching && choosing && (
+        {searching && !missed && choosing && (
           <Card style={styles.statusCard}>
             <PartnerChoice
               type={isGrooming ? 'grooming' : 'walking'}
@@ -360,8 +387,8 @@ export default function BookingDetailScreen() {
 
         {/* Pet & Service */}
         <Section title="Pet & Service">
-          <Row label="Pet" value={`${booking.petName} · ${booking.petBreed}`} />
-          <Row label="Size" value={booking.petSize} />
+          <Row label="Pet" value={[...new Set([booking.petName, booking.petBreed].filter(Boolean))].join(' · ')} />
+          {!!booking.petSize && <Row label="Size" value={sentence(booking.petSize)} />}
           {isGrooming && <Row label="Package" value={booking.packageName ?? '—'} />}
           {!isGrooming && <Row label="Duration" value={`${booking.durationMinutes} min walk`} />}
           {booking.addOns?.length > 0 && (
@@ -425,9 +452,9 @@ export default function BookingDetailScreen() {
           )}
           {Number(booking.feesAmount ?? 0) > 0 && <Row label="Earlier cancellation charges" value={`+${inr(booking.feesAmount)}`} />}
           {/* A booking that was cancelled owes nothing, so it must not say "You pay the partner" or "pending". */}
-          <Row label={booking.paymentMethod === 'cash_after_service' && !['cancelled', 'expired', 'refunded'].includes(booking.status) ? 'You pay the partner' : 'Total'} value={`${inr(booking.total)}`} bold />
+          <Row label={booking.paymentMethod === 'cash_after_service' && !['cancelled', 'expired', 'refunded'].includes(booking.status) ? (booking.paymentStatus === 'paid' ? 'Paid to the partner' : 'You pay the partner') : 'Total'} value={`${inr(booking.total)}`} bold />
           <Row label="Payment" value={paymentLabel(booking.paymentMethod) || '—'} />
-          {!(['cancelled', 'expired'].includes(booking.status) && booking.paymentStatus === 'pending') && <Row label="Status" value={booking.paymentStatus ?? '—'} />}
+          {!(['cancelled', 'expired'].includes(booking.status) && booking.paymentStatus === 'pending') && <Row label="Status" value={booking.paymentStatus ? sentence(booking.paymentStatus) : '—'} />}
         </Section>
 
         {/* Status timeline */}
@@ -438,12 +465,12 @@ export default function BookingDetailScreen() {
                 <View style={styles.timelineDot} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.timelineStatus}>
-                    {STATUS_LABELS[h.status] ?? h.status}
+                    {movedNote(h.note) ? 'Rescheduled' : STATUS_LABELS[h.status] ?? h.status}
                   </Text>
                   <Text style={styles.timelineDate}>
                     {format(new Date(h.changedAt), 'd MMM, h:mm a')}
                   </Text>
-                  {h.note && <Text style={styles.timelineNote}>{h.note}</Text>}
+                  {h.note && !movedNote(h.note) && <Text style={styles.timelineNote}>{h.note}</Text>}
                 </View>
               </View>
             ))}

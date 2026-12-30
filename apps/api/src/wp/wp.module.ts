@@ -12,7 +12,7 @@ import { WpDeskService } from './wp-desk.service.js';
 import { WpStoreService } from './wp-store.service.js';
 import { WpController } from './wp.controller.js';
 import { WpConnectorController } from './wp-connector.controller.js';
-import { WpCustomerController } from './wp-customer.controller.js';
+import { WpCustomerController, WpPolicyController } from './wp-customer.controller.js';
 import { TrackController } from './track.controller.js';
 import { WpAccountController, WpAccountDeletionController } from './wp-account.controller.js';
 import { WpAccountService } from './wp-account.service.js';
@@ -23,7 +23,7 @@ import { WpAccountService } from './wp-account.service.js';
 @Module({
   imports: [RealtimeModule, NotificationsModule, RoutingModule],
   providers: [WpClientService, WpConfigSyncService, WpOutboxService, WpJobsService, WpIngestService, WpBookingsService, WpDeskService, WpStoreService, WpAccountService],
-  controllers: [WpController, WpConnectorController, WpCustomerController, TrackController, WpAccountController, WpAccountDeletionController],
+  controllers: [WpController, WpConnectorController, WpCustomerController, WpPolicyController, TrackController, WpAccountController, WpAccountDeletionController],
   exports: [WpClientService, WpConfigSyncService, WpOutboxService, WpJobsService, WpIngestService, WpBookingsService, WpStoreService],
 })
 export class WpModule {}

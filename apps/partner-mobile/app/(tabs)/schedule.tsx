@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { SafeAreaView } from '@wag/ui-mobile';
 import { Card, Badge, Icon, ListState, Loaded, Press, jobStatusLabel, useCached } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
+import { petTitle } from '../../src/lib/petTitle';
 import { wagApi } from '../../src/lib/api';
 import { format, isToday, isTomorrow, isYesterday, startOfDay } from 'date-fns';
 
@@ -93,7 +94,7 @@ export default function ScheduleScreen() {
                     <View style={styles.jobRow}>
                       <Icon name={job.type === 'grooming' ? 'scissors' : 'route'} size={18} color={colors.marigoldDark} />
                       <View style={styles.jobInfo}>
-                        <Text style={styles.jobPet}>{job.petName} · {job.petBreed}</Text>
+                        <Text style={styles.jobPet}>{petTitle(job.petName, job.petBreed)}</Text>
                         {job.scheduledAt && (
                           <Text style={styles.jobTime}>{format(new Date(job.scheduledAt), 'h:mm a')}</Text>
                         )}

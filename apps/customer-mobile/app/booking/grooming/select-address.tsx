@@ -87,7 +87,7 @@ export default function SelectAddressScreen() {
                 </View>
                 <Text style={styles.addrLine}>{addr.line1}</Text>
                 {addr.line2 && <Text style={styles.addrLine}>{addr.line2}</Text>}
-                <Text style={styles.addrCity}>{addr.city}, {addr.state} {addr.pincode}</Text>
+                <Text style={styles.addrCity}>{[addr.city, [addr.state, addr.pincode].filter(Boolean).join(' ')].filter(Boolean).join(', ')}</Text>
               </View>
               {isSelected && <Icon name="check" size={22} color={colors.success} />}
             </TouchableOpacity>

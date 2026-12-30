@@ -10,10 +10,10 @@ import { WheelPicker } from '../../src/components/WheelPicker';
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 const DAY_NAMES: Record<string, string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 
-// Hours can be set from 9:00 am to 7:00 pm (the website's booking day), in 5-minute steps. Everyone starts at
+// Hours can be set from 6:00 am to 8:00 pm (dog walks start at 6 am and end by 8 pm), in 5-minute steps. Everyone starts at
 // 9:00 am – 7:00 pm on all seven days, which is also what the server assumes for a partner who never saved hours.
-const FIRST_HOUR = 9;
-const LAST_HOUR = 19;
+const FIRST_HOUR = 6;
+const LAST_HOUR = 20;
 const MIN_MIN = FIRST_HOUR * 60;
 const MAX_MIN = LAST_HOUR * 60;
 const STEP = 5;
@@ -234,7 +234,7 @@ function TimeTab({ label, value, active, onPress }: { label: string; value: numb
 function TimeWheels({ label, value, onChange }: { label: string; value: number; onChange: (v: number) => void }) {
   const hour = Math.floor(value / 60);
   const minute = value % 60;
-  // 7:00 pm is the last time allowed, so nothing after "7 pm" can be picked.
+  // 8:00 pm is the last time allowed, so nothing after "8 pm" can be picked.
   const minutes = useMemo(() => (hour >= LAST_HOUR ? [MINUTE_ITEMS[0]!] : MINUTE_ITEMS), [hour]);
   const minuteIndex = Math.min(minutes.length - 1, Math.round(minute / STEP));
 

@@ -53,7 +53,7 @@ export function AvailableCoupons({ service, orderValue, appliedCode, onApply }: 
               <Text style={styles.offer}>{offerText(c)}{c.eligible && c.discount > 0 ? ` · you save ${inr(c.discount)}` : ''}</Text>
               {!!c.description && <Text style={styles.desc} numberOfLines={2}>{c.description}</Text>}
               <Text style={[styles.meta, !c.eligible && styles.reason]}>
-                {c.eligible ? `Valid till ${format(new Date(c.validUntil), 'd MMM yyyy')}` : c.reason}
+                {!c.eligible ? c.reason : new Date(c.validUntil).getFullYear() >= 2099 ? 'No expiry' : `Valid till ${format(new Date(c.validUntil), 'd MMM yyyy')}`}
               </Text>
             </View>
             <TouchableOpacity

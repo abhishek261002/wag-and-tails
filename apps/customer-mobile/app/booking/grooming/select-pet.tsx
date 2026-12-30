@@ -6,9 +6,10 @@ import { PetAvatar, Card, Icon, ListState, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
 import { wagApi, resolveMediaUrl } from '../../../src/lib/api';
 import { useBookingStore } from '../../../src/store/booking.store';
-import { loadBookingConfig } from '../../../src/lib/website';
+import { loadBookingConfig, useBookingConfig } from '../../../src/lib/website';
 import { useCached } from '../../../src/lib/cached';
-import { warmPackages } from '../../../src/lib/groomingSteps';
+import { StepBar } from '../../../src/components/StepBar';
+import { groomingSteps, warmPackages } from '../../../src/lib/groomingSteps';
 import type { Pet } from '@wag/shared-types';
 import { goBack } from '../../../src/lib/nav';
 
@@ -20,7 +21,7 @@ export default function SelectPetScreen() {
   const { updateGroomingDraft } = useBookingStore();
 
   // Which steps follow depends on the website's set-up: have it ready before a pet is tapped.
-  useEffect(() => { loadBookingConfig().catch(() => {}); }, []);
+  const setup = useBookingConfig();
 
   // Auto-advance if petId pre-selected
   // Once only: coming back to this screen must not jump forward again.
@@ -58,14 +59,14 @@ export default function SelectPetScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => goBack()}>
+        <TouchableOpacity onPress={() => goBack()} accessibilityLabel="Go back">
           <BackArrow />
         </TouchableOpacity>
         <Text style={styles.title}>Select a pet</Text>
         <View style={{ width: 50 }} />
       </View>
 
-      <StepIndicator step={1} total={9} />
+      <StepBar steps={groomingSteps(setup?.connected ?? true)} step={1} />
 
       <FlatList
         data={pets ?? []}
@@ -108,23 +109,6 @@ export default function SelectPetScreen() {
     </SafeAreaView>
   );
 }
-
-function StepIndicator({ step, total }: { step: number; total: number }) {
-  return (
-    <View style={indStyles.container}>
-      {Array(total).fill(null).map((_, i) => (
-        <View key={i} style={[indStyles.dot, i < step ? indStyles.active : i === step - 1 ? indStyles.current : null]} />
-      ))}
-    </View>
-  );
-}
-
-const indStyles = StyleSheet.create({
-  container: { flexDirection: 'row', gap: 4, paddingHorizontal: spacing[5], marginBottom: spacing[4] },
-  dot: { flex: 1, height: 3, borderRadius: 2, backgroundColor: colors.borderLight },
-  active: { backgroundColor: colors.brandBrown },
-  current: { backgroundColor: colors.marigold },
-});
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.canvas },

@@ -159,7 +159,7 @@ export default function StoreScreen() {
 
   // The first slide is the client's own words; the others open part of the store and hide when that part is empty.
   const slides = useMemo<StoreSlide[]>(() => [
-    { key: 'brand', title: 'Made in India,\nmade for Indian coats', text: 'Formulated for monsoon damp, hard water and tick season.', chip: 'Free delivery over ₹999' },
+    { key: 'brand', title: 'Made in India,\nmade for Indian coats', text: 'Formulated for monsoon damp, hard water and tick season.', chip: 'Free delivery' },
     ...(best.length ? [{
       key: 'best', tone: 'cream' as const, title: 'Our\nbestsellers', text: 'What other pet parents keep buying.',
       chip: 'Shop bestsellers', imageUrl: best[0].imageUrls?.[0], onPress: () => show({ best: true }),

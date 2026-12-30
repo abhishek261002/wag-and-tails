@@ -147,7 +147,7 @@ const styles = StyleSheet.create({
     // Two lines kept for both tabs, so switching between them moves nothing.
     color: colors.textMuted, marginBottom: spacing[5], lineHeight: 21, minHeight: 42,
   },
-  phoneRow: { flexDirection: 'row', alignItems: 'center', gap: spacing[2], marginBottom: spacing[5] },
+  phoneRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing[2], marginBottom: spacing[5] },
   countryCode: {
     height: 52, paddingHorizontal: spacing[3], borderRadius: radii.md,
     borderWidth: 1.5, borderColor: colors.borderLight,

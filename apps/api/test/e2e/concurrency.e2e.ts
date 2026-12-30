@@ -147,7 +147,20 @@ describe('the last slot', () => {
     expect(res.s).toBe(200);
     const slotAt: string = res.b[res.b.length - 1];
     const capacity = Number(sql(`select capacity from wp_cities where id='lucknow'`));
-    const rs = await Promise.all(Array.from({ length: capacity + 3 }, () => api(cust, 'POST', '/bookings/grooming', { petId, packageId: pkgId, scheduledAt: slotAt, addressId: addrId, paymentMethod: 'cash_after_service' })));
+    // Different people: the same customer asking for the same thing again is a double tap and gets the booking they already have.
+    const people: { token: string; petId: string; addrId: string }[] = [];
+    for (let i = 0; i < capacity + 3; i++) {
+      const phone = `+91912340006${i}`;
+      sql(`insert into users(phone,role,updated_at) select '${phone}','customer',now() where not exists (select 1 from users where phone='${phone}' and role='customer')`);
+      const token = await otpLogin(phone);
+      const id = userId(phone);
+      const pet = sql(`select id from pets where customer_id='${id}' and is_active limit 1`)
+        || (await api(token, 'POST', '/pets', { species: 'dog', name: `Racer ${i}`, breed: 'Beagle', sex: 'male', coatType: 'short', isNeutered: true })).b.id;
+      const addr = sql(`select id from addresses where user_id='${id}' limit 1`)
+        || sql(`insert into addresses(user_id,label,line1,city,state,pincode,lat,lng,updated_at) values ('${id}','Audit','12 Hazratganj','Lucknow','UP','226001',26.85,80.94,now()) returning id`).split('\n')[0]!;
+      people.push({ token, petId: pet, addrId: addr });
+    }
+    const rs = await Promise.all(people.map((p) => api(p.token, 'POST', '/bookings/grooming', { petId: p.petId, packageId: pkgId, scheduledAt: slotAt, addressId: p.addrId, paymentMethod: 'cash_after_service' })));
     const ok = rs.filter((r) => r.s === 201);
     const taken = rs.filter((r) => r.s === 409 && r.b.code === 'SLOT_TAKEN');
     expect(ok.length).toBeGreaterThanOrEqual(1);
@@ -160,7 +173,7 @@ describe('the last slot', () => {
     // the website's calendar now shows the slot as full
     const after = await api(cust, 'GET', `/grooming/slots?packageId=${pkgId}&date=${day}&addressId=${addrId}`);
     if (ok.length === capacity) expect(after.b).not.toContain(slotAt);
-    for (const r of ok) await api(cust, 'PATCH', `/bookings/${r.b.id}/cancel`, { reason: 'audit cleanup' });
+    for (const [i, r] of rs.entries()) if (r.s === 201) await api(people[i]!.token, 'PATCH', `/bookings/${r.b.id}/cancel`, { reason: 'audit cleanup' });
   });
 
   it('a website customer and an app customer cannot both get the last place', async () => {
@@ -183,6 +196,32 @@ describe('the last slot', () => {
     expect(booked).toBe(capacity - 1 + Number(appOk) + Number(webOk)); // one place was left: exactly one of them got it
     expect(Number(appOk) + Number(webOk)).toBe(1);
     if (appOk && app.status === 'fulfilled') await api(cust, 'PATCH', `/bookings/${app.value.b.id}/cancel`, { reason: 'audit cleanup' });
+  });
+});
+
+describe('the same customer taps the last button twice', () => {
+  it('a groom: one booking, and both taps are told it worked', async () => {
+    const day = istDate(5);
+    const slotAt: string = (await api(cust, 'GET', `/grooming/slots?packageId=${pkgId}&date=${day}&addressId=${addrId}`)).b[1];
+    const body = { petId, packageId: pkgId, scheduledAt: slotAt, addressId: addrId, paymentMethod: 'cash_after_service' };
+    const rs = await Promise.all([1, 2, 3].map(() => api(cust, 'POST', '/bookings/grooming', body)));
+    expect(rs.map((r) => r.s)).toEqual([201, 201, 201]);
+    expect(new Set(rs.map((r) => r.b.id)).size).toBe(1);
+    await api(cust, 'PATCH', `/bookings/${rs[0]!.b.id}/cancel`, { reason: 'audit cleanup' });
+    // Cancelled, then booked again on purpose: that is a new booking, not the cancelled one handed back.
+    const again = await api(cust, 'POST', '/bookings/grooming', body);
+    expect(again.s).toBe(201);
+    expect(again.b.id).not.toBe(rs[0]!.b.id);
+    await api(cust, 'PATCH', `/bookings/${again.b.id}/cancel`, { reason: 'audit cleanup' });
+  });
+
+  it('a walk: one booking', async () => {
+    const at = new Date(`${istDate(3)}T11:00:00+05:30`).toISOString();
+    const body = { petId, durationMinutes: 30, scheduleNow: false, scheduledAt: at, addressId: addrId, paymentMethod: 'cash_after_service' };
+    const rs = await Promise.all([1, 2].map(() => api(cust, 'POST', '/bookings/walking', body)));
+    expect(rs.map((r) => r.s)).toEqual([201, 201]);
+    expect(rs[0]!.b.id).toBe(rs[1]!.b.id);
+    await api(cust, 'PATCH', `/bookings/${rs[0]!.b.id}/cancel`, { reason: 'audit cleanup' });
   });
 });
 

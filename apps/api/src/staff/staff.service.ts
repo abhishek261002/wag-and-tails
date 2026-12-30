@@ -1,3 +1,4 @@
+import { addressText } from '../common/address-text.js';
 import { whilePartnerFree } from '../bookings/partner-schedule.js';
 import { Injectable, NotFoundException, UnprocessableEntityException, BadRequestException } from '@nestjs/common';
 import { CommissionService } from '../commission/commission.service.js';
@@ -122,7 +123,7 @@ export class StaffService {
         durationMinutes: data.durationMinutes ?? null,
         scheduledAt: new Date(data.scheduledAt),
         addressId: data.addressId,
-        addressLine: `${address.line1}, ${address.city}`,
+        addressLine: addressText(address),
         channel: data.channel as BookingChannel,
         notes: data.notes ?? null,
         subtotal,

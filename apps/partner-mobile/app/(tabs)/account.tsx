@@ -86,6 +86,7 @@ export default function PartnerAccountScreen() {
         <MenuSection title="Support">
           <RowItem icon="help" title="Help & Support" onPress={() => router.push('/account/support' as any)} />
           <RowItem icon="doc" title="Terms of Service" onPress={() => router.push('/account/terms' as any)} />
+          <RowItem icon="shield" title="Privacy policy" onPress={() => router.push('/legal/privacy' as any)} />
           <RowItem icon="close" title="Delete my account" onPress={askToDeleteAccount} />
         </MenuSection>
 

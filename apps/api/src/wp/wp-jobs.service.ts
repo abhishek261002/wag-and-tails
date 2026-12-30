@@ -310,11 +310,14 @@ export class WpJobsService {
     }
     this.realtime.emitToUser(partnerId, 'job:removed', { bookingId });
     this.realtime.emitToBooking(bookingId, 'booking:status_changed', { bookingId, status: 'needs_partner', updatedAt: new Date().toISOString() });
-    await this.notifications.sendPush(partnerId, {
-      title: 'Job removed',
-      body: `${b.petName}'s job is no longer yours (${note}).`,
-      data: { type: 'job:removed', bookingId },
-    }).catch(() => {});
+    // A partner who gave the job back themselves has just been told so on screen.
+    if (flag !== 'released') {
+      await this.notifications.sendPush(partnerId, {
+        title: 'Job removed',
+        body: `${b.petName}'s job is no longer yours (${note}).`,
+        data: { type: 'job:removed', bookingId },
+      }).catch(() => {});
+    }
     // A website customer cannot answer in the app, so the desk phones them. When the desk had hand-picked this groomer, say so:
     // the customer may have been promised that person.
     let deskNote = note;

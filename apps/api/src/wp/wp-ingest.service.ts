@@ -1,3 +1,4 @@
+import { addressText } from '../common/address-text.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { Cron } from '@nestjs/schedule';
@@ -258,7 +259,7 @@ export class WpIngestService {
           packagePrice: num(rec.subtotal) || num(rec.total),
           scheduledAt,
           addressId: address.id,
-          addressLine: `${address.line1}, ${address.city}`,
+          addressLine: addressText(address),
           subtotal: num(rec.subtotal) || num(rec.total) + discount,
           discount,
           total: num(rec.total),
@@ -413,7 +414,7 @@ export class WpIngestService {
       const city = rec.city ? await this.prisma.wpCity.findUnique({ where: { id: rec.city } }) : null;
       const addr = await this.ensureAddress(b.customerId, rec, city?.name ?? rec.city ?? '');
       data.address = { connect: { id: addr.id } };
-      data.addressLine = `${addr.line1}, ${addr.city}`;
+      data.addressLine = addressText(addr);
       changes.push('address');
     }
 

@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Linking, TextInput, KeyboardAvoidingView, Keyboard } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from '@wag/ui-mobile';
 import { Button, Card, SlideToComplete, LiveMapView, Icon, useElapsedSeconds, inr, PageState, BackArrow, Photo, peekCached, putCached } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
+import { petTitle } from '../../src/lib/petTitle';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import { CollectPaymentCard } from '../../src/components/CollectPaymentCard';
 import * as ImagePicker from 'expo-image-picker';
@@ -86,6 +87,13 @@ export default function JobDetailScreen() {
     AsyncStorage.setItem(draftKey, JSON.stringify({ checked: [...checked], afterPhotos, doorPhoto })).catch(() => {});
   }, [draftKey, draftLoaded, checked, afterPhotos, doorPhoto]);
 
+  // Coming back from the directions page, where "I've arrived" is also pressed: show the next step at once.
+  const seen = useRef(false);
+  useFocusEffect(useCallback(() => {
+    if (seen.current) load();
+    seen.current = true;
+  }, [load]));
+
   // The desk can move the booking, change its price or take it back at any time: refresh while the job is open.
   useEffect(() => {
     const live = booking && ['assigned', 'accepted', 'partner_on_the_way', 'arrived', 'in_progress'].includes(booking.status);
@@ -109,6 +117,9 @@ export default function JobDetailScreen() {
     }
   };
 
+  // Opening the list of reasons scrolls to it, so its button is never hidden below the screen.
+  const scroller = useRef<ScrollView>(null);
+  const problemOpened = useRef(false);
   const submitProblem = async () => {
     if (!id || !problem) return;
     const note = reason.trim();
@@ -380,7 +391,15 @@ export default function JobDetailScreen() {
         <View style={{ width: 50 }} />
       </View>
 
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        ref={scroller}
+        onContentSizeChange={() => {
+          if (!problemOpened.current) return;
+          problemOpened.current = false;
+          scroller.current?.scrollToEnd({ animated: true });
+        }}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {booking.reconfirmBy && ['assigned', 'accepted'].includes(status) ? (
           <View style={styles.reconfirm}>
             <Text style={styles.reconfirmTitle}>This booking was moved</Text>
@@ -390,7 +409,7 @@ export default function JobDetailScreen() {
             </Text>
             <View style={{ flexDirection: 'row', gap: spacing[2], marginTop: spacing[3] }}>
               <View style={{ flex: 1 }}><Button onPress={confirmTime} loading={reporting} fullWidth>I can do it</Button></View>
-              <View style={{ flex: 1 }}><Button variant="outline" onPress={() => { setProblem('release'); setReason('Cannot make the new time'); }} fullWidth>I can't</Button></View>
+              <View style={{ flex: 1 }}><Button variant="outline" onPress={() => { problemOpened.current = true; setProblem('release'); setReason('Cannot make the new time'); }} fullWidth>I can't</Button></View>
             </View>
           </View>
         ) : null}
@@ -430,11 +449,13 @@ export default function JobDetailScreen() {
               <Text style={[styles.careNoteText, !/^calm/i.test(booking.petAggression) && { color: colors.error }]}>{booking.petAggression}</Text>
             </View>
           ) : null}
-          <InfoRow label="Pet" value={`${booking.petName} — ${booking.petSpecies === 'cat' ? 'Cat' : 'Dog'}, ${booking.petBreed}`} />
-          <InfoRow label="Size" value={booking.petSize} />
+          <InfoRow label="When" value={booking.scheduledAt ? new Date(booking.scheduledAt).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'Now'} />
+          {!!booking.durationMinutes && <InfoRow label="Time needed" value={`${booking.durationMinutes} min`} />}
+          <InfoRow label="Pet" value={petTitle(booking.petName, booking.petSpecies === 'cat' ? 'Cat' : 'Dog', booking.petBreed)} />
+          <InfoRow label="Size" value={capital(booking.petSize)} />
           {booking.pet?.weightKg && <InfoRow label="Weight" value={`${booking.pet.weightKg} kg`} />}
-          {booking.pet?.coatType && <InfoRow label="Coat" value={booking.pet.coatType} />}
-          {booking.pet?.isNeutered !== undefined && <InfoRow label="Neutered" value={booking.pet.isNeutered ? 'Yes' : 'No'} />}
+          {booking.pet?.coatType && <InfoRow label="Coat" value={capital(booking.pet.coatType)} />}
+          {booking.pet?.isNeutered !== undefined && <InfoRow label={booking.pet.sex === 'female' ? 'Spayed' : 'Neutered'} value={booking.pet.isNeutered ? 'Yes' : 'No'} />}
 
           {/* Care notes — prominently shown */}
           {booking.petCareNotes && (
@@ -623,7 +644,7 @@ export default function JobDetailScreen() {
                 </TouchableOpacity>
               </View>
               <Text style={[styles.otpTitle, { marginTop: spacing[4] }]}>2. Ask the customer for their code</Text>
-              <Text style={styles.otpSubtitle}>They see a 4-digit code once you're assigned. Enter it to start.</Text>
+              <Text style={styles.otpSubtitle}>Now that you've arrived, their booking shows a 4-digit code. Enter it to start.</Text>
               <TextInput
                 style={styles.otpInput}
                 value={otpInput}
@@ -735,12 +756,12 @@ export default function JobDetailScreen() {
                         <Button variant="outline" onPress={() => Linking.openURL(SUPPORT_CONTACT.phoneUrl)} fullWidth>Call the team to give it back</Button>
                       </View>
                     ) : (
-                      <Button variant="outline" onPress={() => { setProblem('release'); setReasonCode(''); setReason(''); }} fullWidth>I can't do this job</Button>
+                      <Button variant="outline" onPress={() => { problemOpened.current = true; setProblem('release'); setReasonCode(''); setReason(''); }} fullWidth>I can't do this job</Button>
                     )
                   )}
                   {status === 'arrived' && <DoorSteps info={info} photo={!!doorPhoto} busy={reporting} onCallCustomer={callCustomer} onPhoto={takeDoorPhoto} onCallTeam={callTeam} onReport={reportNoShow} />}
                   {['arrived', 'in_progress'].includes(status) && (
-                    <Button variant="outline" onPress={() => { setProblem('stop'); setReasonCode(''); setReason(''); }} fullWidth>Stop the job</Button>
+                    <Button variant="outline" onPress={() => { problemOpened.current = true; setProblem('stop'); setReasonCode(''); setReason(''); }} fullWidth>Stop the job</Button>
                   )}
                 </View>
               )}
@@ -832,6 +853,8 @@ function JobPayout({ booking }: { booking: any }) {
     </>
   );
 }
+
+const capital = (v?: string | null) => { const t = String(v ?? '').replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
 
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (

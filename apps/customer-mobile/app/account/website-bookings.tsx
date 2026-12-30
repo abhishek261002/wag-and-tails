@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity } from 'react-native';
 import { Skeleton, inr, BackArrow } from '@wag/ui-mobile';
+import { format } from 'date-fns';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from '../../src/components/Screen';
 import { colors, spacing, radii } from '@wag/design-tokens';
@@ -9,6 +10,9 @@ import { wagApi } from '../../src/lib/api';
 import { goBack } from '../../src/lib/nav';
 import { errorMessage } from '../../src/lib/website';
 import { useRemembered } from '../../src/lib/cached';
+
+/** The website sends "2026-12-31". */
+const niceDate = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? format(new Date(`${d}T00:00:00`), 'EEE, d MMM yyyy') : d);
 
 // Bookings made on wagandtails.in or by phone with the same mobile number (one identity, ground rule 4).
 export default function WebsiteBookingsScreen() {
@@ -51,7 +55,7 @@ export default function WebsiteBookingsScreen() {
                 <Text style={styles.pkg}>{b.package}</Text>
                 <Text style={[styles.status, b.status === 'Cancelled' && { color: colors.error }, b.status === 'Completed' && { color: colors.success }]}>{b.status}</Text>
               </View>
-              <Text style={styles.meta}>{b.date} · {b.slot}</Text>
+              <Text style={styles.meta}>{niceDate(b.date)} · {b.slot}</Text>
               {b.pet ? <Text style={styles.meta}>{b.pet}</Text> : null}
               <Text style={styles.meta}>{inr(b.total)}{b.payMode ? ` · ${b.payMode}` : ''} · {b.source} · {b.ref}{b.groomer ? ` · ${b.groomer}` : ''}</Text>
             </TouchableOpacity>

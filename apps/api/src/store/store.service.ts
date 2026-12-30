@@ -1,3 +1,4 @@
+import { addressText } from '../common/address-text.js';
 import type { Prisma } from '@prisma/client';
 import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -5,6 +6,7 @@ import { CouponsService } from '../coupons/coupons.service.js';
 import { WpStoreService } from '../wp/wp-store.service.js';
 import { PET_SIZES, comboWhere, petWhere, searchWhere, sizeWhere } from './store-filters.js';
 import { offerFromAppCoupon, type StoreCouponOffer } from './coupon-offers.js';
+import { oneAtATime, REPEAT_MS } from '../common/one-at-a-time.js';
 
 // When the website is connected (WP_CONNECTOR_*), the store is the website's WooCommerce shop: the products here are
 // a copy of it (wp-store.service), and quotes, coupons and orders are made by WooCommerce. Without the connection the
@@ -250,6 +252,20 @@ export class StoreService {
   }
 
   async checkout(userId: string, addressId: string, paymentMethod: string, couponCode?: string, role = 'customer', expectedTotal?: number) {
+    return oneAtATime(`order:${userId}`, async () => {
+      // The first tap's order has emptied the cart: a second tap gets that order back, not "Cart is empty".
+      if ((await this.getOrCreateCart(userId)).items.length === 0) {
+        const again = await this.prisma.storeOrder.findFirst({
+          where: { userId, addressId, status: 'placed', createdAt: { gt: new Date(Date.now() - REPEAT_MS) } },
+          include: { items: true }, orderBy: { createdAt: 'desc' },
+        });
+        if (again) return again;
+      }
+      return this.placeOrder(userId, addressId, paymentMethod, couponCode, role, expectedTotal);
+    });
+  }
+
+  private async placeOrder(userId: string, addressId: string, paymentMethod: string, couponCode?: string, role = 'customer', expectedTotal?: number) {
     if (this.wpStore.enabled) {
       return this.wpStore.placeOrder(userId, role, addressId, paymentMethod, couponCode, expectedTotal);
     }
@@ -282,7 +298,7 @@ export class StoreService {
         customerName: user.profile ? `${user.profile.firstName} ${user.profile.lastName}` : 'Customer',
         customerPhone: user.phone,
         addressId,
-        addressLine: `${address.line1}, ${address.city}`,
+        addressLine: addressText(address),
         subtotal: cart.subtotal,
         discount,
         shippingFee: 0,

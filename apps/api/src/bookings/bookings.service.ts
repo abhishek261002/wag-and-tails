@@ -31,6 +31,8 @@ import { CancelMoneyService, type FeeKind } from '../policy/cancel-money.service
 import { busyPartners, clock, gapMinutesFor, heldJobs, nextFree, spanOf, tooClose, whilePartnerFree, type JobTimes } from './partner-schedule.js';
 import { walkTimeLocked } from '../wp/walk-blocks.js';
 import { buildCancelQuote, cancelRecordText, decideCancel, CLOSED_STATUSES, type CancelFacts } from '../policy/cancel-quote.js';
+import { addressText } from '../common/address-text.js';
+import { oneAtATime, REPEAT_MS } from '../common/one-at-a-time.js';
 
 // App customers may move a booking themselves up to this many hours before it (set in the website's admin panel under
 // "Cancellations and refunds", or APP_SELF_SERVICE_CUTOFF_HOURS). Cancelling has its own rule: see policy/cancel-quote.ts.
@@ -496,7 +498,31 @@ export class BookingsService {
     return at;
   }
 
-  async createGroomingBooking(customerId: string, data: {
+  /** The same booking asked for twice within seconds (a double tap): the one already made, instead of a second or an error. */
+  private repeatOf(customerId: string, same: Prisma.BookingWhereInput) {
+    return this.prisma.booking.findFirst({
+      where: {
+        customerId, channel: 'app', createdAt: { gt: new Date(Date.now() - REPEAT_MS) },
+        status: { notIn: ['completed', 'cancelled', 'refunded', 'expired'] }, ...same,
+      },
+      include: { addOns: { include: { addOn: true } }, pet: true },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async createGroomingBooking(customerId: string, data: Parameters<BookingsService['newGroomingBooking']>[1]) {
+    return oneAtATime(`book:${customerId}`, async () => {
+      const at = new Date(data.scheduledAt);
+      const again = isNaN(at.getTime()) ? null : await this.repeatOf(customerId, {
+        type: 'grooming', petId: data.petId, packageId: data.packageId, addressId: data.addressId, scheduledAt: at,
+        couponCode: data.couponCode ? { equals: data.couponCode, mode: 'insensitive' } : null,
+        paymentMethod: data.paymentMethod as PaymentMethod,
+      });
+      return again ?? this.newGroomingBooking(customerId, data);
+    });
+  }
+
+  private async newGroomingBooking(customerId: string, data: {
     petId: string; packageId: string; addOnIds?: string[];
     scheduledAt: string; addressId: string; notes?: string;
     couponCode?: string; paymentMethod: string; channel?: string;
@@ -579,7 +605,7 @@ export class BookingsService {
         packagePrice: pkg.price,
         scheduledAt,
         addressId: data.addressId,
-        addressLine: `${address.line1}, ${address.city}`,
+        addressLine: addressText(address),
         channel: (data.channel ?? 'app') as BookingChannel,
         notes: data.notes ?? null,
         subtotal,
@@ -603,7 +629,18 @@ export class BookingsService {
     return booking;
   }
 
-  async createWalkingBooking(customerId: string, data: {
+  async createWalkingBooking(customerId: string, data: Parameters<BookingsService['newWalkingBooking']>[1]) {
+    return oneAtATime(`book:${customerId}`, async () => {
+      const at = data.scheduleNow ? null : new Date(data.scheduledAt ?? NaN);
+      const again = at && isNaN(at.getTime()) ? null : await this.repeatOf(customerId, {
+        type: 'walking', petId: data.petId, durationMinutes: data.durationMinutes, addressId: data.addressId,
+        ...(at ? { scheduledAt: at, status: 'confirmed' } : { status: 'searching_partner', scheduledAt: { lte: new Date() } }),
+      });
+      return again ?? this.newWalkingBooking(customerId, data);
+    });
+  }
+
+  private async newWalkingBooking(customerId: string, data: {
     petId: string; durationMinutes: number; scheduleNow: boolean;
     scheduledAt?: string; addressId: string; couponCode?: string; paymentMethod: string;
     assignmentMode?: string; requestedPartnerId?: string;
@@ -673,7 +710,7 @@ export class BookingsService {
         durationMinutes: data.durationMinutes,
         scheduledAt: walkAt,
         addressId: data.addressId,
-        addressLine: `${address.line1}, ${address.city}`,
+        addressLine: addressText(address),
         channel: 'app' as BookingChannel,
         subtotal,
         discount,
@@ -1025,7 +1062,7 @@ export class BookingsService {
     const id = randomUUID();
     const payOnline = data.paymentMethod !== 'cash_after_service';
     const name = user.profile ? `${user.profile.firstName} ${user.profile.lastName}`.trim() : 'App customer';
-    const addressText = [address.line1, address.line2, address.city].filter(Boolean).join(', ');
+    const siteAddress = [address.line1, address.line2, address.city].filter(Boolean).join(', ');
 
     // Charges from earlier cancellations are added to this bill as their own lines.
     const feeLines = await this.money.owedLines(customerId);
@@ -1035,7 +1072,7 @@ export class BookingsService {
     const rec = await this.wpBookings.reserve({
       jobId: id, cityId: city.id, pkgWpId: pkg.wpId, petType: pet.species === 'cat' ? 'Cat' : 'Dog', petName: pet.name, breed: pet.breed,
       gender: pet.sex === 'female' ? 'Female' : 'Male', age: ageText(pet.dateOfBirth), aggression: pet.temperament,
-      name: name.length >= 2 ? name : 'App customer', email: user.email, phone: user.phone, address: addressText, pincode: String(address.pincode),
+      name: name.length >= 2 ? name : 'App customer', email: user.email, phone: user.phone, address: siteAddress, pincode: String(address.pincode),
       lat: address.lat, lng: address.lng, scheduledAt, coupon: data.couponCode ?? null, usePts: !!data.usePoints,
       notes: [data.notes, careNote?.note].filter(Boolean).join(' · ') || null,
       extras: [...addOns.map((a) => ({ name: a.name, price: Number(a.price) })), ...feeLines.map((f) => ({ name: f.label, price: f.price }))], payOnline,
@@ -1060,7 +1097,7 @@ export class BookingsService {
           packageId: pkg.id, packageName: pkg.name, packagePrice: Number(rec.subtotal ?? pkg.price) - addOns.reduce((s, a) => s + Number(a.price), 0) - feesTotal,
           scheduledAt,
           addressId: address.id,
-          addressLine: `${address.line1}, ${address.city}`,
+          addressLine: addressText(address),
           channel: 'app' as BookingChannel,
           notes: data.notes ?? null,
           subtotal: Number(rec.subtotal ?? 0) - feesTotal,

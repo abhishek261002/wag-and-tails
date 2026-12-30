@@ -18,13 +18,13 @@ export default function PrivacyScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.updated}>Last updated: 20 December 2026</Text>
         <Text style={styles.heading}>1. Data We Collect</Text>
-        <Text style={styles.body}>We collect your name, phone number, email, pet information, location (for walk tracking), and payment details to provide our services.</Text>
+        <Text style={styles.body}>We collect your name, phone number, email, pet information, address and location (to find your home), and payment details to provide our services.</Text>
         <Text style={styles.heading}>2. How We Use Your Data</Text>
         <Text style={styles.body}>We use your data to book and manage services, match you with partners, process payments, and improve our platform. We do not sell your data to third parties.</Text>
         <Text style={styles.heading}>3. Pet Care Notes</Text>
         <Text style={styles.body}>Pet care notes you add are shared with assigned groomers, walkers, and support staff to ensure the best care for your pet.</Text>
         <Text style={styles.heading}>4. Location Data</Text>
-        <Text style={styles.body}>Location is used only during active walk sessions for live tracking. Background location access is not used by the customer app.</Text>
+        <Text style={styles.body}>Your phone's location is used only while the app is open, to help you fill in your address and show it on the map. The live map during a visit shows the partner's location, not yours. The customer app never uses your location in the background.</Text>
         <Text style={styles.heading}>5. Data Retention</Text>
         <Text style={styles.body}>We retain your account data for as long as your account is active. You can delete it yourself in Account, Delete my account, or on wagandtails.in. Your personal details are then removed straight away. Records of past bookings, orders and payments are kept for as long as tax law requires.</Text>
         <Text style={styles.heading}>6. Security</Text>

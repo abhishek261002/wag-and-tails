@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, RefreshControl, ActivityIndicator, Pressable } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
+import { missedTime, MISSED_LABEL } from '../../src/lib/missed';
 import { SafeAreaView } from '../../src/components/Screen';
 import { format, isToday, isTomorrow } from 'date-fns';
 import { PetAvatar, Icon, inr, Loaded, LiveDot, Press, Skeleton } from '@wag/ui-mobile';
@@ -199,7 +200,7 @@ export default function BookingsScreen() {
         }
         ListFooterComponent={loadingMore ? <ActivityIndicator style={{ marginVertical: spacing[4] }} color={colors.brandBrown} /> : null}
         renderItem={({ item: b }) => {
-          const pill = (b.deskGroomer && b.status === 'needs_partner' ? STATUS_PILL['assigned'] : STATUS_PILL[b.status]) ?? { label: String(b.status).replace(/_/g, ' '), tone: 'tan' as const };
+          const pill = missedTime(b) ? { label: MISSED_LABEL, tone: 'tan' as const } : (b.deskGroomer && b.status === 'needs_partner' ? STATUS_PILL['assigned'] : STATUS_PILL[b.status]) ?? { label: String(b.status).replace(/_/g, ' '), tone: 'tan' as const };
           const live = b.status === 'partner_on_the_way';
           const service = b.type === 'grooming' ? b.packageName ?? 'Grooming' : `${b.durationMinutes ?? 30} min walk`;
           return (

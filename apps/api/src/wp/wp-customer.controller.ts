@@ -13,6 +13,17 @@ import { partnerOfferFor } from '../commission/queries.js';
 
 // Customer app (A1, B8): booking setup from the website, a price quote, points, website booking history, complaints.
 
+/** No sign-in: the sign-in page links to it before anyone has an account. */
+@ApiTags('website')
+@Controller()
+export class WpPolicyController {
+  /** The cancellation policy in plain words, from the numbers the client set in the website panel. */
+  @Get('config/cancellation-policy')
+  cancellationPolicy() {
+    return cancellationPolicyText();
+  }
+}
+
 @ApiTags('website')
 @ApiBearerAuth()
 @UseGuards(AuthGuard('jwt'), RolesGuard)
@@ -32,13 +43,6 @@ export class WpCustomerController {
   async myFees(@CurrentUser() user: { sub: string }) {
     const lines = await this.money.owedLines(user.sub);
     return { lines, total: lines.reduce((s, l) => s + l.price, 0), mustPayOnline: await this.money.mustPayOnline(user.sub) };
-  }
-
-  /** The cancellation policy in plain words, from the numbers the client set in the website panel. */
-  @Get('config/cancellation-policy')
-  @Roles('customer')
-  cancellationPolicy() {
-    return cancellationPolicyText();
   }
 
   /** What the booking screens need from the website: cities, walking switch, points rules, cut-off. */

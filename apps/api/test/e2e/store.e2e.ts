@@ -161,13 +161,16 @@ describe('placing orders', () => {
     await clearCart(cust);
     await addToCart(cust, appProduct(simple.id), appVariant(simple.id), 2);
     const quote = (await api(cust, 'POST', '/store/quote', { addressId })).b;
-    const o = await api(cust, 'POST', '/store/orders', { addressId, paymentMethod: 'cod', expectedTotal: quote.total });
-    expect(o.s).toBeLessThan(300);
-    expect(o.b.orderNumber).toMatch(/^WC\d+$/);
-    expect(Number(o.b.total)).toBe(quote.total);
-    expect(o.b.wcOrderId).toBeGreaterThan(0);
-    orders.push(o.b.wcOrderId);
-    const w = wcOrder(o.b.wcOrderId);
+    // "Place order" tapped twice: one order, and both taps get it
+    const [o, twice] = await Promise.all([1, 2].map(() => api(cust, 'POST', '/store/orders', { addressId, paymentMethod: 'cod', expectedTotal: quote.total })));
+    expect(o!.s).toBeLessThan(300);
+    expect(twice!.s).toBeLessThan(300);
+    expect(twice!.b.orderNumber).toBe(o!.b.orderNumber);
+    expect(o!.b.orderNumber).toMatch(/^WC\d+$/);
+    expect(Number(o!.b.total)).toBe(quote.total);
+    expect(o!.b.wcOrderId).toBeGreaterThan(0);
+    orders.push(o!.b.wcOrderId);
+    const w = wcOrder(o!.b.wcOrderId);
     expect(w.status).toBe('processing');
     expect(w.via).toBe('wag-app');
     expect(w.method).toBe('cod');
@@ -176,8 +179,8 @@ describe('placing orders', () => {
     expect(stock(simple.id)).toBe(3);
     // the cart is empty and an online payment for a COD order is refused
     expect((await api(cust, 'GET', '/store/cart')).b.items).toHaveLength(0);
-    expect((await api(cust, 'POST', '/payments/orders', { orderId: o.b.id })).s).toBe(400);
-    expect(sql(`select payment_status from store_orders where id='${o.b.id}'`)).toBe('pending');
+    expect((await api(cust, 'POST', '/payments/orders', { orderId: o!.b.id })).s).toBe(400);
+    expect(sql(`select payment_status from store_orders where id='${o!.b.id}'`)).toBe('pending');
   });
 
   it('online: pending in WooCommerce with the stock held, paid in the app means Processing there', async () => {

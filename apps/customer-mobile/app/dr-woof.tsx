@@ -177,7 +177,7 @@ export default function DrWoofScreen() {
   const names = pets.map((p) => p.name);
   const first = names[0] ?? 'my pet';
   const quick = [
-    names.length ? `Are ${names.length > 1 ? 'my pets' : first}'s vaccinations up to date?` : 'When should puppies get their first vaccines?',
+    names.length ? `Are ${names.length > 1 ? "my pets'" : `${first}'s`} vaccinations up to date?` : 'When should puppies get their first vaccines?',
     names.length ? `What should I feed ${first}?` : 'How often should I groom my dog?',
     'My pet is scratching a lot. What could it be?',
     'What are safe treats for dogs and cats?',

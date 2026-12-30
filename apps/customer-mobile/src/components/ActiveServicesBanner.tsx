@@ -3,6 +3,7 @@ import {
   Animated, AppState, Easing, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions,
   type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView,
 } from 'react-native';
+import { missedTime, MISSED_LABEL, MISSED_TEXT } from '../lib/missed';
 import { router } from 'expo-router';
 import { format, isToday, isTomorrow } from 'date-fns';
 import { Icon, PetAvatar, Photo, useCart, inr } from '@wag/ui-mobile';
@@ -52,7 +53,7 @@ function detail(b: any): string {
     case 'accepted':
     case 'assigned': return `${partner || 'A partner'} · ${when(b)}`;
     case 'needs_partner':
-    case 'searching_partner': return b.deskGroomer ? `${b.deskGroomer} · ${when(b)}` : 'Looking for a partner near you';
+    case 'searching_partner': return missedTime(b) ? MISSED_TEXT : b.deskGroomer ? `${b.deskGroomer} · ${when(b)}` : 'Looking for a partner near you';
     default: return when(b);
   }
 }
@@ -195,7 +196,7 @@ export const ActiveServicesBanner = React.memo(function ActiveServicesBanner({ s
               </TouchableOpacity>
             );
           }
-          const st = (b.deskGroomer && b.status === 'needs_partner' ? { label: 'Groomer assigned', tone: 'work' as const } : STATUS[b.status]) ?? { label: String(b.status).replace(/_/g, ' '), tone: 'wait' as const };
+          const st = missedTime(b) ? { label: MISSED_LABEL, tone: 'wait' as const } : (b.deskGroomer && b.status === 'needs_partner' ? { label: 'Groomer assigned', tone: 'work' as const } : STATUS[b.status]) ?? { label: String(b.status).replace(/_/g, ' '), tone: 'wait' as const };
           const service = b.type === 'grooming' ? b.packageName ?? 'Grooming' : `${b.durationMinutes ?? 30} min walk`;
           return (
             <TouchableOpacity

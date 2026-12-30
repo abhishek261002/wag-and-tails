@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import {
   Text,
   ActivityIndicator,
@@ -35,7 +35,8 @@ export interface ButtonProps {
   fullWidth?: boolean;
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
-  onPress?: () => void;
+  /** May return a promise: the button ignores further taps until it has settled. */
+  onPress?: () => unknown;
   children: React.ReactNode;
   style?: ViewStyle;
   textStyle?: TextStyle;
@@ -84,6 +85,33 @@ const sizeFontSize: Record<ButtonSize, number> = {
   lg: 16,
 };
 
+/** A tap that lands while the last one is still being handled (before the spinner shows, or while the next page slides in) is ignored. */
+const SETTLE_MS = 600;
+const LONGEST_MS = 10_000;
+
+function useOneTap(onPress?: () => unknown) {
+  const latest = useRef(onPress);
+  latest.current = onPress;
+  const busy = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return useCallback(() => {
+    if (busy.current) return;
+    busy.current = true;
+    const free = (ms: number) => {
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => { busy.current = false; }, ms);
+    };
+    free(SETTLE_MS);
+    const result = latest.current?.();
+    if (result && typeof (result as Promise<unknown>).then === 'function') {
+      free(LONGEST_MS);
+      const done = () => free(SETTLE_MS);
+      (result as Promise<unknown>).then(done, done);
+    }
+  }, []);
+}
+
 export function Button({
   variant = 'primary',
   size = 'md',
@@ -99,10 +127,11 @@ export function Button({
   accessibilityLabel,
 }: ButtonProps) {
   const isDisabled = disabled || loading;
+  const press = useOneTap(onPress);
 
   return (
     <Press
-      onPress={onPress}
+      onPress={onPress ? press : undefined}
       disabled={isDisabled}
       activeOpacity={0.75}
       accessibilityRole="button"

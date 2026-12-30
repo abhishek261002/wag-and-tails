@@ -7,6 +7,7 @@ import * as Location from 'expo-location';
 import { SafeAreaView } from '@wag/ui-mobile';
 import { PetAvatar, Button, Icon, inr, type IconName, ListState, Loaded, Appear, Reveal, Press, useCached } from '@wag/ui-mobile';
 import { colors, spacing, radii } from '@wag/design-tokens';
+import { petTitle } from '../../src/lib/petTitle';
 import { wagApi } from '../../src/lib/api';
 import { useProfile } from '../../src/lib/profile';
 import { useModeStore } from '../../src/store/mode.store';
@@ -370,7 +371,7 @@ export default function JobsScreen() {
                 {incomingJob.direct ? 'A customer chose you' : incomingJob.type === 'grooming' ? 'New grooming job' : 'New walk request'}
               </Text>
             </View>
-            <Text style={styles.incomingPet}>{incomingJob.petName} · {incomingJob.petBreed}</Text>
+            <Text style={styles.incomingPet}>{petTitle(incomingJob.petName, incomingJob.petBreed)}</Text>
             <View style={styles.incomingAddressRow}>
               <Icon name="pin" size={13} color={colors.textMuted} />
               <Text style={styles.incomingAddress}>{incomingJob.addressLine}</Text>
@@ -426,16 +427,16 @@ function OpenJobCard({ job, claiming, onClaim, onDecline }: { job: PartnerJobCar
         <PetAvatar species={(job as any).petSpecies} name={job.petName} size={50} ringState="idle" />
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={styles.jobcardTitleRow}>
-            <Text style={styles.jobcardName} numberOfLines={1}>{job.packageName ?? job.petBreed}</Text>
+            <Text style={styles.jobcardName} numberOfLines={1}>{job.packageName ?? (job.durationMinutes ? `${job.durationMinutes} min walk` : 'Dog walk')}</Text>
             <Text style={styles.jobcardPayout}>{job.salaried ? 'Team job' : inr(job.partnerPayout)}</Text>
           </View>
-          <Text style={styles.jobcardMeta} numberOfLines={1}>{job.petName} · {job.petSpecies === 'cat' ? 'Cat' : 'Dog'} · {job.petBreed} · {job.petSize}{job.petWeightKg ? `, ${job.petWeightKg}kg` : ''}</Text>
+          <Text style={styles.jobcardMeta} numberOfLines={1}>{petTitle(job.petName, job.petSpecies === 'cat' ? 'Cat' : 'Dog', job.petBreed)} · {job.petSize}{job.petWeightKg ? `, ${job.petWeightKg}kg` : ''}</Text>
           <View style={styles.pillRow}>
             {job.scheduledAt && <Pill label={when(job.scheduledAt)} />}
             {job.source && job.source !== 'App' && <Pill label={job.source} />}
             {job.petAggression && !calm(job.petAggression) && <Pill label={job.petAggression.split('—')[0].trim()} accent />}
             <Pill label={`${job.distanceKm.toFixed(1)} km`} />
-            {job.durationMinutes ? <Pill label={`${job.durationMinutes} min`} /> : null}
+            {job.packageName && job.durationMinutes ? <Pill label={`${job.durationMinutes} min`} /> : null}
             {job.isDirectRequest && <Pill label="Requested for you" accent />}
             {job.addOns && job.addOns.length > 0 && <Pill label={`+${job.addOns.length} add-on`} accent />}
           </View>
@@ -468,12 +469,13 @@ function AssignedJobCard({ job }: { job: PartnerJobCard }) {
         <PetAvatar species={(job as any).petSpecies} name={job.petName} size={48} ringState={job.status === 'in_progress' ? 'active' : 'idle'} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={styles.jobcardTitleRow}>
-            <Text style={styles.jobcardName} numberOfLines={1}>{job.packageName ?? `${job.durationMinutes ?? ''} min walk`}</Text>
-            <Text style={styles.jobcardPayout}>{inr(job.partnerPayout)}</Text>
+            <Text style={styles.jobcardName} numberOfLines={1}>{job.packageName ?? (job.durationMinutes ? `${job.durationMinutes} min walk` : 'Dog walk')}</Text>
+            <Text style={styles.jobcardPayout}>{job.salaried ? 'Team job' : inr(job.partnerPayout)}</Text>
           </View>
-          <Text style={styles.jobcardMeta} numberOfLines={1}>{job.petName} · {job.petSpecies === 'cat' ? 'Cat' : 'Dog'} · {job.petBreed} · {job.customerName}</Text>
+          <Text style={styles.jobcardMeta} numberOfLines={1}>{petTitle(job.petName, job.petSpecies === 'cat' ? 'Cat' : 'Dog', job.petBreed)} · {job.customerName}</Text>
           <View style={styles.pillRow}>
             {job.scheduledAt && <Pill label={when(job.scheduledAt)} />}
+            {job.packageName && job.durationMinutes ? <Pill label={`${job.durationMinutes} min`} /> : null}
             {job.reconfirmBy && <Pill label="Confirm new time" accent />}
             {job.petAggression && !calm(job.petAggression) && <Pill label={job.petAggression.split('—')[0].trim()} accent />}
           </View>

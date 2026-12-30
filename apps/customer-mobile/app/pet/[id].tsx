@@ -145,7 +145,7 @@ export default function PetDetailScreen() {
           <Row label="Coat" value={cap(pet.coatType)} />
           <Row label="Size" value={`${cap(pet.size)}${pet.weightKg ? ` · ${pet.weightKg} kg` : ''}`} />
           <Row label="Date of birth" value={fmtDate(pet.dateOfBirth)} />
-          <Row label="Neutered" value={pet.isNeutered ? 'Yes' : 'No'} />
+          <Row label={pet.sex === 'female' ? 'Spayed' : 'Neutered'} value={pet.isNeutered ? 'Yes' : 'No'} />
           <Row label="Allergies" value={pet.allergies || 'None known'} />
           <Row label="Microchip" value={(pet as any).microchip || '—'} last />
         </View>

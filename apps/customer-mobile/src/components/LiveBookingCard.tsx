@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Linking, Alert } from 'react-native';
+import { missedTime, MISSED_LABEL, MISSED_TEXT } from '../lib/missed';
 import { router } from 'expo-router';
 import { format } from 'date-fns';
 import { Card, Icon, PetAvatar } from '@wag/ui-mobile';
@@ -31,7 +32,7 @@ function pill(b: any): { label: string; tone: 'orange' | 'brown' | 'green' } {
     case 'in_progress': return { label: 'In progress', tone: 'green' };
     case 'assigned':
     case 'accepted': return { label: 'Partner assigned', tone: 'brown' };
-    default: if (b.deskGroomer) return { label: 'Groomer assigned', tone: 'brown' }; return { label: 'Finding a partner', tone: 'brown' };
+    default: if (missedTime(b)) return { label: MISSED_LABEL, tone: 'brown' }; if (b.deskGroomer) return { label: 'Groomer assigned', tone: 'brown' }; return { label: 'Finding a partner', tone: 'brown' };
   }
 }
 
@@ -45,7 +46,8 @@ export function LiveBookingCard({ booking: b, arrivalAt, petPhoto, showEyebrow =
   const p = pill(b);
 
   let sub: string;
-  if (finding) sub = 'Looking for a partner near you…';
+  if (missedTime(b)) sub = MISSED_TEXT;
+  else if (finding) sub = 'Looking for a partner near you…';
   else if (onTheWay) sub = `${name ?? 'Your partner'}${arrivalAt ? ` · Arriving ${format(new Date(arrivalAt), 'h:mm a')}` : ' · On the way'}`;
   else if (b.status === 'arrived') sub = `${name ?? 'Your partner'} has arrived`;
   else if (b.status === 'in_progress') sub = `${name ?? 'Your partner'} is with ${b.petName}`;

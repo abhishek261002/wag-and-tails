@@ -17,6 +17,8 @@ const todayIso = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 
+const MAX_WEIGHT: Record<string, number> = { dog: 150, cat: 15 };
+
 export default function EditPetScreen() {
   const { id: petId } = useLocalSearchParams<{ id: string }>();
   const [pet, setPet] = useState<any>(() => peekCached(`pet:${petId}`) ?? null);
@@ -42,12 +44,18 @@ export default function EditPetScreen() {
 
   const save = async () => {
     if (!pet || !petId) return;
+    if (!String(pet.name ?? '').trim()) { Alert.alert('Name needed', "Enter your pet's name."); return; }
+    const weight = String(pet.weightKg ?? '').trim();
+    const max = MAX_WEIGHT[pet.species] ?? 150;
+    if (weight && !(Number(weight) > 0)) { Alert.alert('Check the weight', 'Enter the weight in kg, like 4.5.'); return; }
+    if (weight && Number(weight) > max) { Alert.alert('Check the weight', `Weight can't be more than ${max} kg.`); return; }
     setSaving(true);
     try {
       await wagApi.pets.update(petId, {
         name: pet.name,
         breed: pet.breed,
-        weightKg: pet.weightKg ? Number(pet.weightKg) : undefined,
+        weightKg: weight ? Number(weight) : undefined,
+        dateOfBirth: pet.dateOfBirth ? String(pet.dateOfBirth).slice(0, 10) : undefined,
         temperament: pet.temperament,
         allergies: pet.allergies,
         vetDoctorName: pet.vetDoctorName,
@@ -62,7 +70,8 @@ export default function EditPetScreen() {
       showToast('Pet profile saved');
       goBack();
     } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message ?? err?.message ?? 'Could not save');
+      // The server puts the field's own name first ("vetPhone: ..."), which means nothing to a customer.
+      Alert.alert('Could not save', String(err?.response?.data?.message ?? 'Check your connection and try again.').replace(/^\w+: /, ''));
     } finally {
       setSaving(false);
     }
@@ -91,6 +100,16 @@ export default function EditPetScreen() {
               <Text style={{ fontFamily: 'Inter', fontSize: 15, color: colors.textPrimary }}>{pet.breed}</Text>
               <Icon name="chevD" size={16} color={colors.textMuted} />
             </TouchableOpacity>
+          </View>
+          <View style={styles.field}>
+            <Text style={styles.fieldLabel}>Date of birth</Text>
+            <DateField
+              value={pet.dateOfBirth ? String(pet.dateOfBirth).slice(0, 10) : ''}
+              onChange={(v) => setPet({ ...pet, dateOfBirth: v })}
+              placeholder="Select date of birth"
+              maxDate={todayIso()}
+              minYear={new Date().getFullYear() - (pet.species === 'cat' ? 25 : 20)}
+            />
           </View>
           <Field label="Weight (kg)" value={String(pet.weightKg ?? '')} onChange={(v) => setPet({ ...pet, weightKg: v })} keyboardType="decimal-pad" />
           <Field label="Temperament" value={pet.temperament ?? ''} onChange={(v) => setPet({ ...pet, temperament: v })} multiline />

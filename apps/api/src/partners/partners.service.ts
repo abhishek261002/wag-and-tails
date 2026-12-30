@@ -27,6 +27,7 @@ import { WpBookingsService } from '../wp/wp-bookings.service.js';
 import { appRules } from '../wp/wp-link.js';
 import { ModuleRef } from '@nestjs/core';
 import { nextStep } from '../walking/walk-track.js';
+import { WrongTries } from '../common/wrong-tries.js';
 import { BookingsService } from '../bookings/bookings.service.js';
 import { CancelMoneyService } from '../policy/cancel-money.service.js';
 import {
@@ -61,6 +62,19 @@ export const WAITING_WALK_LIST_MINUTES = 30;
 
 @Injectable()
 export class PartnersService {
+  /** The customer's start and end codes have 4 digits, so guessing them is cut short. */
+  private codeTries = new WrongTries();
+
+  private checkCode(bookingId: string, expected: string | null, given: string) {
+    const wait = this.codeTries.waitMinutes(bookingId);
+    if (wait) throw new BadRequestException(`Too many wrong codes. Please try again in ${wait} minute${wait === 1 ? '' : 's'}, or call our team.`);
+    if (!expected || expected !== given) {
+      this.codeTries.wrong(bookingId);
+      throw new BadRequestException('Incorrect code');
+    }
+    this.codeTries.right(bookingId);
+  }
+
   private readonly logger = new Logger(PartnersService.name);
 
   constructor(
@@ -501,6 +515,7 @@ export class PartnersService {
 
   async getMyJobs(partnerId: string, status?: string) {
     const myPct = await this.commissionPctOf(partnerId);
+    const me = await this.prisma.partnerProfile.findUnique({ where: { userId: partnerId }, select: { employmentType: true } });
     const where: Record<string, unknown> = { partnerId };
     // The app asks for this every 30 seconds: everything still to do, and finished jobs of the last 90 days only.
     // The full history is under Earnings, "All jobs" (getEarningsJobs).
@@ -544,6 +559,7 @@ export class PartnersService {
       durationMinutes: b.durationMinutes,
       // Once a job is accepted its share is on the booking; it is paid on the value before any discount.
       partnerPayout: Math.round(b.partnerShareAmount != null ? Number(b.partnerShareAmount) : expectedPayout(b, myPct)),
+      salaried: me?.employmentType === 'team',
       status: b.status,
       completedAt: b.completedAt,
       petAggression: b.petAggression,
@@ -611,9 +627,7 @@ export class PartnersService {
     if (booking.beforePhotos.length === 0) {
       throw new ConflictException({ code: 'BEFORE_PHOTO_REQUIRED', message: "Take a photo of the pet before starting the session" });
     }
-    if (!booking.startOtp || booking.startOtp !== otp) {
-      throw new BadRequestException('Incorrect code');
-    }
+    this.checkCode(bookingId, booking.startOtp, otp);
 
     // Generated now rather than at assignment, since it must stay secret
     // from the customer until the session actually starts — the walking
@@ -622,7 +636,7 @@ export class PartnersService {
     const endOtp = generateOtp();
     const sessionStartedAt = new Date();
 
-    const updated = await this.advanceOnce(bookingId, partnerId, ['arrived'], { status: 'in_progress', startOtp: null, endOtp, sessionStartedAt }, { status: 'in_progress', note: 'Session started (OTP verified)' });
+    const updated = await this.advanceOnce(bookingId, partnerId, ['arrived'], { status: 'in_progress', startOtp: null, endOtp, sessionStartedAt }, { status: 'in_progress', note: 'Started with the start code' });
 
     // Walking sessions track a live GPS trail via WalkSession/WalkLocationPoint;
     // start one here so `partner:location_updated` events have somewhere to
@@ -683,9 +697,7 @@ export class PartnersService {
       where: { id: bookingId, partnerId, status: 'in_progress' },
     });
     if (!booking) throw new NotFoundException('Active job not found');
-    if (!booking.endOtp || booking.endOtp !== data.otp) {
-      throw new BadRequestException('Incorrect code');
-    }
+    this.checkCode(bookingId, booking.endOtp, data.otp);
     // Unpaid (pay-after-service) jobs cannot be closed until the partner has confirmed the payment.
     if (booking.paymentStatus !== 'paid') {
       throw new ConflictException({
@@ -729,7 +741,9 @@ export class PartnersService {
         title: 'Walk complete',
         body: `${booking.petName}'s walk is done. Open it to see the photos and rate your walker.`,
         data: { bookingId, type: 'walk:completed' },
-      });
+      }).catch(() => {});
+    } else {
+      await this.tellCustomer(booking.customerId, bookingId, 'completed', 'Grooming complete', `${booking.petName}'s groom is done. Open the booking to rate your groomer.`);
     }
 
     this.realtime.emitToBooking(bookingId, 'booking:status_changed', {

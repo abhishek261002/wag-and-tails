@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, Alert, BackHandler,
-  KeyboardAvoidingView, Platform,
+  Keyboard, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from '../../src/components/Screen';
@@ -107,6 +107,7 @@ export default function AddAddressScreen() {
     skipSearch.current = true;
     setQuery(s.title);
     setSuggestions([]);
+    Keyboard.dismiss(); // it would cover the address and the Confirm button
     moveTo(s.lat, s.lng);
   };
 
@@ -305,7 +306,7 @@ const styles = StyleSheet.create({
   hint: { fontFamily: 'Inter', fontSize: 13, color: colors.textMuted },
   placeTitle: { fontFamily: 'Inter', fontSize: 16, fontWeight: '800', color: colors.textPrimary },
   placeSub: { fontFamily: 'Inter', fontSize: 13, color: colors.textMuted, marginTop: 2 },
-  banner: { fontFamily: 'Inter', fontSize: 12, fontWeight: '700', borderRadius: radii.lg, paddingHorizontal: spacing[3], paddingVertical: spacing[2], marginTop: spacing[3], overflow: 'hidden' },
+  banner: { fontFamily: 'Inter', fontSize: 12, fontWeight: '700', borderRadius: radii.lg, paddingHorizontal: spacing[3], paddingVertical: spacing[2], marginTop: spacing[3], marginBottom: spacing[3], overflow: 'hidden' },
   bannerOk: { backgroundColor: colors.successLight, color: colors.success },
   bannerWarn: { backgroundColor: colors.warningLight, color: colors.textPrimary },
   form: { padding: spacing[5], paddingBottom: spacing[10] },

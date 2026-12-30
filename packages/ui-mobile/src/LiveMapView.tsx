@@ -26,11 +26,12 @@ export function etaLabel(seconds: number): string {
 }
 
 const MOVE_MS = 900;
-const DEFAULT_CENTER: [number, number] = [77.209, 28.6139];
 
 export function LiveMapView({ partner, destination, height = 240, route, etaSeconds, follow = false, onUserPan, trail, partnerPhotoUrl, square = false }: LiveMapViewProps) {
   const cameraRef = useRef<CameraRef>(null);
   const style = useMemo(() => getMapStyle(), []);
+  // Camera moves asked for before the map has loaded are lost, so they are made again once it is ready.
+  const [ready, setReady] = useState(false);
 
   // Frame both ends, unless we are following the partner around in navigation mode.
   useEffect(() => {
@@ -48,19 +49,19 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
       { padding: { top: 60, right: 60, bottom: 60, left: 60 }, duration: 600 }
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [follow, partner?.lat, partner?.lng, destination?.lat, destination?.lng, trail?.length]);
+  }, [follow, partner?.lat, partner?.lng, destination?.lat, destination?.lng, trail?.length, ready]);
 
   // Navigation mode: centre on the partner and turn with their heading, like a driving app.
   useEffect(() => {
     if (!follow || !partner || !cameraRef.current) return;
     cameraRef.current.easeTo({ center: [partner.lng, partner.lat], bearing: partner.heading ?? 0, pitch: 45, zoom: 17, duration: 800 });
-  }, [follow, partner?.lat, partner?.lng, partner?.heading]);
+  }, [follow, partner?.lat, partner?.lng, partner?.heading, ready]);
 
   const distanceKm = partner && destination
     ? haversineKm(partner.lat, partner.lng, destination.lat, destination.lng)
     : null;
 
-  const initialCenter = partner ?? destination;
+  const initialCenter = partner ?? destination ?? trail?.[trail.length - 1];
   // A route to show (a finished walk): the map opens already framed on all of it, not zoomed on one point.
   const initialBounds = useMemo(() => {
     const pts = [partner, destination, ...(trail ?? [])].filter(Boolean) as { lat: number; lng: number }[];
@@ -87,6 +88,9 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
     [JSON.stringify(lineCoords)]
   );
 
+  // Nobody's position is known yet: hold the space instead of opening on some other city.
+  if (!initialCenter) return <View style={[styles.wrap, { height }, square && { borderRadius: 0 }]} />;
+
   return (
     <View style={[styles.wrap, { height }, square && { borderRadius: 0 }]}>
       <Map
@@ -94,13 +98,15 @@ export function LiveMapView({ partner, destination, height = 240, route, etaSeco
         mapStyle={style as any}
         logo={false}
         compass={!follow}
+        onDidFinishLoadingMap={() => setReady(true)}
         onRegionIsChanging={(e) => { if (e.nativeEvent.userInteraction) onUserPan?.(); }}
       >
         <Camera
           ref={cameraRef}
+          maxZoom={18}
           initialViewState={initialBounds
             ? { bounds: initialBounds, padding: { top: 50, right: 50, bottom: 50, left: 50 } }
-            : { center: initialCenter ? [initialCenter.lng, initialCenter.lat] : DEFAULT_CENTER, zoom: 13 }}
+            : { center: [initialCenter.lng, initialCenter.lat], zoom: 13 }}
         />
         {line && (
           // Each layer has its own key: MapLibre re-keys children by position, so without keys the dashed estimate layer was
