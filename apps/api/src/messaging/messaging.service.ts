@@ -1,5 +1,6 @@
 import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ownUploadOrNull } from '../common/own-upload.js';
+import { messageText } from '../common/message-text.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 
@@ -101,10 +102,11 @@ export class MessagingService {
     conversationId: string,
     senderId: string,
     senderRole: string,
-    content: string,
+    typed: unknown,
     attachmentUrl?: string,
     attachmentType?: string
   ) {
+    const content = messageText(typed, !!attachmentUrl);
     const participant = await this.prisma.conversationParticipant.findFirst({
       where: { conversationId, userId: senderId },
     });

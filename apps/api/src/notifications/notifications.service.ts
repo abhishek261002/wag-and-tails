@@ -255,7 +255,14 @@ export class NotificationsService {
       if (typeof patch[k] !== 'boolean') throw new BadRequestException(`${k} must be true or false`);
       data[k] = patch[k] as boolean;
     }
-    await this.prisma.notificationPreference.upsert({ where: { userId }, update: data, create: { userId, ...data } });
+    if (Object.keys(data).length === 0) return this.getPreferences(userId);
+    try {
+      await this.prisma.notificationPreference.upsert({ where: { userId }, update: data, create: { userId, ...data } });
+    } catch (e) {
+      // Two switches tapped at once on a new account: the other tap created the row first, so just change it.
+      if ((e as { code?: string })?.code !== 'P2002') throw e;
+      await this.prisma.notificationPreference.update({ where: { userId }, data });
+    }
     return this.getPreferences(userId);
   }
 }

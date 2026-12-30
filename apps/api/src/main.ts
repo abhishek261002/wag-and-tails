@@ -7,12 +7,18 @@ import fastifyMultipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { ABSOLUTE_MAX_BYTES } from './files/upload-rules.js';
 import { PrismaExceptionFilter } from './common/prisma-exception.filter.js';
+import { inputProblem } from './common/clean-input.js';
 import { isAllowedOrigin, parseAllowedOrigins } from './common/cors.js';
 import * as path from 'path';
 import { AppModule } from './app.module.js';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
+
+  // Background work (a push, a sync) that fails without anyone waiting for it must not stop the server for everybody.
+  process.on('unhandledRejection', (reason) => {
+    logger.error(`Background work failed: ${reason instanceof Error ? reason.stack ?? reason.message : String(reason)}`);
+  });
 
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
@@ -50,6 +56,14 @@ async function bootstrap() {
 
   // Bad ids and missing records become 400 / 404, not a bare 500.
   app.useGlobalFilters(new PrismaExceptionFilter());
+
+  // Broken input is refused here, before any route sees it.
+  app.getHttpAdapter().getInstance().addHook('preHandler', (req: any, reply: any, done: () => void) => {
+    const isForm = String(req.headers['content-type'] ?? '').startsWith('multipart/');
+    const problem = inputProblem(req, isForm);
+    if (problem) { reply.status(400).send({ statusCode: 400, message: problem, error: 'Bad Request' }); return; }
+    done();
+  });
 
   // Global prefix (the public page Google Play links to sits outside it)
   app.setGlobalPrefix('api/v1', { exclude: ['delete-account'] });

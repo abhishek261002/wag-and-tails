@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { ownUploadOrNull } from '../common/own-upload.js';
+import { messageText, typedText, MAX_MESSAGE } from '../common/message-text.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 
@@ -12,9 +13,9 @@ export class SupportService {
     private realtime: RealtimeGateway
   ) {}
 
-  async create(userId: string, subject: string, description: string) {
+  async create(userId: string, subject: unknown, description: unknown) {
     return this.prisma.supportTicket.create({
-      data: { userId, subject, description },
+      data: { userId, subject: typedText(subject, 'a subject', 200), description: typedText(description, 'what happened', MAX_MESSAGE) },
     });
   }
 
@@ -130,10 +131,11 @@ export class SupportService {
     ticketId: string,
     senderId: string,
     senderRole: string,
-    content: string,
+    typed: unknown,
     attachmentUrl?: string,
     attachmentType?: string
   ) {
+    const content = messageText(typed, !!attachmentUrl);
     const conversation = await this.getOrCreateConversation(ticketId, senderId, senderRole);
 
     const sender = await this.prisma.user.findUnique({

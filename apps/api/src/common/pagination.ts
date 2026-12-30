@@ -6,7 +6,13 @@
 export function parsePagination<T extends Record<string, any>>(query: T): T {
   return {
     ...query,
-    ...(query['page'] !== undefined ? { page: parseInt(query['page'], 10) } : {}),
-    ...(query['pageSize'] !== undefined ? { pageSize: parseInt(query['pageSize'], 10) } : {}),
+    ...(query['page'] !== undefined ? { page: whole(query['page'], 1, 100_000) } : {}),
+    ...(query['pageSize'] !== undefined ? { pageSize: whole(query['pageSize'], 20, 500) } : {}),
   };
+}
+
+/** A whole number from 1 up to `max`; anything unreadable becomes `fallback`. */
+function whole(v: unknown, fallback: number, max: number): number {
+  const n = parseInt(String(v), 10);
+  return Number.isFinite(n) ? Math.min(Math.max(n, 1), max) : fallback;
 }

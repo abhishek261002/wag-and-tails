@@ -1,3 +1,4 @@
+import { workingHours } from './hours-input.js';
 import {
   Logger,
   Injectable,
@@ -998,15 +999,15 @@ export class PartnersService {
     });
   }
 
-  async upsertAvailability(partnerId: string, availability: Array<{
-    day: string; startTime: string; endTime: string;
-  }>) {
-    // Delete existing and recreate
-    await this.prisma.partnerAvailability.deleteMany({ where: { partnerId } });
-    if (availability.length === 0) return [];
-    return this.prisma.partnerAvailability.createMany({
-      data: availability.map((a) => ({ partnerId, day: a.day, startTime: a.startTime, endTime: a.endTime })),
-    });
+  /** Checked in full before anything is touched, and saved in one step: a bad request must never wipe the saved hours. */
+  async upsertAvailability(partnerId: string, availability: unknown) {
+    const rows = workingHours(availability);
+    if (!rows) throw new BadRequestException('Please check your working hours: each day needs a start and a later end time');
+    const [, saved] = await this.prisma.$transaction([
+      this.prisma.partnerAvailability.deleteMany({ where: { partnerId } }),
+      this.prisma.partnerAvailability.createMany({ data: rows.map((r) => ({ partnerId, ...r })) }),
+    ]);
+    return rows.length ? saved : [];
   }
 
   async getDocuments(partnerId: string) {

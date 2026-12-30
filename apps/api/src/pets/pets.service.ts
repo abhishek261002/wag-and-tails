@@ -19,6 +19,7 @@ import {
   assertPetRules,
   resolveVaccination,
   addDays,
+  isRealDate,
 } from './pet.schemas.js';
 
 @Injectable()
@@ -271,8 +272,11 @@ export class PetsService {
     expiryDate?: string; vetName?: string; certificateUrl?: string;
   }) {
     const pet = await this.assertOwnership(petId, customerId);
-    const vaccineName = String(data?.vaccineName ?? '').trim();
+    const vaccineName = typeof data?.vaccineName === 'string' ? data.vaccineName.trim() : '';
     if (!vaccineName || vaccineName.length > 100) throw new BadRequestException('vaccineName is required (max 100 chars)');
+    if (!isRealDate(data.administeredDate)) throw new BadRequestException('administeredDate: please enter a valid date');
+    if (data.expiryDate && !isRealDate(data.expiryDate)) throw new BadRequestException('expiryDate: please enter a valid date');
+    if (data.vetName && (typeof data.vetName !== 'string' || data.vetName.length > 100)) throw new BadRequestException('vetName is too long');
     resolveVaccination(pet.species, pet.dateOfBirth ? pet.dateOfBirth.toISOString().slice(0, 10) : null, {
       lastVaccinationDate: data?.administeredDate,
     });
@@ -289,7 +293,7 @@ export class PetsService {
             ? new Date(data.expiryDate)
             : new Date(addDays(data.administeredDate, VACCINATION_VALIDITY_DAYS)),
           vetName: data.vetName ?? null,
-          certificateUrl: data.certificateUrl ?? null,
+          certificateUrl: ownUploadOrNull(data.certificateUrl),
         },
       }),
       this.prisma.pet.update({ where: { id: petId }, data: { vaccinationStatus: 'recorded' } }),

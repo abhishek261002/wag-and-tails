@@ -380,7 +380,7 @@ describe('the bookings list: days filter', () => {
     // Newest first, 50 a page, and the test customer has many recent bookings: read every page.
     const ids = async (qs: string) => {
       const all: string[] = [];
-      for (let page = 1; page <= 20; page++) {
+      for (let page = 1; page <= 200; page++) {
         const r = await api(cust, 'GET', `/bookings?scope=past&pageSize=50&page=${page}${qs}`);
         const rows = r.b.data as { id: string }[];
         all.push(...rows.map((x) => x.id));
