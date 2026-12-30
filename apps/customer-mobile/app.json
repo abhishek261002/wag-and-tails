@@ -70,6 +70,7 @@
     "extra": {
       "apiUrl": "http://localhost:3001/api/v1",
       "router": {},
+      "pushProjectId": "7230b194-83fe-46f1-9550-9aaf695c08e0",
       "eas": {
         "projectId": "7230b194-83fe-46f1-9550-9aaf695c08e0"
       }

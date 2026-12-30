@@ -14,7 +14,8 @@
     "preview": {
       "distribution": "internal",
       "android": {
-        "buildType": "apk"
+        "buildType": "apk",
+        "credentialsSource": "local"
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api.wagandtails.in/api/v1",
@@ -25,6 +26,9 @@
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_API_URL": "https://api.wagandtails.in/api/v1"
+      },
+      "android": {
+        "credentialsSource": "local"
       }
     }
   },

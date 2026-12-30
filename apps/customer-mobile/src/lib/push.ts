@@ -45,7 +45,9 @@ export async function registerPush(): Promise<string | null> {
     if (status !== 'granted') status = (await Notifications.requestPermissionsAsync()).status;
     if (status !== 'granted') return null;
 
-    const projectId = (Constants.expoConfig?.extra as any)?.eas?.projectId ?? (Constants as any).easConfig?.projectId;
+    // Notifications stay with the Expo project that holds the Firebase key, whichever account builds the app.
+    const extra = Constants.expoConfig?.extra as any;
+    const projectId = extra?.pushProjectId ?? extra?.eas?.projectId ?? (Constants as any).easConfig?.projectId;
     const { data: token } = await Notifications.getExpoPushTokenAsync(projectId ? { projectId } : undefined);
     if (token === registeredToken) return token;
     await wagApi.auth.registerPushToken(token, Platform.OS === 'ios' ? 'ios' : 'android');

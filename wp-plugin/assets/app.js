@@ -3768,7 +3768,8 @@ function mbCardHtml() {
   const codeNote = B.codeLink && L && !cancelled && !b.groomerName && ['searching', 'offered', 'needs_staff', 'assigned'].includes(stage) ? CODE_NOTE : '';
   const track = L && L.trackUrl ? `<a class="btn" href="${esc(L.trackUrl)}" target="_blank" rel="noopener">Watch your groomer live</a>` : '';
   const steps = L && L.timeline ? `<ol class="mb-steps">${L.timeline.map(s => `<li class="${s.done ? 'on' : ''}"><i></i><span>${esc(s.label)}</span>${s.done && s.at ? `<small>${esc(whenShort(s.at))}</small>` : ''}</li>`).join('')}</ol>` : '';
-  const actions = isOpenBooking(b) && !cancelled ? `<div class="row"><button class="btn ghost" data-act="mb-move">Change time</button><button class="btn ghost danger" data-act="mb-cancel">Cancel booking</button></div>` : '';
+  // Changing or cancelling online needs the apps' server to know this booking (it sets the charge and the refund).
+  const actions = !isOpenBooking(b) || cancelled ? '' : !L ? `<p class="small">To change the time or cancel, please contact us.</p><div class="row">${callUs()}</div>` : `<div class="row"><button class="btn ghost" data-act="mb-move">Change time</button><button class="btn ghost danger" data-act="mb-cancel">Cancel booking</button></div>`;
   const google = L && L.review && L.review.rating >= 4 && (cityObj(b.city) || {}).reviewLink ? `<div class="mb-google"><p class="small">Glad you loved it! Would you share it on Google too? It helps other pet parents find us.</p><a class="btn sm" href="${esc(cityObj(b.city).reviewLink)}" target="_blank" rel="noopener">Review us on Google</a></div>` : '';
   return `<div class="row between"><div><p class="eyebrow">Booking ${esc(b.id)}</p><h3 style="margin:0">${esc(pkgLabel(b))}</h3></div><button class="x" data-act="close" aria-label="Close">×</button></div>
     <p class="muted">${esc(b.petName ? b.petName + ' · ' : '')}${esc(b.breed || b.petType || '')} · ${fmtDate(b.date)}, ${esc(b.slot)}</p>
@@ -3776,8 +3777,7 @@ function mbCardHtml() {
     ${partner ? `<div class="mb-partner">${partner.photo ? `<img src="${esc(partner.photo)}" alt="" width="52" height="52">` : `<span class="mb-ph">${esc((partner.name || '?').charAt(0))}</span>`}<div><b>${esc(partner.name || 'Your groomer')}</b><div class="small muted">${partner.reviews ? `★ ${Number(partner.rating).toFixed(1)} · ${partner.reviews} review${partner.reviews === 1 ? '' : 's'}` : b.groomerName ? 'Wag &amp; Tails groomer' : 'New groomer'}${partner.jobs ? ` · ${partner.jobs} grooms` : ''}</div></div></div>` : (L && !cancelled && b.status !== 'Completed' ? '<p class="small muted">Your groomer\'s name and photo appear here once someone accepts the booking.</p>' : '')}
     ${codes}${codeNote}${track}${steps}${mbMoneyHtml(L && L.money)}
     ${b.status === 'Completed' || (L && L.review) ? mbRatingHtml(L, b) : ''}${google}
-    ${!L ? '<p class="small muted">Live details are not available for this booking.</p>' : ''}
-    ${actions}
+        ${actions}
     ${b.status === 'Completed' || cancelled ? `<div class="mb-again"><button class="btn sm" data-act="mb-again" data-id="${esc(b.id)}">Book again</button></div>` : ''}
     ${appPrompt()}`;
 }

@@ -7,7 +7,7 @@ The client's website (WordPress + the "Wag & Tails" plugin) is live and holds re
 | Question | Answer |
 |---|---|
 | Does uploading the new plugin delete anything? | No. WordPress replaces the plugin's **files** only. The data lives in the database table `wp_wt_records` (and the options `wt_config`, `wt_db_ver`), which the update does not touch. |
-| Was the swap from the live version tested? | Yes, 23 Dec 2026, on a throwaway WordPress with sample data made by the live 1.21.1: 169 records, 31 logins, points and settings were identical after installing 1.26.0, after going back to 1.21.1, and after installing 1.26.0 again. The new version adds one page, "Delete your account". |
+| Was the swap from the live version tested? | Yes, 23 Dec and again 30 Dec 2026, on a throwaway WordPress with sample data made by the live 1.21.1: 169 records, 31 logins, points and settings were identical after installing our version (1.31.1 in the last run), after going back to 1.21.1, and after installing ours again. The new version adds one page, "Delete your account". |
 | Does the plugin change the table? | One small, additive change on the first page load after the update: a new column `rev` (default 0) and one index. No row is changed or removed. (`WT_DB_VER` 1 → 2, `dbDelta`.) |
 | Does anything reach the backend straight after the upload? | No. The Connector is **off** until two lines (`WT_CONNECTOR_SECRET`, `WT_CONNECTOR_URL`) are added to `wp-config.php`. Until then the plugin behaves like the old version. |
 | Can the website lose data if the backend is down? | No. The website keeps its own records; the backend is only told about new events, and the backend keeps retrying writes for about half a day, and the plugin is the source of truth. Both sides keep working alone. |
@@ -53,11 +53,13 @@ Stored on the VPS, never in WordPress. The number is encrypted in the backend da
 
 **E. Clear the apps' test data, then link the two sides.** First, on the VPS as root: `bash /opt/wag/app/infra/vps/clear-test-data.sh` (only while no real customer or partner uses the apps; it backs up first). Then: Add the two `define` lines to `wp-config.php` (README step 9), add the two `WP_CONNECTOR_*` lines on the VPS and restart. Then `GET /api/v1/admin/wp/status` must show `lastError: null`.
 
+**E1. Bookings made on the website before the link.** Only bookings created or changed in the 24 hours before linking reach the partner app by themselves. Older upcoming ones stay on the booking desk, and those customers are told to contact you to change or cancel. To send one to the partner app, open it on the desk, choose Edit booking and save; it arrives within about 2 minutes.
+
 **E2. Create both Google reviewer accounts again** (+91 60000 00001 customer, +91 60000 00002 partner). The clearing script deletes them. Make one Lucknow booking from the customer one before submitting the partner app. The test partner must be switched to **Online** to see it. The text for Google is in docs/google-review-instructions.md.
 
 **F. Smoke test with one real partner phone** (docs/deploy-wp-integration.md, section 6), then watch the first week.
 
-**E3. Connect BigShip (deliveries), after our plugin (1.31.0 or newer) is on the live site.** Do NOT install BigShip's own WordPress plugin; ours uses their API. In the plugin panel, Settings, BigShip deliveries: enter the BigShip login email, password and access key. Fill the blank product weights and sizes on the live site as on staging (products 843, 832, 331, 297, 810). Then open one real order, press "See couriers and prices", book it, print the label, and cancel it before pickup if it was only a test. Booking takes money from the BigShip balance.
+**E3. Connect BigShip (deliveries), after our plugin (1.31.1 or newer) is on the live site.** Do NOT install BigShip's own WordPress plugin; ours uses their API. In the plugin panel, Settings, BigShip deliveries: enter the BigShip login email, password and access key. Fill the blank product weights and sizes on the live site as on staging (products 843, 832, 331, 297, 810). Then open one real order, press "See couriers and prices", book it, print the label, and cancel it before pickup if it was only a test. Booking takes money from the BigShip balance.
 
 ## 4. If something looks wrong (rollback, any time)
 

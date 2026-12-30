@@ -33,3 +33,8 @@ docs/Wag-and-Tails-Go-Live-Requirements*.pdf
 addtocart_animation_ref/
 
 docs/vps creds/
+
+# App signing keys
+*.jks
+*.keystore
+credentials.json
