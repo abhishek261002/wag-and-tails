@@ -44,7 +44,7 @@ export class RefundApprovalsService {
     }
     const bookings = await this.prisma.booking.findMany({
       where: { id: { in: rows.map((r) => r.bookingId).filter((x): x is string => !!x) } },
-      select: { id: true, wpRef: true, type: true, petName: true, scheduledAt: true, total: true, paymentMethod: true, customer: { select: { phone: true, profile: { select: { firstName: true, lastName: true } } } } },
+      select: { id: true, wpRef: true, type: true, petName: true, scheduledAt: true, total: true, paymentMethod: true, wpSource: true, collectedMethod: true, customer: { select: { phone: true, profile: { select: { firstName: true, lastName: true } } } } },
     });
     const byId = new Map(bookings.map((b) => [b.id, b]));
     // Store orders cancelled by the customer.
@@ -61,6 +61,8 @@ export class RefundApprovalsService {
         const o = r.orderId ? orderById.get(r.orderId) : undefined;
         return {
           id: r.id, status: r.status, mode: r.mode, amount: Number(r.amount), amountAsked: Number(r.amountAsked), reason: r.reason,
+          // Paid online on the website, not in the app: the team refunds it in Razorpay, the server cannot.
+          paidOnWebsite: r.mode === 'cash' && !!b?.wpRef && b.wpSource !== 'App' && !b.collectedMethod,
           note: r.note, upiRef: r.upiRef, failureReason: r.failureReason, decidedBy: r.decidedByName, decidedAt: r.decidedAt, createdAt: r.createdAt,
           booking: b ? { id: b.id, ref: b.wpRef, type: b.type, petName: b.petName, scheduledAt: b.scheduledAt, total: Number(b.total), paymentMethod: b.paymentMethod }
             : o ? { id: o.id, ref: `Order ${o.orderNumber}`, type: 'store order', petName: 'Store order', scheduledAt: null, total: Number(o.total), paymentMethod: o.paymentMethod } : null,
@@ -138,7 +140,7 @@ export class RefundApprovalsService {
     });
     if (!done.count) throw new ConflictException('This refund was already handled.');
     await this.notifications.sendPush(r.customerId, {
-      title: 'Your refund was sent', body: `${rs(amount)} was sent to you by UPI.`, data: { type: 'refund:approved', ...(r.bookingId ? { bookingId: r.bookingId } : {}) },
+      title: 'Your refund was sent', body: `${rs(amount)} was sent back to you.`, data: { type: 'refund:approved', ...(r.bookingId ? { bookingId: r.bookingId } : {}) },
     }).catch(() => {});
     return { ok: true, amount };
   }

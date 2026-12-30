@@ -1,4 +1,5 @@
 import { Injectable, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { ownUploadOrNull } from '../common/own-upload.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 
@@ -124,7 +125,7 @@ export class MessagingService {
           : 'User',
         senderRole,
         content,
-        attachmentUrl: attachmentUrl ?? null,
+        attachmentUrl: ownUploadOrNull(attachmentUrl),
         attachmentType: attachmentType ?? null,
         isRead: false,
         sentAt: new Date(),

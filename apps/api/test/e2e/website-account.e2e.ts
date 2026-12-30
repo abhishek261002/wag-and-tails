@@ -31,7 +31,7 @@ async function newJob(days: number, extra: Record<string, unknown> = {}) {
 async function runJob(id: string) {
   expect((await api(ritika, 'PATCH', `/partner/jobs/${id}/on-the-way`, {})).s).toBe(200);
   expect((await api(ritika, 'PATCH', `/partner/jobs/${id}/arrived`, {})).s).toBe(200);
-  await api(ritika, 'POST', `/partner/jobs/${id}/before-photos`, { urls: ['https://example.com/b.jpg'] });
+  await api(ritika, 'POST', `/partner/jobs/${id}/before-photos`, { urls: ['/uploads/e2e-b.jpg'] });
   expect((await api(ritika, 'PATCH', `/partner/jobs/${id}/verify-start`, { otp: sql(`select start_otp from bookings where id='${id}'`) })).s).toBe(200);
 }
 /** Changes the visit time behind the website's back. Only once every write is sent: a late answer would put the website's time back. */
@@ -111,7 +111,7 @@ describe('the booking page follows the job, step by step, and matches the partne
   it('arrived and started: the end code replaces the start code', async () => {
     expect((await api(ritika, 'PATCH', `/partner/jobs/${id}/arrived`, {})).s).toBe(200);
     expect(mine(ref).d.live.stage).toBe('arrived');
-    await api(ritika, 'POST', `/partner/jobs/${id}/before-photos`, { urls: ['https://example.com/b.jpg'] });
+    await api(ritika, 'POST', `/partner/jobs/${id}/before-photos`, { urls: ['/uploads/e2e-b.jpg'] });
     expect((await api(ritika, 'PATCH', `/partner/jobs/${id}/verify-start`, { otp: sql(`select start_otp from bookings where id='${id}'`) })).s).toBe(200);
     const live = mine(ref).d.live;
     expect(live.stage).toBe('in_progress');
@@ -132,7 +132,7 @@ describe('the booking page follows the job, step by step, and matches the partne
 
   it('completed: the booking page says done, the codes and map link are gone, and a rating can be given', async () => {
     expect((await api(ritika, 'POST', `/partner/jobs/${id}/collect-payment`, { method: 'cash' })).s).toBeLessThan(300);
-    const done = await api(ritika, 'PATCH', `/partner/jobs/${id}/complete`, { otp: sql(`select end_otp from bookings where id='${id}'`), checklistItems: [], afterPhotos: ['https://example.com/a.jpg'] });
+    const done = await api(ritika, 'PATCH', `/partner/jobs/${id}/complete`, { otp: sql(`select end_otp from bookings where id='${id}'`), checklistItems: [], afterPhotos: ['/uploads/e2e-a.jpg'] });
     expect(done.s).toBeLessThan(300);
     const live = mine(ref).d.live;
     expect(live.stage).toBe('completed');

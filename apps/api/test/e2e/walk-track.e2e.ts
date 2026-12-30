@@ -53,7 +53,7 @@ it('the walker heads over: positions before the walk are not part of its path', 
 
 it('during the walk every real step is recorded; wobble and impossible jumps are not', async () => {
   expect((await api(aman, 'PATCH', `/partner/jobs/${walkId}/arrived`, {})).s).toBe(200);
-  await api(aman, 'POST', `/partner/jobs/${walkId}/before-photos`, { urls: ['https://example.com/b.jpg'] });
+  await api(aman, 'POST', `/partner/jobs/${walkId}/before-photos`, { urls: ['/uploads/e2e-b.jpg'] });
   const otp = sql(`select start_otp from bookings where id='${walkId}'`);
   expect((await api(aman, 'PATCH', `/partner/jobs/${walkId}/verify-start`, { otp })).s).toBe(200);
 
@@ -89,7 +89,7 @@ it('after the walk the route stays, with its length and time', async () => {
   await api(aman, 'POST', `/partner/jobs/${walkId}/collect-payment`, { method: 'cash' });
   const otp = sql(`select end_otp from bookings where id='${walkId}'`);
   const checklist = ((await api(aman, 'GET', `/bookings/${walkId}`)).b.package?.items as any[] | undefined)?.map((i) => i.description) ?? [];
-  const done = await api(aman, 'PATCH', `/partner/jobs/${walkId}/complete`, { otp, checklistItems: checklist, afterPhotos: ['https://example.com/a.jpg'] });
+  const done = await api(aman, 'PATCH', `/partner/jobs/${walkId}/complete`, { otp, checklistItems: checklist, afterPhotos: ['/uploads/e2e-a.jpg'] });
   expect(done.s).toBe(200);
   // A position after the walk ended adds nothing.
   await move(LAT + 0.0006, LNG);

@@ -124,10 +124,10 @@ describe('one rating, whichever way it is given', () => {
     expect((await api(ritika, 'POST', `/partner/jobs/${j.id}/claim`)).s).toBeLessThan(300);
     await waitFor(async () => ((await pluginBooking(j.ref)).job?.partner ? true : undefined));
     for (const p of ['on-the-way', 'arrived']) expect((await api(ritika, 'PATCH', `/partner/jobs/${j.id}/${p}`, {})).s).toBe(200);
-    await api(ritika, 'POST', `/partner/jobs/${j.id}/before-photos`, { urls: ['https://example.com/b.jpg'] });
+    await api(ritika, 'POST', `/partner/jobs/${j.id}/before-photos`, { urls: ['/uploads/e2e-b.jpg'] });
     await api(ritika, 'PATCH', `/partner/jobs/${j.id}/verify-start`, { otp: col(j.id, 'start_otp') });
     await api(ritika, 'POST', `/partner/jobs/${j.id}/collect-payment`, { method: 'cash' });
-    expect((await api(ritika, 'PATCH', `/partner/jobs/${j.id}/complete`, { otp: col(j.id, 'end_otp'), checklistItems: [], afterPhotos: ['https://example.com/a.jpg'] })).s).toBeLessThan(300);
+    expect((await api(ritika, 'PATCH', `/partner/jobs/${j.id}/complete`, { otp: col(j.id, 'end_otp'), checklistItems: [], afterPhotos: ['/uploads/e2e-a.jpg'] })).s).toBeLessThan(300);
     await waitFor(async () => ((await pluginBooking(j.ref)).status === 'Completed' ? true : undefined));
     return j;
   }

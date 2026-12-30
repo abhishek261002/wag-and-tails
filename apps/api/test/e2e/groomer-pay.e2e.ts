@@ -25,14 +25,14 @@ async function start(id: string) {
   expect((await api(ritika, 'POST', `/partner/jobs/${id}/claim`)).s).toBeLessThan(300);
   expect((await api(ritika, 'PATCH', `/partner/jobs/${id}/on-the-way`, {})).s).toBe(200);
   expect((await api(ritika, 'PATCH', `/partner/jobs/${id}/arrived`, {})).s).toBe(200);
-  await api(ritika, 'POST', `/partner/jobs/${id}/before-photos`, { urls: ['https://example.com/b.jpg'] });
+  await api(ritika, 'POST', `/partner/jobs/${id}/before-photos`, { urls: ['/uploads/e2e-b.jpg'] });
   expect((await api(ritika, 'PATCH', `/partner/jobs/${id}/verify-start`, { otp: sql(`select start_otp from bookings where id='${id}'`) })).s).toBe(200);
 }
 
 /** Collect the cash and finish with every checklist item ticked. */
 async function finish(id: string, checklist: string[]) {
   expect((await api(ritika, 'POST', `/partner/jobs/${id}/collect-payment`, { method: 'cash' })).s).toBeLessThan(300);
-  const done = await api(ritika, 'PATCH', `/partner/jobs/${id}/complete`, { otp: sql(`select end_otp from bookings where id='${id}'`), checklistItems: checklist, afterPhotos: ['https://example.com/a.jpg'] });
+  const done = await api(ritika, 'PATCH', `/partner/jobs/${id}/complete`, { otp: sql(`select end_otp from bookings where id='${id}'`), checklistItems: checklist, afterPhotos: ['/uploads/e2e-a.jpg'] });
   expect(done.s).toBe(200);
   await waitFor(() => sql(`select settled_at is not null from bookings where id='${id}'`) === 't');
 }

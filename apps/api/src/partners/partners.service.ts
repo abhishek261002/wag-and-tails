@@ -8,6 +8,7 @@ import {
   UnprocessableEntityException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { isOwnUpload, ownUploadOrNull } from '../common/own-upload.js';
 import { jobsForPartner } from '../auth/review-accounts.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
@@ -44,8 +45,7 @@ const MAX_JOB_PHOTOS = 10;
 export const TOOL_MEDIA_RULES = { minPhotos: 3, maxPhotos: 10, maxVideos: 3 } as const;
 
 // Photos come from our own upload endpoint (/files/upload -> /uploads/...); never accept device-local URIs.
-const isStoredPhotoUrl = (u: unknown): u is string =>
-  typeof u === 'string' && u.length <= 500 && (/^\/uploads\/[\w.\-]+$/.test(u) || /^https:\/\/[^\s]+$/.test(u));
+const isStoredPhotoUrl = isOwnUpload;
 
 function generateOtp(): string {
   return String(Math.floor(1000 + Math.random() * 9000));
@@ -139,7 +139,7 @@ export class PartnersService {
     if (body['city'] !== undefined) data.city = str(body['city'], 80, 'city');
     if (body['bio'] !== undefined) data.bio = str(body['bio'], 500, 'bio');
     if (body['address'] !== undefined) data.address = str(body['address'], 300, 'address');
-    if (body['photoUrl'] !== undefined) data.photoUrl = str(body['photoUrl'], 500, 'photoUrl');
+    if (body['photoUrl'] !== undefined) data.photoUrl = ownUploadOrNull(body['photoUrl']);
     if (body['bankAccountNumber'] !== undefined) {
       const v = str(body['bankAccountNumber'], 20, 'bankAccountNumber');
       if (!/^\d{6,20}$/.test(v)) throw new BadRequestException('bankAccountNumber is invalid');
@@ -1016,9 +1016,14 @@ export class PartnersService {
     });
   }
 
+  private ownDocument(u: unknown): string {
+    if (!isOwnUpload(u)) throw new BadRequestException('Upload the file first, then add it');
+    return u;
+  }
+
   async uploadDocument(partnerId: string, docType: string, fileUrl: string) {
     return this.prisma.partnerDocument.create({
-      data: { partnerId, docType, fileUrl },
+      data: { partnerId, docType, fileUrl: this.ownDocument(fileUrl) },
     });
   }
 

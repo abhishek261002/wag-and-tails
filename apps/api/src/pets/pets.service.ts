@@ -6,6 +6,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { ownUploadOrNull } from '../common/own-upload.js';
 import { BUSINESS_CONFIG } from '../common/config.js';
 import { PetSex, PetSize, CoatType, PetSpecies } from '@prisma/client';
 import { sizeFromWeight, VACCINATION_VALIDITY_DAYS } from '../common/species.js';
@@ -298,7 +299,7 @@ export class PetsService {
 
   async updateAvatar(petId: string, customerId: string, avatarUrl: string) {
     await this.assertOwnership(petId, customerId);
-    return this.prisma.pet.update({ where: { id: petId }, data: { avatarUrl } });
+    return this.prisma.pet.update({ where: { id: petId }, data: { avatarUrl: ownUploadOrNull(avatarUrl) } });
   }
 
   // ─── Medical history ─────────────────────────────────────────────────────────

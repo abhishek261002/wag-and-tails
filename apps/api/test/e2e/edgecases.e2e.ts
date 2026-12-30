@@ -33,10 +33,10 @@ async function payLater(id: string) { return api(cust, 'POST', `/payments/bookin
 async function runJob(partnerToken: string, id: string, mode: 'cash' | 'online' = 'cash') {
   expect((await api(partnerToken, 'PATCH', `/partner/jobs/${id}/on-the-way`, {})).s).toBe(200);
   expect((await api(partnerToken, 'PATCH', `/partner/jobs/${id}/arrived`, {})).s).toBe(200);
-  await api(partnerToken, 'POST', `/partner/jobs/${id}/before-photos`, { urls: ['https://example.com/b.jpg'] });
+  await api(partnerToken, 'POST', `/partner/jobs/${id}/before-photos`, { urls: ['/uploads/e2e-b.jpg'] });
   expect((await api(partnerToken, 'PATCH', `/partner/jobs/${id}/verify-start`, { otp: sql(`select start_otp from bookings where id='${id}'`) })).s).toBe(200);
   if (mode === 'cash') expect((await api(partnerToken, 'POST', `/partner/jobs/${id}/collect-payment`, { method: 'cash' })).s).toBe(200);
-  return api(partnerToken, 'PATCH', `/partner/jobs/${id}/complete`, { otp: sql(`select end_otp from bookings where id='${id}'`), checklistItems: [], afterPhotos: ['https://example.com/a.jpg'] });
+  return api(partnerToken, 'PATCH', `/partner/jobs/${id}/complete`, { otp: sql(`select end_otp from bookings where id='${id}'`), checklistItems: [], afterPhotos: ['/uploads/e2e-a.jpg'] });
 }
 
 beforeAll(async () => {
@@ -322,10 +322,10 @@ describe('desk bookings and desk powers', () => {
     // the desk change reaches the job (and writes its own history row, still with status "arrived")
     expect(await waitFor(() => sql(`select count(*) from booking_status_history where booking_id='${id}' and note like 'Changed on the desk%'`) !== '0' || undefined)).toBeTruthy();
     // The three door steps come first: call the customer, call the team (and the photo with the report).
-    expect((await api(ritika, 'POST', `/partner/jobs/${id}/customer-not-available`, { photoUrl: 'https://example.com/door.jpg' })).s).toBe(409);
+    expect((await api(ritika, 'POST', `/partner/jobs/${id}/customer-not-available`, { photoUrl: '/uploads/e2e-door.jpg' })).s).toBe(409);
     expect((await api(ritika, 'POST', `/partner/jobs/${id}/door-step`, { step: 'called_customer' })).s).toBe(200);
     expect((await api(ritika, 'POST', `/partner/jobs/${id}/door-step`, { step: 'called_team' })).s).toBe(200);
-    const r = await api(ritika, 'POST', `/partner/jobs/${id}/customer-not-available`, { photoUrl: 'https://example.com/door.jpg' });
+    const r = await api(ritika, 'POST', `/partner/jobs/${id}/customer-not-available`, { photoUrl: '/uploads/e2e-door.jpg' });
     expect(r.s).toBe(200);
     // The visit ends by the policy: the booking is cancelled and the desk sees why.
     expect(sql(`select status from bookings where id='${id}'`)).toBe('cancelled');

@@ -82,10 +82,10 @@ describe('the website goes down while people are working', () => {
     expect(pb.job.status).toBe('arrived');
     expect(pb.job.partner.id).toBe(ritikaId);
     // finish the job; the completion also reaches the website
-    await api(ritika, 'POST', `/partner/jobs/${id}/before-photos`, { urls: ['https://example.com/b.jpg'] });
+    await api(ritika, 'POST', `/partner/jobs/${id}/before-photos`, { urls: ['/uploads/e2e-b.jpg'] });
     await api(ritika, 'PATCH', `/partner/jobs/${id}/verify-start`, { otp: sql(`select start_otp from bookings where id='${id}'`) });
     await api(ritika, 'POST', `/partner/jobs/${id}/collect-payment`, { method: 'cash' });
-    const done = await api(ritika, 'PATCH', `/partner/jobs/${id}/complete`, { otp: sql(`select end_otp from bookings where id='${id}'`), checklistItems: [], afterPhotos: ['https://example.com/a.jpg'] });
+    const done = await api(ritika, 'PATCH', `/partner/jobs/${id}/complete`, { otp: sql(`select end_otp from bookings where id='${id}'`), checklistItems: [], afterPhotos: ['/uploads/e2e-a.jpg'] });
     expect(done.s).toBe(200);
     await drainOutbox();
     expect((await pluginBooking(ref)).status).toBe('Completed');

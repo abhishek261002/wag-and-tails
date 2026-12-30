@@ -231,14 +231,14 @@ describe('double taps on money and completion', () => {
     await api(ritika, 'POST', `/partner/jobs/${id}/claim`);
     await api(ritika, 'PATCH', `/partner/jobs/${id}/on-the-way`, {});
     await api(ritika, 'PATCH', `/partner/jobs/${id}/arrived`, {});
-    await api(ritika, 'POST', `/partner/jobs/${id}/before-photos`, { urls: ['https://example.com/b.jpg'] });
+    await api(ritika, 'POST', `/partner/jobs/${id}/before-photos`, { urls: ['/uploads/e2e-b.jpg'] });
     const otp = sql(`select start_otp from bookings where id='${id}'`);
     expect((await api(ritika, 'PATCH', `/partner/jobs/${id}/verify-start`, { otp })).s).toBe(200);
     const pay = await Promise.all([api(ritika, 'POST', `/partner/jobs/${id}/collect-payment`, { method: 'cash' }), api(ritika, 'POST', `/partner/jobs/${id}/collect-payment`, { method: 'cash' })]);
     expect(pay.every((r) => r.s < 500)).toBe(true);
     expect(Number(sql(`select count(*) from bookings where id='${id}' and collected_at is not null`))).toBe(1);
     const end = sql(`select end_otp from bookings where id='${id}'`);
-    const body = { otp: end, checklistItems: [], afterPhotos: ['https://example.com/a.jpg'] };
+    const body = { otp: end, checklistItems: [], afterPhotos: ['/uploads/e2e-a.jpg'] };
     const done = await Promise.all([api(ritika, 'PATCH', `/partner/jobs/${id}/complete`, body), api(ritika, 'PATCH', `/partner/jobs/${id}/complete`, body)]);
     expect(done.filter((r) => r.s === 200)).toHaveLength(1);
     expect(done.every((r) => r.s < 500)).toBe(true);
