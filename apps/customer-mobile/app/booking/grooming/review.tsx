@@ -106,7 +106,7 @@ export default function ReviewGroomingBookingScreen() {
         if (!q || !q.discount) throw new Error('This coupon does not apply to this booking');
         updateGroomingDraft({ couponCode: code, discount: q.discount });
       } else {
-        const res = await wagApi.bookings.applyCoupon(code, 'grooming', subtotal);
+        const res = await wagApi.bookings.applyCoupon(code, 'grooming', subtotal, groomingDraft.packageId);
         updateGroomingDraft({ couponCode: code, discount: res.discount });
       }
       setCouponApplied(true);
@@ -299,7 +299,7 @@ export default function ReviewGroomingBookingScreen() {
               <Text style={styles.applyBtnText}>{applyingCoupon ? '...' : 'Apply'}</Text>
             </TouchableOpacity>
           </View>
-          <AvailableCoupons service="grooming" orderValue={subtotal} appliedCode={couponApplied && discount > 0 ? couponCode : undefined} onApply={applyCoupon} />
+          <AvailableCoupons service="grooming" orderValue={subtotal} packageId={groomingDraft.packageId} appliedCode={couponApplied && discount > 0 ? couponCode : undefined} onApply={applyCoupon} />
           {couponApplied && discount > 0 && (
             <View style={styles.couponSuccessRow}>
               <Icon name="check" size={14} color={colors.success} />

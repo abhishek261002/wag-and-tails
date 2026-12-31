@@ -4,6 +4,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SafeAreaView } from '@wag/ui-mobile';
 import { Button, Card, SlideToComplete, LiveMapView, Icon, useElapsedSeconds, inr, PageState, BackArrow, Photo, peekCached, putCached } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
+import { canSetOff } from '@wag/shared-types';
 import { petTitle } from '../../src/lib/petTitle';
 import { wagApi, resolveMediaUrl } from '../../src/lib/api';
 import { CollectPaymentCard } from '../../src/components/CollectPaymentCard';
@@ -621,6 +622,9 @@ export default function JobDetailScreen() {
               I'm on my way
             </Button>
           )}
+          {(status === 'assigned' || status === 'accepted') && !canSetOff(booking.scheduledAt) && (
+            <Text style={styles.earlyNote}>This job is on {new Date(booking.scheduledAt).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}.</Text>
+          )}
 
           {status === 'partner_on_the_way' && (
             <View style={{ gap: spacing[2] }}>
@@ -867,6 +871,7 @@ function InfoRow({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.canvas },
+  earlyNote: { fontFamily: 'Inter', fontSize: 13, color: colors.textSecondary, textAlign: 'center', marginTop: spacing[2] },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing[5], paddingTop: spacing[5], paddingBottom: spacing[3] },
   back: { fontFamily: 'Inter', fontSize: 15, color: colors.brandBrown, fontWeight: '600' },
   pageTitle: { fontFamily: 'Inter', fontSize: 17, fontWeight: '800', color: colors.textPrimary },

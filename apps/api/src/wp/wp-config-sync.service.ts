@@ -160,7 +160,7 @@ export class WpConfigSyncService implements OnApplicationBootstrap {
         }
         const data = {
           description: c.description, discountType: c.discountType, discountValue: c.discountValue,
-          minOrderValue: c.minOrderValue, maxDiscount: null, applicableServices: ['grooming'],
+          minOrderValue: c.minOrderValue, firstBookingOnly: c.firstBookingOnly, wpPackageIds: c.wpPackageIds, maxDiscount: null, applicableServices: ['grooming'],
           validFrom: EPOCH, validUntil: FAR_FUTURE, isActive: true, source: 'wp',
         };
         await tx.coupon.upsert({ where: { code: c.code }, create: { code: c.code, ...data }, update: data });

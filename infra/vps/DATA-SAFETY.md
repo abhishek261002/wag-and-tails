@@ -50,6 +50,7 @@ Stored on the VPS, never in WordPress. The number is encrypted in the backend da
 4. Settings, WhatsApp: fill in the same template names as staging, including `wag_groomer_on_the_way` for "Groomer on the way". Its link opens the tracking page, which shows the start and end codes.
 5. Payments: the live site keeps its own live Razorpay keys. Staging only ever gets test keys.
 6. Settings, Same-day booking: untick every city. The client wants customers to book from tomorrow, but the live site still has Kanpur and Lucknow ticked, and the update keeps what is saved.
+7. Booking coupons (needs plugin 1.32.0): PAMPER, tick "First booking only". FESTIVAL, set "Works on" to Full Grooming Package. The update does not set these by itself.
 
 **E. Clear the apps' test data, then link the two sides.** First, on the VPS as root: `bash /opt/wag/app/infra/vps/clear-test-data.sh` (only while no real customer or partner uses the apps; it backs up first). Then: Add the two `define` lines to `wp-config.php` (README step 9), add the two `WP_CONNECTOR_*` lines on the VPS and restart. Then `GET /api/v1/admin/wp/status` must show `lastError: null`.
 

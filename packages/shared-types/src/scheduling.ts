@@ -5,6 +5,9 @@
 // Times are the device's local wall-clock (IST for customers in India). The API compares instants, so it does not
 // depend on either side's timezone.
 
+const MS_MINUTE = 60_000;
+const MS_DAY = 86_400_000;
+
 /** A slot must start at least this many minutes from now (time for a partner to accept and travel). */
 export const MIN_LEAD_MINUTES = 30;
 /** How many days ahead, counting today, the app offers. */
@@ -19,6 +22,22 @@ export const GROOMING_SLOT_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17] as con
 /** Walk slots: early morning and evening. */
 export const WALKING_SLOT_HOURS = [6, 7, 8, 9, 10, 16, 17, 18, 19, 20] as const;
 
+/** Minutes since midnight in India at this instant, whatever the timezone of the phone or server. */
+export const indiaMinutes = (at: Date): number => (Math.floor(at.getTime() / MS_MINUTE) + 330) % 1440;
+const indiaDay = (at: Date): number => Math.floor((at.getTime() / MS_MINUTE + 330) / 1440);
+
+/** "Walk now" is offered only while walks run: 6 to 10 in the morning and 4 to 8 in the evening. */
+export function walkNowOpen(at: Date = new Date()): boolean {
+  const m = indiaMinutes(at);
+  return (m >= 6 * 60 && m <= 10 * 60) || (m >= 16 * 60 && m <= 20 * 60);
+}
+export const WALK_HOURS_TEXT = '6 to 10 AM and 4 to 8 PM';
+
+/** A partner can set off for a job from the start of its day (India time), not on an earlier day. */
+export function canSetOff(scheduledAt: Date | string | null | undefined, now: Date = new Date()): boolean {
+  return !scheduledAt || indiaDay(now) >= indiaDay(new Date(scheduledAt));
+}
+
 export interface Slot {
   /** "8:00 AM" */
   label: string;
@@ -27,8 +46,6 @@ export interface Slot {
   at: Date;
 }
 
-const MS_MINUTE = 60_000;
-const MS_DAY = 86_400_000;
 
 export function startOfLocalDay(d: Date): Date {
   const r = new Date(d);

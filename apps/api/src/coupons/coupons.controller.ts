@@ -15,17 +15,17 @@ export class CouponsController {
   @Post('apply')
   @Roles('customer', 'partner', 'staff', 'admin')
   apply(
-    @Body() body: { couponCode: string; service: string; orderValue: number },
+    @Body() body: { couponCode: string; service: string; orderValue: number; packageId?: string },
     @CurrentUser() user: { sub: string }
   ) {
-    return this.couponsService.apply(body.couponCode, body.service, body.orderValue, user.sub);
+    return this.couponsService.apply(body.couponCode, body.service, body.orderValue, user.sub, body.packageId);
   }
 
   /** Coupons for the checkout screen, each with its saving for this order or why it can't be used. */
   @Get('available')
   @Roles('customer')
-  available(@Query('service') service: string, @Query('orderValue') orderValue: string, @CurrentUser() user: { sub: string }) {
-    return this.couponsService.listAvailable(service, orderValue, user.sub);
+  available(@Query('service') service: string, @Query('orderValue') orderValue: string, @Query('packageId') packageId: string | undefined, @CurrentUser() user: { sub: string }) {
+    return this.couponsService.listAvailable(service, orderValue, user.sub, packageId);
   }
 
   @Get('active')

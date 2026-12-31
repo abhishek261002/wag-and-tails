@@ -246,7 +246,7 @@ add_action(
 						if ( ! $cp ) {
 							return wt_err( 'This coupon code is not valid.' );
 						}
-						return array( 'coupon' => array_intersect_key( $cp, array_flip( array( 'code', 'type', 'value', 'min', 'desc', 'active' ) ) ) );
+						return array( 'coupon' => array_intersect_key( $cp, array_flip( array( 'code', 'type', 'value', 'min', 'desc', 'active', 'first', 'pkgs' ) ) ) );
 					}
 				),
 			)

@@ -134,11 +134,13 @@ function redeemable(bill) {
   return {pts: Math.ceil(amount / r.pointValue), amount, bal, why: amount ? '' : "Points can't be used on this amount."};
 }
 const XCP = {};
-function couponDiscount(code, subtotal) {
+function couponDiscount(code, subtotal, pkg) {
   const up = String(code || '').toUpperCase();
   if (XCP[up] === 'checking') return {ok: false, msg: 'Checking code…'};
   const c = db.coupons.find(x => x.code.toUpperCase() === up && x.active) || (typeof XCP[up] === 'object' ? XCP[up] : null);
   if (!c) return {ok: false, msg: 'This coupon code is not valid.'};
+  const only = (c.pkgs || []).filter(Boolean);
+  if (only.length && pkg && !only.includes(pkg)) return {ok: false, msg: `${c.code} works only on ${only.map(id => (pkgObj(id) || {}).name).filter(Boolean).join(', ') || 'other packages'}.`};
   if (subtotal < c.min) return {ok: false, msg: `Add ${money(c.min - subtotal)} more to use ${c.code}.`};
   const d = c.type === 'pct' ? subtotal * c.value / 100 : Number(c.value);
   return {ok: true, amount: Math.min(Math.round(d), subtotal)};
@@ -431,7 +433,7 @@ function bookTotals(b) {
   const add = b.addons.reduce((a, id) => a + ((prod(id) || {}).price || 0), 0);
   const subtotal = base + add;
   let discount = 0, cmsg = '';
-  if (b.coupon) { const r = couponDiscount(b.coupon, subtotal); if (r.ok) discount = r.amount; else cmsg = r.msg; }
+  if (b.coupon) { const r = couponDiscount(b.coupon, subtotal, b.pkg); if (r.ok) discount = r.amount; else cmsg = r.msg; }
   const after = subtotal - discount;
   const rd = redeemable(after);
   const ptsAmt = b.usePts && rd.amount > 0 ? rd.amount : 0;
@@ -1090,7 +1092,7 @@ function addCalc() {
   const el = $('#da-price'); if (!el) return;
   const custom = $('#da-pkg').value === '__custom'; const cb = $('#da-custom'); if (cb) cb.hidden = !custom;
   const p = pkgObj($('#da-pkg').value), base = custom ? (Number(($('#da-cprice') || {}).value) || 0) : p ? (Number(p.prices[$('#da-city').value]) || 0) : 0;
-  const cp = $('#da-cp').value, r = cp ? couponDiscount(cp, base) : null;
+  const cp = $('#da-cp').value, r = cp ? couponDiscount(cp, base, $('#da-pkg').value) : null;
   const mrp = p ? mrpOf(p, $('#da-city').value) : 0;
   el.textContent = (mrp > base && base ? `MRP ${money(mrp)} · ` : '') + (!base ? (custom ? 'Enter the price' : 'No price set for this city') :  r && r.ok ? `${money(base - r.amount)} (${cp} −${money(r.amount)})` : money(base) + (r && !r.ok ? ' · ' + r.msg : ''));
 }
@@ -1140,6 +1142,7 @@ function pageAdmin() {
 const durMins = p => { const s = String(p.duration || ''), h = s.match(/(\d+(?:\.\d+)?)\s*(h|hr|hour)/i), m = s.match(/\d+/); return h ? Math.round(h[1] * 60) : m ? Number(m[0]) : 0; };
 const durMismatch = p => p.mins && durMins(p) && durMins(p) !== Number(p.mins) ? `<div class="small pkgdur" style="color:var(--bad)">Customers see ${durMins(p)} min, but the calendar keeps only ${esc(p.mins)} min. Type the right minutes to fix both.</div>` : '';
 const recList = type => () => api('admin/records', {q: {type}});
+const cpPkgOpts = (on = []) => `<option value="">All packages</option>${(on || []).length > 1 ? '<option value="__keep" selected>Several packages</option>' : ''}${db.packages.map(p => `<option value="${esc(p.id)}" ${(on || []).length === 1 && on[0] === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}`;
 const VIS = [['listed','Shown to customers'],['hidden','Hidden (customers can type it)'],['staff','Booking staff only']];
 const ADMIN = {
   dashboard() {
@@ -1251,10 +1254,12 @@ const ADMIN = {
     ${list.map(p => `<tr><td>${esc(p.name)}</td><td class="num">${money(p.price)}</td><td><label class="toggle"><input type="checkbox" data-chg="prod-sug" data-id="${p.id}" ${isSug(p.id) ? 'checked' : ''} aria-label="Suggest ${esc(p.name)}"><span></span></label></td></tr>`).join('') || '<tr><td colspan="3" class="muted">Add products in WooCommerce first.</td></tr>'}</tbody></table></div>`;
   },
   coupons() {
-    return `<h2>Booking coupons</h2><p class="muted"><b>Shown to customers</b>: listed at checkout to tap. <b>Hidden</b>: not listed, but works if a customer types it (for codes you share privately). <b>Booking staff only</b>: only your team can use it when adding a booking. Store coupons are set in WooCommerce → Marketing → Coupons.</p>
-    <div class="tablewrap"><table><thead><tr><th>Code</th><th>Discount</th><th>Min. booking</th><th>Description</th><th>Who can use it</th><th>Active</th><th></th></tr></thead><tbody>
+    return `<h2>Booking coupons</h2><p class="muted"><b>Shown to customers</b>: listed at checkout to tap. <b>Hidden</b>: not listed, but works if a customer types it (for codes you share privately). <b>Booking staff only</b>: only your team can use it when adding a booking. <b>First booking only</b>: refused for a mobile number that has booked before. <b>Works on</b>: all packages, or just one. Store coupons are set in WooCommerce → Marketing → Coupons.</p>
+    <div class="tablewrap"><table><thead><tr><th>Code</th><th>Discount</th><th>Min. booking</th><th>Description</th><th>Who can use it</th><th>First booking only</th><th>Works on</th><th>Active</th><th></th></tr></thead><tbody>
     ${db.coupons.map(c => `<tr><td><b>${esc(c.code)}</b></td><td>${c.type === 'pct' ? esc(c.value) + '%' : money(c.value)}</td><td class="num">${money(c.min)}</td><td class="small">${esc(c.desc)}</td>
     <td><select data-chg="cp-vis" data-id="${esc(c.code)}" aria-label="Who can use ${esc(c.code)}">${VIS.map(([v, l]) => `<option value="${v}" ${(c.visibility || 'listed') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></td>
+    <td><label class="toggle"><input type="checkbox" data-chg="cp-first" data-id="${esc(c.code)}" ${c.first ? 'checked' : ''} aria-label="First booking only"><span></span></label></td>
+    <td><select data-chg="cp-pkg" data-id="${esc(c.code)}" aria-label="Packages for ${esc(c.code)}">${cpPkgOpts(c.pkgs)}</select></td>
     <td><label class="toggle"><input type="checkbox" data-chg="cp-active" data-id="${esc(c.code)}" ${c.active ? 'checked' : ''} aria-label="Active"><span></span></label></td><td>${delBtn('del-cp', c.code)}</td></tr>`).join('')}</tbody></table></div>
     <form class="card stack" data-form="coupon"><h3>Create a coupon</h3><div class="f3">
       <div class="field"><label for="cp-code">Code</label><input id="cp-code" name="code" type="text" required style="text-transform:uppercase"></div>
@@ -1262,7 +1267,9 @@ const ADMIN = {
       <div class="field"><label for="cp-val">Value</label><input id="cp-val" name="value" type="number" min="1" required></div>
       <div class="field"><label for="cp-min">Minimum booking (₹)</label><input id="cp-min" name="min" type="number" min="0" value="0"></div>
       <div class="field"><label for="cp-vis">Who can use it</label><select id="cp-vis" name="visibility">${VIS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
-      <div class="field" style="grid-column:span 2"><label for="cp-desc">Shown to customers as</label><input id="cp-desc" name="desc" type="text" placeholder="10% off your first groom"></div></div>
+      <div class="field" style="grid-column:span 2"><label for="cp-desc">Shown to customers as</label><input id="cp-desc" name="desc" type="text" placeholder="10% off your first groom"></div>
+      <div class="field"><label for="cp-pkgs">Works on</label><select id="cp-pkgs" name="pkg">${cpPkgOpts()}</select></div>
+      <div class="field" style="grid-column:span 2"><label><input type="checkbox" name="first"> First booking only</label></div></div>
       <div class="err" id="cp-err" role="alert"></div><div><button class="btn" type="submit">Create coupon</button></div></form>`;
   },
   customers() {
@@ -1652,6 +1659,8 @@ document.addEventListener('change', async e => {
     case 'city-step': cityObj(id).step = t.value = Math.min(240, Math.max(15, Math.round(Number(t.value) || 30))); quiet('Saved'); break;
     case 'city-gap': cityObj(id).gap = t.value = Math.min(240, Math.max(0, Math.round(Number(t.value) || 0))); quiet('Saved'); break;
     case 'city-cap': cityObj(id).capacity = Math.max(1, Number(t.value) || 1); quiet('Saved'); break;
+    case 'cp-first': db.coupons.find(c => c.code === id).first = t.checked; quiet('Saved'); break;
+    case 'cp-pkg': if (t.value !== '__keep') { db.coupons.find(c => c.code === id).pkgs = t.value ? [t.value] : []; quiet('Saved'); } break;
     case 'cp-active': db.coupons.find(c => c.code === id).active = t.checked; quiet(); break;
     case 'if-label': db.insFields.find(f => f.id === id).label = t.value; quiet(); break;
     case 'if-type': { const f = db.insFields.find(x => x.id === id); f.type = t.value; if (['select','radio'].includes(f.type) && !f.options) f.options = 'Option 1, Option 2'; loud(); break; }
@@ -1711,7 +1720,7 @@ document.addEventListener('submit', async e => {
     case 'city': { const cid = fd.name.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); if (!cid || db.cities.some(c => c.id === cid)) { toast('That city is already listed'); break; } db.cities.push({id: cid, name: fd.name.trim(), service: true, walking: false, reviewLink: ''}); db.packages.forEach(p => { const vals = Object.values(p.prices).map(Number).filter(Boolean); p.prices[cid] = vals.length ? Math.min(...vals) : 0; if (p.mrp && !Array.isArray(p.mrp)) { const mv = Object.values(p.mrp).map(Number).filter(Boolean); p.mrp[cid] = mv.length ? Math.min(...mv) : 0; } }); cfg('City added. Check its prices in Packages.'); break; }
     case 'wplan': db.walkPlans.push({id: 'w' + Date.now().toString(36), name: fd.name, price: Number(fd.price) || 0}); cfg('Plan added'); break;
     case 'banner': db.banners = db.banners || []; db.banners.push({id: 'B' + Date.now().toString(36), title: fd.title, sub: fd.sub || '', img: fd.img || '', color: fd.color || '#4B1D00', cta: fd.cta || ''}); cfg('Banner added'); break;
-    case 'coupon': { const code = fd.code.trim().toUpperCase(); if (!code) break; if (db.coupons.some(c => c.code === code)) { $('#cp-err').textContent = 'A coupon with this code exists.'; break; } db.coupons.push({code, type: fd.type, value: Number(fd.value), min: Number(fd.min) || 0, desc: fd.desc || (fd.type === 'pct' ? fd.value + '% off' : '₹' + fd.value + ' off'), visibility: fd.visibility || 'listed', active: true}); cfg('Coupon created'); break; }
+    case 'coupon': { const code = fd.code.trim().toUpperCase(); if (!code) break; if (db.coupons.some(c => c.code === code)) { $('#cp-err').textContent = 'A coupon with this code exists.'; break; } db.coupons.push({code, type: fd.type, value: Number(fd.value), min: Number(fd.min) || 0, desc: fd.desc || (fd.type === 'pct' ? fd.value + '% off' : '₹' + fd.value + ' off'), visibility: fd.visibility || 'listed', first: !!fd.first, pkgs: fd.pkg ? [fd.pkg] : [], active: true}); cfg('Coupon created'); break; }
     case 'insfield': db.insFields.push({id: 'f' + Date.now().toString(36), label: fd.label, type: fd.type, required: false, options: ['select','radio'].includes(fd.type) ? 'Option 1, Option 2' : (fd.type === 'checkbox' ? 'Yes' : '')}); cfg('Question added'); break;
     case 'rewards': { const r = db.rewards; r.enabled = !!fd.enabled; ['bookingRate','orderRate','pointValue','minRedeem','maxPct','signupBonus'].forEach(x => { const n = Number(fd[x]); if (!isNaN(n) && n >= 0) r[x] = n; }); cfg('Reward settings saved'); break; }
     case 'settings': {

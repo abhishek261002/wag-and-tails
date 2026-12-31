@@ -184,6 +184,7 @@ function wt_conn_quote( $in ) {
 		'pkg'     => wt_str( $in, 'pkg', 40 ),
 		'petType' => 'Cat' === ( $in['petType'] ?? '' ) ? 'Cat' : 'Dog',
 		'coupon'  => strtoupper( wt_str( $in, 'coupon', 30 ) ),
+		'phone'   => wt_phone( $in['phone'] ?? '' ),
 		'usePts'  => ! empty( $in['usePts'] ),
 		// The chosen partner's own discount, worked out by the app's backend (a signed caller).
 		'partnerPct' => isset( $in['partnerPct'] ) ? max( 0, min( 90, (float) $in['partnerPct'] ) ) : 0,

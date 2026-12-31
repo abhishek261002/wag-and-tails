@@ -52,7 +52,7 @@ describe('a walk booked for a set time', () => {
   const day = dayOf(date);
 
   beforeAll(() => {
-    setHours(amanId, []); // never saved: every day 9 am – 7 pm
+    setHours(amanId, []); // never saved: a walker counts as working 6 am – 8 pm
     setHours(karanId, [{ day, start: '14:00', end: '19:00' }]); // afternoons only
   });
 
@@ -71,7 +71,9 @@ describe('a walk booked for a set time', () => {
   });
 
   it('does not ring anyone for a time before the day starts, but the job is still open', async () => {
+    setHours(amanId, [{ day, start: '09:00', end: '19:00' }]);
     const id = await walk(false, `${date}T07:30:00+05:30`);
+    setHours(amanId, []);
     expect(rung(amanId, id)).toBe(false);
     expect(rung(karanId, id)).toBe(false);
     expect(await openIds(aman)).toContain(id);

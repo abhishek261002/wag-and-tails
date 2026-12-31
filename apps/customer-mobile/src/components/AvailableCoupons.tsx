@@ -9,6 +9,8 @@ import { wagApi } from '../lib/api';
 interface Props {
   service: 'grooming' | 'walking' | 'store';
   orderValue: number;
+  /** The chosen grooming package: some coupons work on certain packages only. */
+  packageId?: string | null;
   /** Code currently applied, if any. */
   appliedCode?: string;
   onApply: (code: string) => void;
@@ -23,18 +25,18 @@ function offerText(c: AvailableCoupon): string {
  * Every coupon the customer can use on this order, listed on the checkout page. Usable ones can be applied with one
  * tap; the rest stay visible with the reason (e.g. "Add ₹200 more to use this").
  */
-export function AvailableCoupons({ service, orderValue, appliedCode, onApply }: Props) {
+export function AvailableCoupons({ service, orderValue, packageId, appliedCode, onApply }: Props) {
   const [coupons, setCoupons] = useState<AvailableCoupon[] | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let alive = true;
     setFailed(false);
-    wagApi.bookings.availableCoupons(service, orderValue)
+    wagApi.bookings.availableCoupons(service, orderValue, packageId)
       .then((r) => { if (alive) setCoupons(r); })
       .catch(() => { if (alive) { setCoupons([]); setFailed(true); } });
     return () => { alive = false; };
-  }, [service, orderValue]);
+  }, [service, orderValue, packageId]);
 
   if (coupons === null) return <ActivityIndicator color={colors.marigold} style={{ marginTop: spacing[3] }} />;
   if (coupons.length === 0) {

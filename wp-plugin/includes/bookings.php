@@ -17,7 +17,49 @@ function wt_str( $in, $key, $max = 300 ) {
 	return isset( $in[ $key ] ) ? mb_substr( sanitize_text_field( (string) $in[ $key ] ), 0, $max ) : '';
 }
 
-function wt_coupon_discount( $code, $subtotal, $ctx = 'web' ) {
+/** Has this mobile number had a grooming booking with us before? Cancelled and never-paid ones do not count. */
+function wt_has_booked( $phone ) {
+	global $wpdb;
+	$phone = wt_phone( $phone );
+	if ( ! wt_valid_mobile( $phone ) ) {
+		return false;
+	}
+	// The number on the booking can differ from the account it was made from, so both are checked.
+	return (bool) $wpdb->get_var( // phpcs:ignore
+		$wpdb->prepare(
+			'SELECT id FROM ' . wt_table() . " WHERE type = 'booking' AND status NOT IN ('Cancelled', 'Pending payment') AND ( phone = %s OR data LIKE %s ) LIMIT 1", // phpcs:ignore
+			$phone,
+			'%' . $wpdb->esc_like( '"phone":"' . $phone . '"' ) . '%'
+		)
+	);
+}
+
+/**
+ * A coupon can be limited to a customer's first booking ('first') and to some packages ('pkgs'). Returns why it cannot
+ * be used here, or ''. Without a phone number the first-booking rule waits until the booking is made.
+ */
+function wt_coupon_rule( $cp, $pkg_id, $phones = array() ) {
+	$only = array_filter( (array) ( $cp['pkgs'] ?? array() ) );
+	if ( $only && ! in_array( $pkg_id, $only, true ) ) {
+		$names = array();
+		foreach ( wt_config()['packages'] as $p ) {
+			if ( in_array( $p['id'], $only, true ) ) {
+				$names[] = $p['name'];
+			}
+		}
+		return $names ? $cp['code'] . ' works only on ' . implode( ', ', $names ) . '.' : $cp['code'] . ' does not work on this package.';
+	}
+	if ( ! empty( $cp['first'] ) ) {
+		foreach ( $phones as $ph ) {
+			if ( wt_has_booked( $ph ) ) {
+				return $cp['code'] . ' is only for your first booking with us.';
+			}
+		}
+	}
+	return '';
+}
+
+function wt_coupon_discount( $code, $subtotal, $ctx = 'web', $pkg_id = '', $phones = array() ) {
 	$code = strtoupper( trim( (string) $code ) );
 	if ( '' === $code ) {
 		return 0;
@@ -25,6 +67,10 @@ function wt_coupon_discount( $code, $subtotal, $ctx = 'web' ) {
 	$cp = wt_find_coupon( $code, $ctx );
 	if ( ! $cp ) {
 		return wt_err( 'This coupon code is not valid.' );
+	}
+	$no = wt_coupon_rule( $cp, $pkg_id, $phones );
+	if ( '' !== $no ) {
+		return wt_err( $no );
 	}
 	if ( $subtotal < (float) $cp['min'] ) {
 		return wt_err( sprintf( 'Add %s more to use %s.', wt_money( $cp['min'] - $subtotal ), $code ) );
@@ -100,7 +146,7 @@ function wt_booking_quote( $in, $points_phone = null, $ctx = 'web' ) {
 	$code        = isset( $in['coupon'] ) ? strtoupper( trim( (string) $in['coupon'] ) ) : '';
 	if ( $code ) {
 		// The minimum order is checked on the full price; the amount is taken from the reduced price.
-		$discount = wt_coupon_discount( $code, $subtotal, $ctx );
+		$discount = wt_coupon_discount( $code, $subtotal, $ctx, $pkg['id'], array_unique( array_filter( array( $in['phone'] ?? '', $points_phone ) ) ) );
 		if ( is_wp_error( $discount ) ) {
 			return $discount;
 		}

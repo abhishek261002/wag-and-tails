@@ -152,7 +152,7 @@ export class PanelService {
         releases: p.releaseCount,
         due: dues.get(p.userId) ?? 0,
         joinedAt: p.createdAt,
-        hours: hoursView(p.availability),
+        hours: hoursView(p.availability, new Date(), p.modes.includes('walking')),
       })),
     };
   }
@@ -188,7 +188,7 @@ export class PanelService {
       type: p.employmentType,
       city: p.city,
       modes: p.modes,
-      hours: hoursView(p.availability),
+      hours: hoursView(p.availability, new Date(), p.modes.includes('walking')),
       petSpecies: p.petSpecies,
       age: p.age,
       address: p.address,

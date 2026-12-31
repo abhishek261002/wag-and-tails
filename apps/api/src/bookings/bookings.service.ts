@@ -19,7 +19,8 @@ import { isOverLimit, limitFor, loadActiveDiscounts, loadDues, loadSettings, par
 import { CouponsService } from '../coupons/coupons.service.js';
 import { assertGroomingTransition, assertWalkingTransition } from './booking-state-machine.js';
 import { speciesSupportsService } from '../common/species.js';
-import { scheduleProblem, SCHEDULE_PROBLEM_MESSAGE } from '../common/scheduling.js';
+import { scheduleProblem, SCHEDULE_PROBLEM_MESSAGE, walkNowOpen, WALK_HOURS_TEXT } from '../common/scheduling.js';
+import { timeRulesOff } from '../common/time-rules.js';
 import { BookingType, BookingStatus, BookingChannel, PaymentMethod, Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { WpBookingsService } from '../wp/wp-bookings.service.js';
@@ -570,7 +571,7 @@ export class BookingsService {
     let discount = 0;
 
     if (data.couponCode) {
-      const couponResult = await this.couponsService.apply(data.couponCode, 'grooming', subtotal, customerId);
+      const couponResult = await this.couponsService.apply(data.couponCode, 'grooming', subtotal, customerId, data.packageId);
       discount = couponResult.discount;
     }
 
@@ -647,6 +648,9 @@ export class BookingsService {
   }) {
     // An on-demand walk starts now; a scheduled one must be a real future slot.
     const walkAt = data.scheduleNow ? new Date() : this.assertSchedulable(data.scheduledAt);
+    if (data.scheduleNow && !walkNowOpen(walkAt) && !timeRulesOff()) {
+      throw new ConflictException({ code: 'WALK_TIME_CLOSED', message: `Walks run from ${WALK_HOURS_TEXT}. Please schedule the walk for later.` });
+    }
     const pet = await this.prisma.pet.findFirst({ where: { id: data.petId, customerId } });
     if (!pet) throw new NotFoundException('Pet not found');
     if (!speciesSupportsService(pet.species, 'walking')) {

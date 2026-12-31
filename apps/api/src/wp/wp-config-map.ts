@@ -27,7 +27,7 @@ export interface MappedPackage {
   items: string[];
   cityPrices: Record<string, number>;
 }
-export interface MappedCoupon { code: string; description: string; discountType: 'percent' | 'flat'; discountValue: number; minOrderValue: number | null }
+export interface MappedCoupon { code: string; description: string; discountType: 'percent' | 'flat'; discountValue: number; minOrderValue: number | null; firstBookingOnly: boolean; wpPackageIds: string[] }
 export interface MappedWalkPlan { durationMinutes: number; price: number }
 export interface MappedRewards {
   enabled: boolean;
@@ -130,7 +130,7 @@ export function mapWpConfig(cfg: WpConfig): MappedConfig {
     if (codes.has(code)) continue;
     codes.add(code);
     const min = num(c?.min);
-    coupons.push({ code, description: str(c?.desc) || code, discountType: type, discountValue: money(value), minOrderValue: min && min > 0 ? money(min) : null });
+    coupons.push({ code, description: str(c?.desc) || code, discountType: type, discountValue: money(value), minOrderValue: min && min > 0 ? money(min) : null, firstBookingOnly: c?.first === true, wpPackageIds: Array.isArray(c?.pkgs) ? c.pkgs.map(str).filter(Boolean) : [] });
   }
 
   const walkPlans: MappedWalkPlan[] = [];

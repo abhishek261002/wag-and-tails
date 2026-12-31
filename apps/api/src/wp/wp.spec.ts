@@ -56,8 +56,8 @@ describe('mapWpConfig', () => {
       { id: 'noprice', name: 'Broken', prices: {} },
     ],
     coupons: [
-      { code: 'pamper', type: 'pct', value: 10, min: 0, desc: '10% off', active: true },
-      { code: 'FEST', type: 'flat', value: 200, min: 1699, active: true },
+      { code: 'pamper', type: 'pct', value: 10, min: 0, desc: '10% off', active: true, first: true },
+      { code: 'FEST', type: 'flat', value: 200, min: 1699, active: true, pkgs: ['pkfull'] },
       { code: 'OFF', type: 'flat', value: 50, active: false },
       { code: 'BAD', type: 'pct', value: 150, active: true },
       { code: 'DESKONLY', type: 'flat', value: 599, active: true, visibility: 'staff' },
@@ -90,8 +90,8 @@ describe('mapWpConfig', () => {
 
   it('maps active, valid coupons that the website lists to customers (not staff-only or hidden ones)', () => {
     expect(m.coupons).toEqual([
-      { code: 'PAMPER', description: '10% off', discountType: 'percent', discountValue: 10, minOrderValue: null },
-      { code: 'FEST', description: 'FEST', discountType: 'flat', discountValue: 200, minOrderValue: 1699 },
+      { code: 'PAMPER', description: '10% off', discountType: 'percent', discountValue: 10, minOrderValue: null, firstBookingOnly: true, wpPackageIds: [] },
+      { code: 'FEST', description: 'FEST', discountType: 'flat', discountValue: 200, minOrderValue: 1699, firstBookingOnly: false, wpPackageIds: ['pkfull'] },
     ]);
     expect(m.coupons.map((c) => c.code)).not.toEqual(expect.arrayContaining(['DESKONLY', 'PRIVATE']));
   });

@@ -4,13 +4,17 @@
 // and never limit what customers can book (the website's calendar decides that), so a job nobody is on duty for can still
 // be claimed from the list and otherwise goes through the usual "needs a partner" flow to the desk.
 //
-// A partner who has never saved hours is treated as working every day, 9:00 am – 7:00 pm: exactly what the app's Working
-// hours screen shows them until they change it.
+// A partner who has never saved hours is treated as working every day, 9:00 am – 7:00 pm, or 6:00 am – 8:00 pm for walkers
+// (when walks run): exactly what the app's Working hours screen shows them until they change it.
 import type { PrismaClient } from '@prisma/client';
 import { dateToIst } from '../wp/wp-link.js';
 
 export const DEFAULT_START = '09:00';
 export const DEFAULT_END = '19:00';
+export const WALKER_START = '06:00';
+export const WALKER_END = '20:00';
+/** The latest end the app lets a partner choose. The last walk starts then, so it counts as inside their hours. */
+const LATEST_END = 20 * 60;
 /** Same order as Date#getUTCDay (Sunday first). */
 export const DAY_KEYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 export type DayKey = (typeof DAY_KEYS)[number];
@@ -23,10 +27,10 @@ const toMin = (hm: string): number => {
 };
 
 /** The week as the partner set it. No saved rows means the default window on every day. */
-export function weekOf(rows: HoursRow[] | null | undefined): Week {
+export function weekOf(rows: HoursRow[] | null | undefined, walker = false): Week {
   const week = Object.fromEntries(DAY_KEYS.map((d) => [d, null])) as Week;
   if (!rows || rows.length === 0) {
-    for (const d of DAY_KEYS) week[d] = { start: DEFAULT_START, end: DEFAULT_END };
+    for (const d of DAY_KEYS) week[d] = walker ? { start: WALKER_START, end: WALKER_END } : { start: DEFAULT_START, end: DEFAULT_END };
     return week;
   }
   for (const r of rows) if ((DAY_KEYS as readonly string[]).includes(r.day)) week[r.day as DayKey] = { start: r.startTime, end: r.endTime };
@@ -39,12 +43,13 @@ function istParts(at: Date): { day: DayKey; minutes: number } {
   return { day: DAY_KEYS[new Date(`${date}T00:00:00Z`).getUTCDay()]!, minutes: toMin(start) };
 }
 
-/** Is this instant inside the partner's hours for that day? (Start included, end excluded.) */
-export function isOnDuty(rows: HoursRow[] | null | undefined, at: Date): boolean {
+/** Is this instant inside the partner's hours for that day? (Start included, end excluded unless it is 8 pm.) */
+export function isOnDuty(rows: HoursRow[] | null | undefined, at: Date, walker = false): boolean {
   const { day, minutes } = istParts(at);
-  const slot = weekOf(rows)[day];
+  const slot = weekOf(rows, walker)[day];
   if (!slot) return false;
-  return minutes >= toMin(slot.start) && minutes < toMin(slot.end);
+  const end = toMin(slot.end);
+  return minutes >= toMin(slot.start) && (minutes < end || (end === LATEST_END && minutes === end));
 }
 
 const label = (hm: string): string => {
@@ -56,8 +61,8 @@ const SHORT: Record<DayKey, string> = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu:
 const ORDER: DayKey[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 /** One line for the admin panel, e.g. "Mon–Sat 9:00 am – 7:00 pm · Sun off". */
-export function hoursSummary(rows: HoursRow[] | null | undefined): string {
-  const week = weekOf(rows);
+export function hoursSummary(rows: HoursRow[] | null | undefined, walker = false): string {
+  const week = weekOf(rows, walker);
   // Runs of neighbouring days that share the same hours.
   const runs: { from: DayKey; to: DayKey; text: string }[] = [];
   const off: string[] = [];
@@ -76,8 +81,8 @@ export function hoursSummary(rows: HoursRow[] | null | undefined): string {
 }
 
 /** Hours block for the plugin's Partners page. */
-export function hoursView(rows: HoursRow[] | null | undefined, now = new Date()) {
-  return { saved: !!rows && rows.length > 0, summary: hoursSummary(rows), week: weekOf(rows), onDutyNow: isOnDuty(rows, now) };
+export function hoursView(rows: HoursRow[] | null | undefined, now = new Date(), walker = false) {
+  return { saved: !!rows && rows.length > 0, summary: hoursSummary(rows, walker), week: weekOf(rows, walker), onDutyNow: isOnDuty(rows, now, walker) };
 }
 
 /**
@@ -87,7 +92,9 @@ export function hoursView(rows: HoursRow[] | null | undefined, now = new Date())
 export async function splitByDuty(
   prisma: Pick<PrismaClient, 'partnerAvailability'>,
   partnerIds: string[],
-  jobAt: Date | null | undefined
+  jobAt: Date | null | undefined,
+  /** A dog walk: walkers who never saved hours count as working 6 am – 8 pm. */
+  walk = false
 ): Promise<{ onDuty: Set<string>; skipped: string[] }> {
   const ids = [...new Set(partnerIds)];
   if (!jobAt || ids.length === 0) return { onDuty: new Set(ids), skipped: [] };
@@ -97,7 +104,7 @@ export async function splitByDuty(
   const onDuty = new Set<string>();
   const skipped: string[] = [];
   for (const id of ids) {
-    if (isOnDuty(byPartner.get(id), jobAt)) onDuty.add(id);
+    if (isOnDuty(byPartner.get(id), jobAt, walk)) onDuty.add(id);
     else skipped.push(id);
   }
   return { onDuty, skipped };

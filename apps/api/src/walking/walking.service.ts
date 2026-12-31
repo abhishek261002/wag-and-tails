@@ -68,7 +68,7 @@ export class WalkingService {
     // never held back: the walker chose to be online. Off-duty walkers still see it in Open jobs.
     // ("Walk now" stores the booking time as the time it was made; a scheduled walk is booked at least an hour ahead.)
     const wantedNow = !booking.scheduledAt || booking.scheduledAt.getTime() - booking.createdAt.getTime() < 30 * 60_000;
-    const { onDuty } = await splitByDuty(this.prisma, walkers.map((p) => p.id), wantedNow ? null : booking.scheduledAt);
+    const { onDuty } = await splitByDuty(this.prisma, walkers.map((p) => p.id), wantedNow ? null : booking.scheduledAt, true);
     const busy = await busyPartners(this.prisma, [...onDuty], spanOf(booking), await gapMinutesFor(this.prisma, booking));
     const own = await ownPartnerId(this.prisma, booking.customerId);
     const eligiblePartners = walkers.filter((p) => onDuty.has(p.id) && !busy.has(p.id) && p.id !== own);

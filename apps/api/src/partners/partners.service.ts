@@ -10,7 +10,9 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isOwnUpload, ownUploadOrNull } from '../common/own-upload.js';
-import { jobsForPartner } from '../auth/review-accounts.js';
+import { isReviewPartner, jobsForPartner } from '../auth/review-accounts.js';
+import { canSetOff } from '../common/scheduling.js';
+import { timeRulesOff } from '../common/time-rules.js';
 import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { MessagingService } from '../messaging/messaging.service.js';
@@ -584,6 +586,11 @@ export class PartnersService {
       where: { id: bookingId, partnerId, status: { in: ['assigned', 'accepted'] } },
     });
     if (!booking) throw new NotFoundException('Assigned job not found');
+    // Not on an earlier day than the booking. App store reviewers must be able to try a whole job at any time.
+    if (!canSetOff(booking.scheduledAt) && !timeRulesOff() && !(await isReviewPartner(this.prisma, partnerId))) {
+      const day = booking.scheduledAt!.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' });
+      throw new ConflictException({ code: 'TOO_EARLY', message: `This job is on ${day}. You can start it on that day.` });
+    }
 
     const updated = await this.advanceOnce(bookingId, partnerId, ['assigned', 'accepted'], {
       status: 'partner_on_the_way',

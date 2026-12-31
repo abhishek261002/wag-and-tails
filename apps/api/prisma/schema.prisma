@@ -1039,6 +1039,9 @@ model Coupon {
   usageLimitTotal    Int?         @map("usage_limit_total")
   usageLimitPerUser  Int?         @map("usage_limit_per_user")
   timesUsed          Int          @default(0) @map("times_used")
+  // Grooming only: the customer's first booking, and the website packages it works on (empty = all).
+  firstBookingOnly   Boolean      @default(false) @map("first_booking_only")
+  wpPackageIds       String[]     @default([]) @map("wp_package_ids")
   validFrom          DateTime     @map("valid_from")
   validUntil         DateTime     @map("valid_until")
   isActive           Boolean      @default(true) @map("is_active")

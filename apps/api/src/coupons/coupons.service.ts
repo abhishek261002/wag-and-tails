@@ -7,7 +7,27 @@ import { DiscountType } from '@prisma/client';
 export class CouponsService {
   constructor(private prisma: PrismaService) {}
 
-  async apply(code: string, service: string, orderValue: number, userId: string) {
+  /**
+   * Why a "first booking" or "these packages only" coupon can't be used, or null. The website checks the same two rules
+   * when it prices the booking, and also knows about bookings made there. An older app does not say which package it is
+   * for: the package is then left to that check.
+   */
+  private async ruleReason(c: { firstBookingOnly: boolean; wpPackageIds: string[] }, userId: string, packageId?: string, hadBooking?: boolean): Promise<string | null> {
+    if (c.firstBookingOnly && (hadBooking ?? (await this.hasBooked(userId)))) return 'Only for your first booking';
+    if (c.wpPackageIds.length && packageId) {
+      const packages = await this.prisma.groomingPackage.findMany({ where: { wpId: { in: c.wpPackageIds } }, select: { id: true, name: true } });
+      if (!packages.some((p) => p.id === packageId)) return packages.length ? `Only for ${packages.map((p) => p.name).join(', ')}` : 'Not for this package';
+    }
+    return null;
+  }
+
+  private async hasBooked(userId: string): Promise<boolean> {
+    return !!(await this.prisma.booking.findFirst({
+      where: { customerId: userId, type: 'grooming', status: { notIn: ['cancelled', 'expired', 'pending_payment'] } }, select: { id: true },
+    }));
+  }
+
+  async apply(code: string, service: string, orderValue: number, userId: string, packageId?: string) {
     const coupon = await this.prisma.coupon.findUnique({ where: { code } });
     if (!coupon || !coupon.isActive) throw new NotFoundException('Invalid or inactive coupon');
 
@@ -29,6 +49,9 @@ export class CouponsService {
         `Minimum order value ₹${coupon.minOrderValue} required`
       );
     }
+
+    const reason = await this.ruleReason(coupon, userId, packageId);
+    if (reason) throw new BadRequestException(reason);
 
     // Check usage limits
     if (coupon.usageLimitTotal && coupon.timesUsed >= coupon.usageLimitTotal) {
@@ -65,7 +88,7 @@ export class CouponsService {
    * a coupon shown as usable is accepted when the booking is placed. Coupons that nobody can use any more (expired,
    * inactive, used up overall) are left out.
    */
-  async listAvailable(service: unknown, orderValue: unknown, userId: string) {
+  async listAvailable(service: unknown, orderValue: unknown, userId: string, packageId?: unknown) {
     const svc = typeof service === 'string' ? service : '';
     if (!['grooming', 'walking', 'store'].includes(svc)) throw new BadRequestException('service must be grooming, walking or store');
     const value = Number(orderValue);
@@ -84,13 +107,17 @@ export class CouponsService {
       : [];
     const usedBy = new Map(used.map((u) => [u.couponId, u._count._all]));
 
+    const hadBooking = usable.some((c) => c.firstBookingOnly) && (await this.hasBooked(userId));
+    const pkg = typeof packageId === 'string' && packageId ? packageId : undefined;
+    const rules = new Map(await Promise.all(usable.map(async (c) => [c.id, await this.ruleReason(c, userId, pkg, hadBooking)] as const)));
+
     const rows = usable.map((c) => {
       const min = c.minOrderValue ? Number(c.minOrderValue) : 0;
       const alreadyUsed = !!c.usageLimitPerUser && (usedBy.get(c.id) ?? 0) >= c.usageLimitPerUser;
       let discount = c.discountType === 'flat' ? Math.min(Number(c.discountValue), value) : (value * Number(c.discountValue)) / 100;
       if (c.discountType !== 'flat' && c.maxDiscount) discount = Math.min(discount, Number(c.maxDiscount));
       discount = Math.round(discount);
-      const reason = alreadyUsed ? 'You have already used this coupon' : value < min ? `Add ₹${Math.ceil(min - value)} more to use this coupon` : null;
+      const reason = alreadyUsed ? 'You have already used this coupon' : rules.get(c.id) ? rules.get(c.id)! : value < min ? `Add ₹${Math.ceil(min - value)} more to use this coupon` : null;
       return {
         code: c.code,
         description: c.description,

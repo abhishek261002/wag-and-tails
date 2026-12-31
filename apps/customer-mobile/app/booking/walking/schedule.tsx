@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import { router } from 'expo-router';
 import { SafeAreaView } from '../../../src/components/Screen';
 import { inr, BackArrow } from '@wag/ui-mobile';
 import { colors, spacing, typography, radii } from '@wag/design-tokens';
-import { WALKING_SLOT_HOURS } from '@wag/shared-types';
+import { WALKING_SLOT_HOURS, WALK_HOURS_TEXT, walkNowOpen } from '@wag/shared-types';
 import { useBookingStore } from '../../../src/store/booking.store';
 import { SlotPicker } from '../../../src/components/SlotPicker';
 import { OptionRow } from '../../../src/components/OptionRow';
@@ -16,7 +16,14 @@ import { goBack } from '../../../src/lib/nav';
 export default function WalkWhenScreen() {
   const { walkDraft, updateWalkDraft } = useBookingStore();
   const { price } = useWalkPrice(walkDraft.durationMinutes);
-  const [scheduleNow, setScheduleNow] = useState(true);
+  // Offered only while walks run. Checked again every half minute, for a page left open past closing time.
+  const [nowOpen, setNowOpen] = useState(() => walkNowOpen());
+  const [wantsNow, setScheduleNow] = useState(true);
+  const scheduleNow = wantsNow && nowOpen;
+  useEffect(() => {
+    const t = setInterval(() => setNowOpen(walkNowOpen()), 30_000);
+    return () => clearInterval(t);
+  }, []);
   const [when, setWhen] = useState<Date | null>(null);
   const ready = scheduleNow || !!when;
 
@@ -37,8 +44,8 @@ export default function WalkWhenScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <OptionRow icon="spark" title="Walk now" detail="As soon as a walker accepts" selected={scheduleNow} onPress={() => { setScheduleNow(true); setWhen(null); }} />
-        <OptionRow icon="cal" title="Schedule for later" detail="Pick a date and time" selected={!scheduleNow} onPress={() => setScheduleNow(false)} />
+        {nowOpen && <OptionRow icon="spark" title="Walk now" detail="As soon as a walker accepts" selected={scheduleNow} onPress={() => { setScheduleNow(true); setWhen(null); }} />}
+        <OptionRow icon="cal" title="Schedule for later" detail={nowOpen ? 'Pick a date and time' : `Walks run ${WALK_HOURS_TEXT}`} selected={!scheduleNow} onPress={() => setScheduleNow(false)} />
         {!scheduleNow && (
           <View style={styles.picker}>
             <SlotPicker hours={WALKING_SLOT_HOURS} onChange={setWhen} dateLabel="DATE" timeLabel="TIME" />

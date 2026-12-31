@@ -11,7 +11,7 @@ const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
 const DAY_NAMES: Record<string, string> = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
 
 // Hours can be set from 6:00 am to 8:00 pm (dog walks start at 6 am and end by 8 pm), in 5-minute steps. Everyone starts at
-// 9:00 am – 7:00 pm on all seven days, which is also what the server assumes for a partner who never saved hours.
+// 9:00 am – 7:00 pm on all seven days (walkers at 6:00 am – 8:00 pm), which is also what the server assumes for a partner who never saved hours.
 const FIRST_HOUR = 6;
 const LAST_HOUR = 20;
 const MIN_MIN = FIRST_HOUR * 60;
@@ -39,8 +39,8 @@ const lengthText = (mins: number) => {
 const HOUR_ITEMS = Array.from({ length: LAST_HOUR - FIRST_HOUR + 1 }, (_, i) => { const h = FIRST_HOUR + i; return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? 'am' : 'pm'}`; });
 const MINUTE_ITEMS = Array.from({ length: 60 / STEP }, (_, i) => String(i * STEP).padStart(2, '0'));
 
-const defaultSchedule = (): Schedule =>
-  Object.fromEntries(DAYS.map((d) => [d, { active: true, start: DEFAULT_START, end: DEFAULT_END }]));
+const defaultSchedule = (walker = false): Schedule =>
+  Object.fromEntries(DAYS.map((d) => [d, { active: true, start: walker ? '06:00' : DEFAULT_START, end: walker ? '20:00' : DEFAULT_END }]));
 
 const USUAL = defaultSchedule();
 
@@ -48,7 +48,7 @@ export default function WorkingHoursScreen() {
   // The saved hours. While they are not known the page shows no hours: saving the usual ones over them would lose them.
   const { data: savedHours, failed, refresh } = useCached<Schedule>('hours', async () => {
     const p: any = await wagApi.partner.getProfile();
-    if (!p?.availability?.length) return defaultSchedule();
+    if (!p?.availability?.length) return defaultSchedule(!!p?.modes?.includes('walking'));
     const next: Schedule = Object.fromEntries(DAYS.map((d) => [d, { active: false, start: DEFAULT_START, end: DEFAULT_END }]));
     for (const slot of p.availability) next[slot.day] = { active: true, start: slot.startTime, end: slot.endTime };
     return next;

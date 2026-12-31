@@ -208,11 +208,11 @@ export class BookingsApi {
   }
 
   /** Coupons for the checkout screen: each with its saving for this order, or why it cannot be used. */
-  availableCoupons(service: 'grooming' | 'walking' | 'store', orderValue: number): Promise<AvailableCoupon[]> {
-    return this.client.get('/coupons/available', { params: { service, orderValue } });
+  availableCoupons(service: 'grooming' | 'walking' | 'store', orderValue: number, packageId?: string | null): Promise<AvailableCoupon[]> {
+    return this.client.get('/coupons/available', { params: { service, orderValue, ...(packageId ? { packageId } : {}) } });
   }
 
-  applyCoupon(code: string, service: string, orderValue: number): Promise<{ discount: number; newTotal: number }> {
-    return this.client.post('/coupons/apply', { couponCode: code, service, orderValue });
+  applyCoupon(code: string, service: string, orderValue: number, packageId?: string | null): Promise<{ discount: number; newTotal: number }> {
+    return this.client.post('/coupons/apply', { couponCode: code, service, orderValue, ...(packageId ? { packageId } : {}) });
   }
 }
