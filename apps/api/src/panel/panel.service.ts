@@ -28,6 +28,12 @@ const name = (p?: { firstName: string; lastName: string } | null) => (p ? `${p.f
 const ABS = () => (process.env['PUBLIC_API_URL'] ?? process.env['API_URL'] ?? '').replace(/\/+$/, '').replace(/\/api\/v1$/, '');
 const abs = (u: string | null | undefined) => (!u ? null : /^https?:\/\//.test(u) ? u : `${ABS()}${u}`);
 
+/** "UPI ra…@okaxis" or "XXXX1234 · HDFC0001234": enough to recognise, not enough to misuse. */
+function maskedPayTo(p: { bankAccountNumber: string | null; ifscCode: string | null; upiId: string | null }) {
+  if (p.upiId) return `UPI ${p.upiId.slice(0, 2)}…${p.upiId.slice(p.upiId.indexOf('@'))}`;
+  return p.bankAccountNumber ? `XXXX${p.bankAccountNumber.slice(-4)} · ${p.ifscCode ?? ''}` : null;
+}
+
 @Injectable()
 export class PanelService {
   private systemUserId: string | null = null;
@@ -198,6 +204,7 @@ export class PanelService {
       suspendReason: p.suspendReason,
       rejectReason: p.rejectReason,
       bank: p.bankAccountNumber ? { account: `XXXX${p.bankAccountNumber.slice(-4)}`, ifsc: p.ifscCode } : null,
+      payTo: maskedPayTo(p),
       vet: p.vetDoctorName ? { doctor: p.vetDoctorName, clinic: p.vetClinic, phone: p.vetPhone } : null,
       kyc: {
         masked: p.aadhaarLast4 ? `XXXX XXXX ${p.aadhaarLast4}` : null,
@@ -296,6 +303,15 @@ export class PanelService {
     return this.partner(id);
   }
 
+  /** The full bank account or UPI ID, for the person who sends the money. Owner only, and every look is logged. */
+  async revealPayTo(c: PanelCaller, id: string) {
+    this.clientOnly(c);
+    const p = await this.prisma.partnerProfile.findUnique({ where: { userId: id }, select: { bankAccountName: true, bankAccountNumber: true, ifscCode: true, upiId: true } });
+    if (!p) throw new NotFoundException('Partner not found');
+    await this.log(c, 'partner.pay_to.reveal', 'partner', id);
+    return { name: p.bankAccountName, account: p.bankAccountNumber, ifsc: p.ifscCode, upi: p.upiId };
+  }
+
   // ── Money ───────────────────────────────────────────────────────────────────
 
   async moneySettings() {
@@ -345,7 +361,7 @@ export class PanelService {
       where: { ...(q.status ? { status: q.status as any } : {}), ...(q.partner ? { partnerId: q.partner } : {}) },
       orderBy: { createdAt: 'desc' },
       take: 300,
-      include: { partner: { select: { userId: true, city: true, employmentType: true, bankAccountNumber: true, ifscCode: true, user: { select: { phone: true, profile: { select: { firstName: true, lastName: true } } } } } } },
+      include: { partner: { select: { userId: true, city: true, employmentType: true, bankAccountNumber: true, ifscCode: true, upiId: true, user: { select: { phone: true, profile: { select: { firstName: true, lastName: true } } } } } } },
     });
     const batches = await this.prisma.payoutBatch.findMany({ orderBy: { createdAt: 'desc' }, take: 30 });
     return {
@@ -355,7 +371,7 @@ export class PanelService {
         partner: name(x.partner.user.profile),
         phone: x.partner.user.phone,
         city: x.partner.city,
-        bank: x.partner.bankAccountNumber ? `XXXX${x.partner.bankAccountNumber.slice(-4)} · ${x.partner.ifscCode ?? ''}` : null,
+        bank: maskedPayTo(x.partner),
         bookingId: x.bookingId,
         gross: Number(x.grossAmount),
         commission: Number(x.commissionAmount),

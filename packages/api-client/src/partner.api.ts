@@ -28,7 +28,7 @@ export class PartnerApi {
     return this.client.get('/partner/profile');
   }
 
-  updateProfile(data: Partial<Partner>): Promise<Partner> {
+  updateProfile(data: Partial<Partner> & { payTo?: { type: 'upi'; upiId: string } | { type: 'bank'; name: string; account: string; ifsc: string } }): Promise<Partner> {
     return this.client.patch('/partner/profile', data);
   }
 

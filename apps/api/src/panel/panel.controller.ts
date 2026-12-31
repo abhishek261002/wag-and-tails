@@ -138,6 +138,7 @@ export class PanelController {
       case 'city': return this.panel.setCity(c, id, b['city']);
       case 'aadhaar-reveal': return this.panel.revealAadhaar(c, id);
       case 'aadhaar-delete': return this.panel.deleteAadhaar(c, id, b['reason']);
+      case 'pay-to-reveal': return this.panel.revealPayTo(c, id);
       case 'commission': return this.panel.setCommission(c, id, pick(b, ['commissionPct', 'commissionLimitOverride']));
       case 'discount': return this.panel.addDiscount(c, id, pick(b, ['percent', 'partnerSharePct', 'startsAt', 'endsAt', 'note']));
       case 'dues-offline': return this.panel.duesOffline(c, id, pick(b, ['amount', 'note']));

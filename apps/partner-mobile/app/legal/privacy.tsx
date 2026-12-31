@@ -16,7 +16,7 @@ export default function PartnerPrivacyScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.updated}>Last updated: 31 December 2026</Text>
         <Text style={styles.heading}>1. Data We Collect</Text>
-        <Text style={styles.body}>Your name, phone number, email, age, address and city. Your Aadhaar number and photos of the card. Photos and videos of your grooming tools. Your working hours, jobs, earnings and payouts, and messages you send to customers or our team.</Text>
+        <Text style={styles.body}>Your name, phone number, email, age, address and city. Your Aadhaar number and photos of the card. Your bank account or UPI ID, to pay your earnings. Photos and videos of your grooming tools. Your working hours, jobs, earnings and payouts, and messages you send to customers or our team.</Text>
         <Text style={styles.heading}>2. How We Use Your Data</Text>
         <Text style={styles.body}>We use it to check who you are, offer you jobs in your city, let customers know who is coming, pay you, and help you when something goes wrong. We do not sell your data.</Text>
         <Text style={styles.heading}>3. Aadhaar Details</Text>

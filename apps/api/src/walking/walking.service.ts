@@ -10,6 +10,8 @@ import { BUSINESS_CONFIG } from '../common/config.js';
 import { DispatchService, claimableBy } from '../bookings/dispatch.service.js';
 import { busyPartners, gapMinutesFor, spanOf, whilePartnerFree } from '../bookings/partner-schedule.js';
 import { CommissionService } from '../commission/commission.service.js';
+import { loadCommissionPcts } from '../commission/queries.js';
+import { splitJob } from '../commission/money.js';
 import { addSeconds } from 'date-fns';
 import { bookingCities, websiteCityName } from '../common/city.js';
 import { splitByDuty } from '../partners/working-hours.js';
@@ -83,9 +85,11 @@ export class WalkingService {
       customerName: 'Customer',
       customerRating: 4.8,
       pickupAddress: booking.addressLine,
-      partnerPayout: this.calculatePayout(Number(booking.subtotal)),
       expiresAt: expiresAt.toISOString(),
     };
+
+    const pcts = await loadCommissionPcts(this.prisma, eligiblePartners.map((p) => p.id));
+    const payAt = (pct: number) => Math.round(splitJob(Number(booking.subtotal), 0, pct).partnerShareAmount);
 
     if (!locationFilteringEnabled) {
       // v1/dev bypass: push notifications still go to the (now
@@ -95,16 +99,16 @@ export class WalkingService {
       // PaymentsService.dispatchGroomingBooking for the grooming equivalent
       // and how to restore production targeting.
       for (const partner of eligiblePartners) {
-        await this.notificationsService.sendWalkRequest(partner.id, { ...commonPayload, distanceKm: partner.distanceKm });
+        await this.notificationsService.sendWalkRequest(partner.id, { ...commonPayload, partnerPayout: payAt(pcts.of(partner.id)), distanceKm: partner.distanceKm });
       }
-      this.realtime.emitToRole('partner', 'walk:request_sent', { ...commonPayload, distanceKm: 0 });
+      this.realtime.emitToRole('partner', 'walk:request_sent', { ...commonPayload, partnerPayout: payAt(pcts.standard), distanceKm: 0 });
       return { partnersNotified: eligiblePartners.length, expiresAt };
     }
 
     // Every walking-mode partner in the booking's city gets notified — no
     // cap, since dispatch is city-wide rather than nearest-N by distance.
     for (const partner of eligiblePartners) {
-      const payload = { ...commonPayload, distanceKm: partner.distanceKm };
+      const payload = { ...commonPayload, partnerPayout: payAt(pcts.of(partner.id)), distanceKm: partner.distanceKm };
       await this.notificationsService.sendWalkRequest(partner.id, payload);
       // Push notifications land even when the app is backgrounded; this
       // realtime event is what drives the in-app incoming-job popup while
@@ -226,9 +230,5 @@ export class WalkingService {
     return this.prisma.walkLocationPoint.create({
       data: { sessionId, lat, lng, recordedAt: new Date() },
     });
-  }
-
-  private calculatePayout(total: number): number {
-    return Math.round(Number(total) * (1 - BUSINESS_CONFIG.PLATFORM_COMMISSION_RATE));
   }
 }

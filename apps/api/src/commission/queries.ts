@@ -71,3 +71,13 @@ export async function partnerOfferFor(prisma: PrismaService, partnerId: string |
   if (!p || p.employmentType === 'team' || !offer || offer.pct > settings.maxPartnerDiscountPct) return null;
   return offer;
 }
+
+/** The commission % each of these partners works on: their own, or the default. For the pay shown in new-job alerts. */
+export async function loadCommissionPcts(prisma: PrismaService, partnerIds: string[]): Promise<{ of: (id: string) => number; standard: number }> {
+  const [settings, rows] = await Promise.all([
+    loadSettings(prisma),
+    prisma.partnerProfile.findMany({ where: { userId: { in: partnerIds }, commissionPct: { not: null } }, select: { userId: true, commissionPct: true } }),
+  ]);
+  const own = new Map(rows.map((r) => [r.userId, Number(r.commissionPct)]));
+  return { of: (id) => own.get(id) ?? settings.defaultCommissionPct, standard: settings.defaultCommissionPct };
+}

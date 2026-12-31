@@ -8,6 +8,7 @@ import { Button, Card, Icon, inr, payoutStatusLabel, showToast, useCached, Loade
 import { colors, spacing, radii } from '@wag/design-tokens';
 import { wagApi } from '../../src/lib/api';
 import { useProfile } from '../../src/lib/profile';
+import { payToText } from '../../src/lib/payTo';
 import { DuesBanner } from '../../src/components/DuesBanner';
 import { EarningsJobRow, JobBreakdownSheet, WeekBars, ymd } from '../../src/components/EarningsParts';
 import { useModeStore } from '../../src/store/mode.store';
@@ -49,7 +50,19 @@ export default function EarningsScreen() {
       Alert.alert('Nothing to withdraw', 'You have no pending earnings to request.');
       return;
     }
-    Alert.alert('Request Payout', `Request ${inr(pending)} payout to your registered bank account?`, [
+    let to: string | null;
+    setRequesting(true);
+    try { to = payToText(await wagApi.partner.getProfile()); }
+    catch (err: any) { Alert.alert('Failed', err?.message ?? 'Please try again.'); return; }
+    finally { setRequesting(false); }
+    if (!to) {
+      Alert.alert('Where should we send it?', 'Add your bank account or UPI ID first.', [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Add details', onPress: () => router.push('/account/pay-to' as any) },
+      ]);
+      return;
+    }
+    Alert.alert('Request Payout', `Request ${inr(pending)} payout to ${to}?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Request',

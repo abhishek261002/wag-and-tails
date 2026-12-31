@@ -300,6 +300,9 @@ model PartnerProfile {
   completedJobs           Int                    @default(0) @map("completed_jobs")
   bankAccountNumber       String?                @map("bank_account_number")
   ifscCode                String?                @map("ifsc_code")
+  bankAccountName         String?                @map("bank_account_name")
+  // Earnings go to the bank account or to this UPI ID, never both: saving one clears the other.
+  upiId                   String?                @map("upi_id")
   approvedBy              String?                @map("approved_by") @db.Uuid
   approvedAt              DateTime?              @map("approved_at")
   // Null for partners approved before this was introduced ("Not set" in the panels).

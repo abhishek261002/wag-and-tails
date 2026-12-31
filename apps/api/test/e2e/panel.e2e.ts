@@ -296,6 +296,25 @@ describe('approve, reject, suspend and the role limits', () => {
   });
 });
 
+describe('where a partner is paid', () => {
+  it('the partner saves a UPI ID or a bank account, the owner sees it in full, staff only see it masked', async () => {
+    const t = await partnerLogin(2);
+    const id = ids[2]!;
+    const save = (payTo: unknown) => api(t, 'PATCH', '/partner/profile', { payTo });
+    for (const bad of [null, {}, { type: 'upi', upiId: 'nobank' }, { type: 'bank', name: 'A B', account: '12', ifsc: 'HDFC0001234' }, { type: 'bank', name: 'A B', account: '123456789012', ifsc: 'HDFC1' }, { type: 'bank', name: '', account: '123456789012', ifsc: 'HDFC0001234' }]) {
+      expect((await save(bad)).s).toBe(400);
+    }
+    expect((await save({ type: 'bank', name: 'Asha  Rao', account: '1234 5678 9012', ifsc: 'hdfc0001234' })).s).toBe(200);
+    expect((await panel('GET', `partners/${id}`)).b.payTo).toBe('XXXX9012 · HDFC0001234');
+    expect((await panel('POST', `partners/${id}/pay-to-reveal`, { body: who(STAFFER) })).s).toBe(403);
+    expect((await panel('POST', `partners/${id}/pay-to-reveal`, { body: who(OWNER) })).b).toEqual({ name: 'Asha Rao', account: '123456789012', ifsc: 'HDFC0001234', upi: null });
+    expect((await save({ type: 'upi', upiId: 'asha.rao@okaxis' })).s).toBe(200);
+    expect((await panel('POST', `partners/${id}/pay-to-reveal`, { body: who(OWNER) })).b).toEqual({ name: null, account: null, ifsc: null, upi: 'asha.rao@okaxis' });
+    expect((await panel('GET', `partners/${id}`)).b.payTo).toBe('UPI as…@okaxis');
+    expect(Number(sql(`select count(*) from audit_logs where action='partner.pay_to.reveal' and entity_id='${id}'`))).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe('payouts', () => {
   it('lists due payouts, batches them (owner only) and needs a reference to mark paid', async () => {
     const id = ids[2]!;

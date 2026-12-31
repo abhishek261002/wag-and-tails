@@ -88,7 +88,7 @@ function wt_api_panel_partner( $in ) {
 function wt_api_panel_partner_action( $in ) {
 	$id     = wt_panel_id( $in['id'] ?? '' );
 	$action = sanitize_key( (string) ( $in['action'] ?? '' ) );
-	$allow  = array( 'approve', 'reject', 'suspend', 'reactivate', 'type', 'city', 'aadhaar-reveal', 'aadhaar-delete', 'commission', 'discount', 'dues-offline', 'dues-adjust' );
+	$allow  = array( 'approve', 'reject', 'suspend', 'reactivate', 'type', 'city', 'aadhaar-reveal', 'aadhaar-delete', 'pay-to-reveal', 'commission', 'discount', 'dues-offline', 'dues-adjust' );
 	if ( ! $id || ! in_array( $action, $allow, true ) ) {
 		return wt_err( 'Unknown action.' );
 	}
@@ -107,7 +107,7 @@ function wt_api_panel_partner_action( $in ) {
 	if ( 'all' !== $city && isset( $body['city'] ) && strcasecmp( (string) $body['city'], $city ) !== 0 ) {
 		return wt_err( 'You can only choose your own city.' );
 	}
-	if ( 'aadhaar-reveal' === $action ) {
+	if ( in_array( $action, array( 'aadhaar-reveal', 'pay-to-reveal' ), true ) ) {
 		nocache_headers();
 	}
 	return wt_apps_call( 'POST', 'connector/panel/partners/' . $id . '/' . $action, array(), array_merge( $body, wt_panel_who() ) );

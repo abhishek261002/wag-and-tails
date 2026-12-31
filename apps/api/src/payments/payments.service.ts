@@ -13,6 +13,7 @@ import { WpJobsService } from '../wp/wp-jobs.service.js';
 import { WpStoreService } from '../wp/wp-store.service.js';
 import { escalationDeadline } from '../wp/wp-link.js';
 import { expectedPayout } from '../commission/money.js';
+import { loadCommissionPcts } from '../commission/queries.js';
 import { BUSINESS_CONFIG } from '../common/config.js';
 import { bookingCities, websiteCityName } from '../common/city.js';
 import { splitByDuty } from '../partners/working-hours.js';
@@ -264,8 +265,8 @@ export class PaymentsService {
       petBreed: booking.petBreed,
       scheduledAt: booking.scheduledAt ? booking.scheduledAt.toISOString() : null,
       addressLine: booking.addressLine,
-      partnerPayout: Math.round(expectedPayout(booking, BUSINESS_CONFIG.PLATFORM_COMMISSION_RATE * 100)),
     };
+    const payAt = (pct: number) => Math.round(expectedPayout(booking, pct));
 
     if (!isLocationFilteringEnabled()) {
       // v1/dev bypass: skip nearby-partner matching entirely and
@@ -274,7 +275,7 @@ export class PaymentsService {
       // needing matching lat/lng between test accounts. Set
       // ENABLE_LOCATION_FILTERING=true (or leave it unset) for real
       // geofenced, per-partner targeting in production.
-      this.realtime.emitToRole('partner', 'job:available', payload);
+      this.realtime.emitToRole('partner', 'job:available', { ...payload, partnerPayout: payAt((await loadCommissionPcts(this.prisma, [])).standard) });
       // Push too, so phones ring even when the app is in the background: every online, approved groomer in the
       // booking's city (or with no city set, matching this no-filtering mode). Offline partners are not rung.
       const groomers = await this.prisma.partnerProfile.findMany({
@@ -289,7 +290,7 @@ export class PaymentsService {
       });
       const { onDuty } = await splitByDuty(this.prisma, groomers.map((g) => g.userId), booking.scheduledAt);
       const busy = await this.busyFor(booking, [...onDuty]);
-      await this.pushGroomingJob([...onDuty].filter((id) => !busy.has(id)), payload);
+      await this.pushGroomingJob([...onDuty].filter((id) => !busy.has(id)), payload, payAt);
       return;
     }
 
@@ -306,10 +307,11 @@ export class PaymentsService {
     const busy = await this.busyFor(booking, [...onDuty]);
     const eligible = inCity.filter((p) => onDuty.has(p.id) && !busy.has(p.id));
 
+    const pcts = await loadCommissionPcts(this.prisma, eligible.map((p) => p.id));
     for (const partner of eligible) {
-      this.realtime.emitToUser(partner.id, 'job:available', payload);
+      this.realtime.emitToUser(partner.id, 'job:available', { ...payload, partnerPayout: payAt(pcts.of(partner.id)) });
     }
-    await this.pushGroomingJob(eligible.map((p) => p.id), payload);
+    await this.pushGroomingJob(eligible.map((p) => p.id), payload, payAt);
   }
 
   /** Partners who could not accept this job, so they are not rung: a job too close to it, or it is their own booking. */
@@ -321,10 +323,11 @@ export class PaymentsService {
   }
 
   /** Job ringtone push to each partner; one failure never stops the rest (sendPush itself never throws on delivery). */
-  private async pushGroomingJob(partnerIds: string[], payload: { bookingId: string; petName: string; petBreed: string; scheduledAt: string | null; addressLine: string; partnerPayout: number }) {
+  private async pushGroomingJob(partnerIds: string[], payload: { bookingId: string; petName: string; petBreed: string; scheduledAt: string | null; addressLine: string }, payAt: (pct: number) => number) {
+    const pcts = await loadCommissionPcts(this.prisma, partnerIds);
     for (const id of new Set(partnerIds)) {
       try {
-        await this.notifications.sendGroomingRequest(id, payload);
+        await this.notifications.sendGroomingRequest(id, { ...payload, partnerPayout: payAt(pcts.of(id)) });
       } catch (err) {
         this.logger.warn(`grooming job push to ${id} failed: ${(err as Error).message}`);
       }

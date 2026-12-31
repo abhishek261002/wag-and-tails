@@ -63,6 +63,25 @@ function parseEmploymentType(v: unknown): PartnerEmploymentType {
 // so a walker who comes online a little late still sees it. It only controls the list; it never cancels a booking.
 export const WAITING_WALK_LIST_MINUTES = 30;
 
+/** Where a partner's earnings go: a UPI ID or a bank account. Saving one clears the other, so there is never a doubt. */
+function payToData(input: unknown) {
+  const p = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  if (p['type'] === 'upi') {
+    const upiId = text(p['upiId']);
+    if (upiId.length > 100 || !/^[A-Za-z0-9._-]{2,}@[A-Za-z][A-Za-z0-9.-]+$/.test(upiId)) throw new BadRequestException('Enter a valid UPI ID, like name@bank.');
+    return { upiId, bankAccountName: null, bankAccountNumber: null, ifscCode: null };
+  }
+  if (p['type'] !== 'bank') throw new BadRequestException('Choose a bank account or a UPI ID.');
+  const bankAccountName = text(p['name']).replace(/\s+/g, ' ');
+  const bankAccountNumber = text(p['account']).replace(/\s/g, '');
+  const ifscCode = text(p['ifsc']).toUpperCase();
+  if (bankAccountName.length < 2 || bankAccountName.length > 100) throw new BadRequestException('Enter the name on the bank account.');
+  if (!/^\d{6,20}$/.test(bankAccountNumber)) throw new BadRequestException('Enter a valid account number.');
+  if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifscCode)) throw new BadRequestException('Enter a valid IFSC code, like HDFC0001234.');
+  return { bankAccountName, bankAccountNumber, ifscCode, upiId: null };
+}
+
 @Injectable()
 export class PartnersService {
   /** The customer's start and end codes have 4 digits, so guessing them is cut short. */
@@ -153,6 +172,7 @@ export class PartnersService {
       if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(v)) throw new BadRequestException('ifscCode is invalid');
       data.ifscCode = v;
     }
+    if (body['payTo'] !== undefined) Object.assign(data, payToData(body['payTo']));
 
     if (Object.keys(data).length === 0) throw new BadRequestException('Nothing to update');
     const updated = await this.prisma.partnerProfile.update({ where: { userId: partnerId }, data });

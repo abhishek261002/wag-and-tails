@@ -5,6 +5,7 @@ import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
 import { BUSINESS_CONFIG } from '../common/config.js';
 import { expectedPayout } from '../commission/money.js';
+import { loadCommissionPcts } from '../commission/queries.js';
 import { appRules } from '../wp/wp-link.js';
 
 // How long a chosen partner has to answer a direct request before the customer is asked to choose again.
@@ -85,7 +86,7 @@ export class DispatchService {
       scheduledAt: b.scheduledAt ? b.scheduledAt.toISOString() : null,
       addressLine: b.addressLine,
       pickupAddress: b.addressLine,
-      partnerPayout: Math.round(expectedPayout(b, BUSINESS_CONFIG.PLATFORM_COMMISSION_RATE * 100)),
+      partnerPayout: Math.round(expectedPayout(b, (await loadCommissionPcts(this.prisma, [partnerId])).of(partnerId))),
       expiresAt: b.requestExpiresAt ? b.requestExpiresAt.toISOString() : null,
     };
     this.realtime.emitToUser(partnerId, b.type === 'walking' ? 'walk:request_sent' : 'job:available', payload);
