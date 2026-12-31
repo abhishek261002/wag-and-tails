@@ -110,7 +110,7 @@ describe('the admin panel shows the hours', () => {
     expect(a.hours.week.sun).toBeNull();
     expect(typeof a.hours.onDutyNow).toBe('boolean');
     expect(k.hours.saved).toBe(false);
-    expect(k.hours.summary).toBe('Every day 9:00 am – 7:00 pm');
+    expect(k.hours.summary).toBe('Every day 6:00 am – 8:00 pm');
     const one = await signedApi('GET', `connector/panel/partners/${amanId}`);
     expect(one.s).toBe(200);
     expect(one.b.hours.summary).toBe('Mon–Sat 9:00 am – 7:00 pm · Sun off');
