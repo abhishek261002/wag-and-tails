@@ -23,7 +23,7 @@ grep -E '^REVIEW_(LOGIN|PARTNER)_CODE=' /opt/wag/app/apps/api/.env
 - **Password:** the REVIEW_PARTNER_CODE value
 - **Any other instructions:**
 
-> Enter 6000000002 and tap "Log in with phone number". Enter the 6-digit code given as the password. No message is sent; the code is fixed. IMPORTANT: on the Jobs tab, first tap the "Offline" bar so it says "Online". Jobs are hidden while offline. A test job then appears under "Open jobs"; tap "Claim job". The customer's start and end codes are shown in our customer app on the same booking (login 6000000001). Location is used only during an active job.
+> Enter 6000000002 and tap "Log in with phone number". Enter the 6-digit code given as the password. No message is sent; the code is fixed. IMPORTANT: on the Jobs tab, first tap the "Offline" bar so it says "Online". Jobs are hidden while offline. A test job then appears under "Open jobs"; tap "Claim job". The customer's start and end codes are shown in our customer app on the same booking (login 6000000001). Live location is shared with a customer only during an active job.
 
 ## Before you press submit
 

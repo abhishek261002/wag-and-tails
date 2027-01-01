@@ -35,6 +35,13 @@ export class AiPetChatController {
     return this.aiService.drWoofConfig();
   }
 
+  /** "Report this answer": sends the question and the answer to the team as a support ticket. */
+  @Post('dr-woof/messages/:id/report')
+  @Roles('customer')
+  reportDrWoofAnswer(@CurrentUser() user: { sub: string }, @Param('id', ParseUUIDPipe) id: string, @Body() body: { reason?: unknown }) {
+    return this.aiService.reportDrWoofAnswer(user.sub, id, body?.reason);
+  }
+
   @Delete('dr-woof/sessions/:id')
   @Roles('customer')
   deleteDrWoofSession(@CurrentUser() user: { sub: string }, @Param('id', ParseUUIDPipe) id: string) {

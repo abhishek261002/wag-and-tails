@@ -23,6 +23,11 @@ export class AiApi {
     return this.client.delete(`/ai/dr-woof/sessions/${sessionId}`);
   }
 
+  /** Reports one of Dr. Woof's answers to the team. */
+  reportDrWoofAnswer(messageId: string, reason: string): Promise<{ reported: boolean }> {
+    return this.client.post(`/ai/dr-woof/messages/${messageId}/report`, { reason });
+  }
+
   /** What the chat may offer (photos are switched on or off on the server). */
   drWoofConfig(): Promise<{ imagesEnabled: boolean }> {
     return this.client.get('/ai/dr-woof/config');

@@ -15,6 +15,7 @@ import { goBack } from '../src/lib/nav';
 import { useDrWoofStore } from '../src/store/drWoof.store';
 import { ChatBones } from '../src/components/ChatThread';
 import { MeltList } from '../src/components/MeltList';
+import { ReportAnswerSheet } from '../src/components/ReportAnswerSheet';
 
 type Picked = { uri: string; name: string; type: string };
 // `localPhoto` is the picture on this phone, shown until the saved copy (`imageUrl`) comes back from the server.
@@ -40,6 +41,8 @@ export default function DrWoofScreen() {
   const [loadingHistory, setLoadingHistory] = useState(() => !messages.length);
   // Going up empties the box where the customer types.
   const [cleared, setCleared] = useState(0);
+  const [reporting, setReporting] = useState<string | null>(null);
+  const [reported, setReported] = useState<Set<string>>(() => new Set());
   const listRef = useRef<FlatList<ChatItem>>(null);
   const inFlight = useRef(false);
   const fresh = useRef(new Set<string>()).current;
@@ -253,7 +256,7 @@ export default function DrWoofScreen() {
                   </Appear>
                 ) : null
               }
-              renderItem={({ item }) => <Message msg={item} fresh={fresh} onSend={send} showActions={item.id === lastAssistantId && !sending} />}
+              renderItem={({ item }) => <Message msg={item} fresh={fresh} onSend={send} showActions={item.id === lastAssistantId && !sending} onReport={setReporting} reported={reported.has(item.id)} />}
             />
           )}
         </MeltList>
@@ -261,12 +264,13 @@ export default function DrWoofScreen() {
         <Text style={styles.disclaimer}>Dr. Woof gives general guidance and is not a substitute for a vet.</Text>
         <Composer cleared={cleared} sending={sending} photos={config.data ? !!config.data.imagesEnabled : config.loading ? null : false} onSend={send} />
       </KeyboardAvoidingView>
+      <ReportAnswerSheet messageId={reporting} onClose={() => setReporting(null)} onReported={(id) => setReported((cur) => new Set(cur).add(id))} />
     </SafeAreaView>
   );
 }
 
-const Message = memo(function Message({ msg, fresh, onSend, showActions }: {
-  msg: ChatItem; fresh: Set<string>; onSend: (text: string, photo?: Picked | null) => void; showActions: boolean;
+const Message = memo(function Message({ msg, fresh, onSend, showActions, onReport, reported }: {
+  msg: ChatItem; fresh: Set<string>; onSend: (text: string, photo?: Picked | null) => void; showActions: boolean; onReport: (id: string) => void; reported: boolean;
 }) {
   // Only a message added while the chat is open fades in, and only once.
   const [arrives] = useState(() => fresh.delete(msg.id));
@@ -283,6 +287,14 @@ const Message = memo(function Message({ msg, fresh, onSend, showActions }: {
           </TouchableOpacity>
         )}
       </View>
+      {msg.role === 'assistant' && !msg.id.startsWith('err_') && (
+        reported ? <View style={styles.report}><Text style={styles.reportText}>Reported. Thank you.</Text></View> : (
+          <TouchableOpacity onPress={() => onReport(msg.id)} style={styles.report} accessibilityRole="button" accessibilityLabel="Report this answer" hitSlop={{ top: 6, bottom: 6, left: 8, right: 8 }}>
+            <Icon name="alert" size={12} color={colors.textMuted} />
+            <Text style={styles.reportText}>Report this answer</Text>
+          </TouchableOpacity>
+        )
+      )}
       {msg.role === 'assistant' && showActions && (msg.suggestedActions?.length ?? 0) > 0 && (
         <View style={styles.suggestions}>
           {msg.suggestedActions.map((s: string) => (
@@ -393,6 +405,8 @@ const styles = StyleSheet.create({
   aiText: { color: colors.textPrimary },
   retryRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: spacing[2] },
   retryText: { fontFamily: 'Inter', fontSize: typography.fontSize.xs, fontWeight: '700', color: colors.error },
+  report: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', marginTop: spacing[1], marginLeft: spacing[1], paddingVertical: spacing[1] },
+  reportText: { fontFamily: 'Inter', fontSize: 12, color: colors.textMuted },
   suggestions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing[2], marginTop: spacing[2], maxWidth: '92%' },
   chip: { backgroundColor: colors.marigoldBg, borderRadius: radii.xl, paddingHorizontal: spacing[3], paddingVertical: spacing[2] },
   chipText: { fontFamily: 'Inter', fontSize: typography.fontSize.sm, color: colors.marigoldDark, fontWeight: '600' },

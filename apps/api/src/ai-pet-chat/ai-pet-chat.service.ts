@@ -1,12 +1,15 @@
 import { Injectable, NotFoundException, ForbiddenException, BadRequestException, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { FilesService } from '../files/files.service.js';
+import { SupportService } from '../support/support.service.js';
 import { buildPetContext, clean } from './pet-context.builder.js';
 import { generatePetChatReply, GeminiError, type GeminiImage, type GeminiTurn } from './gemini.client.js';
 import { buildHouseholdContext, drWoofSystemPrompt, DR_WOOF_REFUSALS, DR_WOOF_SUGGESTIONS } from './dr-woof.js';
 
 const MAX_MESSAGE_CHARS = 500;
 const HISTORY_TURNS = 12;
+/** What a customer can pick under "Report this answer". The app shows the same list (ReportAnswerSheet.tsx). */
+const DR_WOOF_REPORT_REASONS = ['Wrong or misleading', 'Could harm my pet', 'Rude or inappropriate', 'Something else'];
 const RATE_LIMIT = { max: 20, windowMs: 10 * 60 * 1000 };
 
 const SYSTEM_PROMPT = (petContext: string, petName: string) => `
@@ -77,7 +80,7 @@ export class AiPetChatService {
   private readonly recent = new Map<string, number[]>();
   private warnedNoKey = false;
 
-  constructor(private prisma: PrismaService, private files: FilesService) {}
+  constructor(private prisma: PrismaService, private files: FilesService, private support: SupportService) {}
 
   /** Photos in Dr. Woof chats cost more per message, so they are a switch: set DR_WOOF_IMAGES=true to allow them. */
   imagesEnabled(): boolean {
@@ -314,6 +317,33 @@ export class AiPetChatService {
     if (!session) throw new NotFoundException('Chat not found');
     await this.prisma.aiChatSession.delete({ where: { id: sessionId } });
     return { deleted: true };
+  }
+
+  /**
+   * A customer reports an answer: the team gets a support ticket with the question, the answer and the reason.
+   * Reporting the same answer again does not make a second ticket.
+   */
+  async reportDrWoofAnswer(customerId: string, messageId: string, reason: unknown) {
+    if (typeof reason !== 'string' || !DR_WOOF_REPORT_REASONS.includes(reason)) throw new BadRequestException('Please choose what is wrong with the answer');
+    const answer = await this.prisma.aiChatMessage.findFirst({
+      where: { id: messageId, role: 'assistant', session: { customerId, petId: null } },
+      select: { id: true, sessionId: true, content: true, createdAt: true },
+    });
+    if (!answer) throw new NotFoundException('Answer not found');
+    const ref = `Answer ID: ${answer.id}`;
+    const before = await this.prisma.supportTicket.findFirst({ where: { userId: customerId, description: { contains: ref } }, select: { id: true } });
+    if (before) return { reported: true };
+    const question = await this.prisma.aiChatMessage.findFirst({
+      where: { sessionId: answer.sessionId, role: 'user', createdAt: { lte: answer.createdAt } },
+      orderBy: { createdAt: 'desc' },
+      select: { content: true },
+    });
+    await this.support.create(
+      customerId,
+      `Dr. Woof answer reported: ${reason}`,
+      `The customer reported an answer from Dr. Woof.\n\nReason: ${reason}\n\nQuestion: ${question?.content || '(photo)'}\n\nAnswer: ${answer.content.slice(0, 2500)}\n\n${ref}`,
+    );
+    return { reported: true };
   }
 
   // Refused/unavailable turns are left out so a blocked attempt can't poison later context.

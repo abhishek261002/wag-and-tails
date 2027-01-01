@@ -38,3 +38,6 @@ docs/vps creds/
 *.jks
 *.keystore
 credentials.json
+
+# Play Store app files (large; kept on this PC)
+*_playstore/*.aab
