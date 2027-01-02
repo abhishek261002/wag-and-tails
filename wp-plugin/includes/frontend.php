@@ -130,6 +130,9 @@ function wt_boot_data() {
 			$user['att']   = wt_att_state( $u->ID );
 			$user['perms'] = wt_staff_perms( $u->ID );
 		}
+		if ( function_exists( 'wt_evm_can_add_flag' ) && in_array( $role, array( 'staff', 'admin' ), true ) ) {
+			$user['evAdd'] = wt_evm_can_add_flag();
+		}
 	}
 	$woo   = wt_woo_on();
 	$links = array(

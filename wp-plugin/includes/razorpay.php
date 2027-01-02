@@ -89,7 +89,7 @@ function wt_rzp_captured( $order_id ) {
 
 /**
  * Customers who close the page right after paying: Razorpay has the money but the browser never told the website.
- * Every 5 minutes, unpaid website bookings and event passes of the last two days are checked with Razorpay, and the
+ * Every 5 minutes, unpaid website bookings of the last two days are checked with Razorpay (event passes: evmanual.php), and the
  * ones that were paid are confirmed. Often in the first hour, then once an hour.
  */
 function wt_rzp_sweep() {
@@ -97,7 +97,7 @@ function wt_rzp_sweep() {
 		return;
 	}
 	$began = microtime( true );
-	foreach ( array( 'booking' => 'wt_rzp_settle_booking', 'evpass' => 'wt_rzp_settle_pass' ) as $type => $settle ) {
+	foreach ( array( 'booking' => 'wt_rzp_settle_booking' ) as $type => $settle ) {
 		foreach ( wt_rec_list( $type, array( 'status' => 'Pending payment' ), 'id DESC', 100 ) as $rec ) {
 			$age = time() - (int) ( $rec['ts'] ?? 0 );
 			// The first minute belongs to the customer's own browser. App bookings have no Razorpay order here.
@@ -157,17 +157,6 @@ function wt_rzp_settle_booking( $id, $pay ) {
 				sprintf( "%s (%s) paid %s online for grooming %s on %s at %s, but the payment was confirmed late and that time is no longer free.\n\nPlease call the customer, then reschedule the booking, or cancel it and refund the payment in Razorpay (payment %s).", $b['name'], $b['phone'], wt_money( $b['total'] ), $b['id'], wt_fmt_date( $b['date'] ), $b['slot'], $pay )
 			);
 			return array( 'needsDesk' => true );
-		}
-	);
-}
-
-/** Confirms event passes Razorpay says are paid, once. */
-function wt_rzp_settle_pass( $id, $pay ) {
-	return wt_conn_locked(
-		'EP' . $id,
-		function () use ( $id, $pay ) {
-			$p = wt_rec_get( 'evpass', $id );
-			return $p && 'Pending payment' === $p['status'] ? wt_pass_confirm( $p, 'Online', $pay ) : null;
 		}
 	);
 }

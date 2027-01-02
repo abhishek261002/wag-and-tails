@@ -576,11 +576,11 @@ function wt_api_event_attendees( $in ) {
 		$rows = array_map(
 			function ( $p ) {
 				$qty = wt_order_people( $p );
-				return array( $p['id'], $p['name'], $p['phone'], $p['email'] ?? '', wt_pass_items_label( $p ), $qty, $p['total'], $p['payMode'] ?? '', $p['payId'] ?? '', $p['status'], (int) ( $p['checked'] ?? 0 ), $p['paidAt'] ?? $p['created'] );
+				return array( $p['id'], $p['name'], $p['phone'], $p['email'] ?? '', wt_pass_items_label( $p ), $qty, $p['total'], $p['payMode'] ?? '', $p['payId'] ?? '', $p['status'], (int) ( $p['checked'] ?? 0 ), $p['paidAt'] ?? $p['created'], (float) ( $p['discount'] ?? 0 ), $p['addedBy'] ?? 'Website', $p['note'] ?? '' );
 			},
 			$list
 		);
-		wt_csv_send( 'event-passes-' . sanitize_file_name( $e['title'] ) . '.csv', array( 'Pass ID', 'Name', 'Phone', 'Email', 'Passes', 'People', 'Amount', 'Paid by', 'Payment ID', 'Status', 'Checked in', 'Bought at' ), $rows );
+		wt_csv_send( 'event-passes-' . sanitize_file_name( $e['title'] ) . '.csv', array( 'Pass ID', 'Name', 'Phone', 'Email', 'Passes', 'People', 'Amount', 'Paid by', 'Payment ID', 'Status', 'Checked in', 'Bought at', 'Discount', 'Added by', 'Note' ), $rows );
 	}
 	return array( 'event' => $e, 'list' => $list );
 }

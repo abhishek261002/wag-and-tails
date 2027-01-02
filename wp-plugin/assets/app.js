@@ -2633,7 +2633,7 @@ function attendeesView(id, admin) {
     return `${admin ? '<button class="linkbtn" data-act="ev-attback">← All events</button>' : ''}<div class="row between"><div><h2>${esc(d.event.title)}</h2><p class="muted">${fmtDate(d.event.date)} · ${esc(cityName(d.event.city))} · <b class="num">${inn}</b> of <b class="num">${people}</b> people checked in</p></div>${admin ? `<button class="btn ghost sm" data-act="ev-csv" data-id="${esc(id)}">Download CSV</button>` : ''}</div>
     <div class="field" style="max-width:360px"><label for="gate-q">Find a pass (pass ID, phone or name)</label><input id="gate-q" type="search" value="${esc(S.gateQ)}" autocomplete="off" placeholder="EP-…"></div>
     <div class="tablewrap"><table><thead><tr><th>Pass ID</th><th>Name</th><th>Passes</th><th>Paid</th><th>Entry</th></tr></thead><tbody>${list.map(p => { const n = p.items.reduce((x, i) => x + i.qty * (i.ppl || 1), 0);
-      return `<tr><td class="num"><b>${esc(p.id)}</b>${p.status !== 'Paid' ? ' ' + pill(p.status) : ''}</td><td>${esc(p.name)}<div class="small"><a href="tel:${esc(p.phone)}">${esc(p.phone)}</a></div></td><td class="small">${p.items.map(i => i.qty + ' × ' + esc(i.name)).join('<br>')}</td><td class="num">${money(p.total)}<div class="small muted">${esc(p.payMode || '')}</div></td>
+      return `<tr><td class="num"><b>${esc(p.id)}</b>${p.status !== 'Paid' ? ' ' + pill(p.status) : ''}</td><td>${esc(p.name)}<div class="small"><a href="tel:${esc(p.phone)}">${esc(p.phone)}</a></div></td><td class="small">${p.items.map(i => i.qty + ' × ' + esc(i.name)).join('<br>')}</td><td class="num">${money(p.total)}<div class="small muted">${esc(p.payMode || '')}</div>${Number(p.discount) > 0 ? `<div class="small muted">${money(p.discount)} off</div>` : ''}${p.addedBy ? `<div class="small muted">by ${esc(p.addedBy)}</div>` : ''}</td>
       <td>${p.status !== 'Paid' ? '—' : (p.checked || 0) >= n ? `<span class="pill ok">In (${p.checked})</span><div class="small muted">${esc(p.inAt || '')}</div>` : `<button class="btn sm" data-act="pass-in" data-id="${esc(p.id)}" data-v="${n}">Check in ${n > 1 ? n + ' people' : ''}</button>${p.checked ? `<div class="small muted">${p.checked} already in</div>` : ''}`}${admin && p.status === 'Paid' ? `<div style="margin-top:6px">${delBtn('pass-cancel', p.id, 'Cancel pass')}</div>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="5" class="muted">${d.list.length ? 'No pass matches.' : 'No passes sold yet.'}</td></tr>`}</tbody></table></div>`;
   });
 }
@@ -4447,6 +4447,102 @@ ADMIN.cities = function () {
     <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px">${db.cities.filter(c => c.service).map(c => `<div class="field"><label for="ar-${esc(c.id)}">${esc(c.name)}${cityUrl(c.id) ? ` · <a class="small" href="${esc(cityUrl(c.id))}" target="_blank" rel="noopener">view page</a>` : ''}</label><textarea id="ar-${esc(c.id)}" rows="6" data-chg="city-areas" data-id="${esc(c.id)}">${esc(c.areas || (areas[c.id] || []).join('\n'))}</textarea></div>`).join('')}</div>`;
 };
 document.addEventListener('change', e => { const t = e.target; if (t.dataset && t.dataset.chg === 'city-areas') { const c = cityObj(t.dataset.id); if (!c) return; c.areas = t.value.split(/\n+/).map(x => x.trim()).filter(Boolean).join('\n'); saveConfig('Areas saved'); } });
+
+/* ---------- manual event passes & pending confirmations (v1.22) ---------- */
+const MP_MODES = ['Cash', 'Google Pay', 'Razorpay'];
+const canAddPass = () => role === 'admin' || !!(B.user && B.user.evAdd);
+S.mpOpen = ''; S.mpDone = null;
+function mpForm(id) {
+  const d = C['att:' + id] && C['att:' + id].data; if (!d) return '';
+  const ev = d.event;
+  return `<form class="card stack" data-form="mp-add" data-id="${esc(id)}" novalidate style="margin:12px 0">
+    <div class="row between"><h3>Add a pass by hand</h3><button type="button" class="btn ghost sm" data-act="mp-close">Close</button></div>
+    <p class="small muted">For passes paid in cash, by Google Pay or through a Razorpay link. The customer gets the pass ID on WhatsApp and email, the same as an online booking.</p>
+    <div class="f3"><div class="field"><label for="mp-name">Customer name <span class="req">*</span></label><input id="mp-name" name="name" type="text" autocomplete="off" required></div>
+      <div class="field"><label for="mp-phone">WhatsApp number <span class="req">*</span></label><input id="mp-phone" name="phone" type="tel" placeholder="10-digit mobile" autocomplete="off" required></div>
+      <div class="field"><label for="mp-email">Email (optional)</label><input id="mp-email" name="email" type="email" autocomplete="off"></div></div>
+    <div class="stack" style="gap:6px"><b class="small">Passes</b>${(ev.passes || []).map(p => `<div class="row between" style="gap:10px;border-bottom:1px solid var(--line, #eee);padding:6px 0"><label for="mp-q-${esc(p.id)}"><b>${esc(p.name)}</b> <span class="small muted">${money(p.price)}${Number(p.people) > 1 ? ' · ' + Number(p.people) + ' people' : ''}</span></label><input id="mp-q-${esc(p.id)}" type="number" min="0" max="50" name="q_${esc(p.id)}" value="0" data-price="${Number(p.price) || 0}" style="max-width:90px"></div>`).join('')}</div>
+    <div class="f3"><div class="field"><label for="mp-disc">Discount ₹ (optional)</label><input id="mp-disc" name="discount" type="number" min="0" step="1" value="0"></div>
+      <div class="field"><label for="mp-mode">Paid by <span class="req">*</span></label><select id="mp-mode" name="mode">${MP_MODES.map(m => `<option>${m}</option>`).join('')}</select></div>
+      <div class="field"><label for="mp-pay">Payment or UPI reference (optional)</label><input id="mp-pay" name="payId" type="text" placeholder="e.g. UPI ref or pay_…" autocomplete="off"></div></div>
+    <div class="field"><label for="mp-note">Note (optional)</label><input id="mp-note" name="note" type="text" placeholder="e.g. paid at the venue counter" autocomplete="off"></div>
+    <div class="sumline"><span>Passes</span><b class="num" id="mp-sub">₹0</b></div><div class="sumline"><span>Discount</span><b class="num" id="mp-dsc">− ₹0</b></div><div class="sumline total"><span>Customer pays</span><b class="num" id="mp-tot">₹0</b></div>
+    <div class="err" id="mp-err" role="alert"></div>
+    <div class="row"><button class="btn" type="submit">Add pass &amp; send on WhatsApp</button></div></form>`;
+}
+function mpRecalc(f) {
+  let sub = 0; f.querySelectorAll('input[data-price]').forEach(i => { sub += (Math.max(0, Number(i.value) || 0)) * Number(i.dataset.price); });
+  const disc = Math.min(sub, Math.max(0, Number(f.querySelector('[name=discount]').value) || 0));
+  const set = (s, v) => { const el = f.querySelector(s); if (el) el.textContent = v; };
+  set('#mp-sub', money(sub)); set('#mp-dsc', '− ' + money(disc)); set('#mp-tot', money(sub - disc));
+}
+document.addEventListener('input', e => { const f = e.target.closest && e.target.closest('form[data-form="mp-add"]'); if (f) mpRecalc(f); });
+function mpPending(id) {
+  const load = async () => {
+    let r = null; try { r = await api('admin/events/' + id + '/sync', {method: 'POST', body: {}}); } catch (e) { /* Razorpay unreachable: still show the list */ }
+    if (r && r.paid) setTimeout(() => { drop('att'); drop('aevents'); rerenderKeep(); toast(r.paid + ' paid booking' + (r.paid > 1 ? 's' : '') + ' found in Razorpay and confirmed. Passes sent on WhatsApp.'); }, 50);
+    return api('admin/events/' + id + '/pending');
+  };
+  const chk = `<div class="row" style="margin-top:14px"><button class="btn ghost sm" data-act="mp-sync">Check with Razorpay now</button><span class="small muted">The website also checks Razorpay every 5 minutes and confirms paid bookings by itself.</span></div>`;
+  return view('pend:' + id, load, d => d.list.length ? chk + `<h3 style="margin-top:14px">Payment not confirmed (${d.list.length})</h3>
+    <p class="small muted">Razorpay has no completed payment for these yet: most are people who closed the payment page or tried again. If a customer shows you proof of payment, mark it as paid below. The customer gets the pass on WhatsApp and email.</p>
+    <div class="tablewrap"><table><thead><tr><th>Started</th><th>Customer</th><th>Passes</th><th>Amount</th><th>Confirm</th></tr></thead><tbody>${d.list.map(p => `<tr><td class="small">${esc(p.created)}<div class="muted num">${esc(p.id)}</div></td><td>${esc(p.name)}<div class="small"><a href="tel:${esc(p.phone)}">${esc(p.phone)}</a></div></td><td class="small">${(p.items || []).map(i => i.qty + ' × ' + esc(i.name)).join('<br>')}</td><td class="num">${money(p.total)}</td>
+      <td><div class="row" style="gap:6px;flex-wrap:wrap" data-mp-row="${esc(p.id)}"><select aria-label="Paid by" data-k="mode">${MP_MODES.map(m => `<option ${m === 'Razorpay' ? 'selected' : ''}>${m}</option>`).join('')}</select><input type="text" data-k="payId" placeholder="Payment ID (pay_…)" aria-label="Payment ID" style="max-width:170px"><button class="btn sm" data-act="mp-paid" data-id="${esc(p.id)}" data-v="${esc(id)}">Mark as paid</button></div></td></tr>`).join('')}</tbody></table></div>` : chk);
+}
+const _attViewMp = attendeesView;
+attendeesView = function (id, admin) {
+  const h = _attViewMp(id, admin);
+  if (!canAddPass() || !(C['att:' + id] && C['att:' + id].data)) return h;
+  const done = S.mpDone && S.mpDone.event === id ? `<div class="okbox" role="status" style="margin:10px 0">Pass <b class="num">${esc(S.mpDone.id)}</b> added for ${esc(S.mpDone.name)} (${money(S.mpDone.total)}${Number(S.mpDone.discount) > 0 ? ' after ' + money(S.mpDone.discount) + ' discount' : ''}, ${esc(S.mpDone.payMode)}). It has been sent on WhatsApp${S.mpDone.email ? ' and email' : ''}.</div>` : '';
+  const extra = done + (S.mpOpen === id ? mpForm(id) : `<div class="row" style="margin:10px 0"><button class="btn honey sm" data-act="mp-open" data-id="${esc(id)}">+ Add pass (Cash / Google Pay / Razorpay)</button></div>`);
+  const marker = '<div class="field" style="max-width:360px">';
+  return (h.includes(marker) ? h.replace(marker, () => extra + marker) : h + extra) + mpPending(id);
+};
+const mpRefresh = () => { drop('att'); drop('pend'); drop('aevents'); };
+const _teamClickMp = teamClick;
+teamClick = async function (a, t, id, v) {
+  switch (a) {
+    case 'mp-open': S.mpOpen = id; S.mpDone = null; rerenderKeep(); setTimeout(() => { const el = $('#mp-name'); if (el) el.focus(); }, 30); return true;
+    case 'mp-close': S.mpOpen = ''; rerenderKeep(); return true;
+    case 'mp-sync': drop('pend'); rerenderKeep(); toast('Checking with Razorpay…'); return true;
+    case 'mp-paid': {
+      const row = t.closest('[data-mp-row]'), mode = row.querySelector('[data-k=mode]').value, payId = row.querySelector('[data-k=payId]').value.trim();
+      if (!confirm(`Mark ${id} as paid by ${mode} and send the pass to the customer on WhatsApp?`)) return true;
+      t.disabled = true;
+      try { const r = await api('admin/passes/' + encodeURIComponent(id) + '/paid', {method: 'POST', body: {mode, payId}}); S.mpDone = r.pass; mpRefresh(); rerenderKeep(); toast(id + ' confirmed and sent'); } catch (err) { toast(err.message); t.disabled = false; }
+      return true; }
+    case 'mp-perm': return true;
+  }
+  return _teamClickMp(a, t, id, v);
+};
+const _teamSubmitMp = teamSubmit;
+teamSubmit = async function (k, f, fd, send) {
+  if (k === 'mp-add') {
+    const items = {}; Object.keys(fd).forEach(x => { if (x.startsWith('q_') && Number(fd[x]) > 0) items[x.slice(2)] = Math.floor(Number(fd[x])); });
+    const err = $('#mp-err'); err.textContent = '';
+    if ((fd.name || '').trim().length < 2) { err.textContent = 'Enter the customer\'s name.'; return true; }
+    if (!/^\d{10}$/.test(String(fd.phone || '').replace(/\D/g, '').slice(-10))) { err.textContent = 'Enter a valid 10-digit WhatsApp number.'; return true; }
+    if (!Object.keys(items).length) { err.textContent = 'Choose at least one pass.'; return true; }
+    const r = await send('admin/events/' + f.dataset.id + '/manual', {name: fd.name, phone: fd.phone, email: fd.email, mode: fd.mode, payId: fd.payId, note: fd.note, discount: Number(fd.discount) || 0, items}, '#mp-err');
+    if (r) { S.mpDone = r.pass; S.mpOpen = ''; mpRefresh(); rerenderKeep(); toast('Pass ' + r.pass.id + ' added and sent'); }
+    return true;
+  }
+  return _teamSubmitMp(k, f, fd, send);
+};
+/* admin: which booking staff may add passes */
+const _staffAdminMp = ADMIN.staff;
+ADMIN.staff = function () {
+  return _staffAdminMp.call(this) + view('evpassperm', () => api('admin/staff/evpass'), d => d.list.length ? `<section class="card stack" style="margin-top:18px"><h3>Event passes</h3><p class="small muted">Tick to let a staff member add event passes by hand (cash, Google Pay or Razorpay, with a discount if needed) and confirm online bookings that are stuck on "Payment not confirmed". They do this from <b>Event check-in</b>.</p>
+    <div class="perms">${d.list.map(s => `<label class="small"><input type="checkbox" data-chg="mp-perm" data-uid="${s.id}" ${s.on ? 'checked' : ''}> ${esc(s.name)}: can add event passes</label>`).join('')}</div></section>` : '');
+};
+const _teamChangeMp = teamChange;
+teamChange = async function (k, t, id) {
+  if (k === 'mp-perm') {
+    try { await api('admin/staff/' + t.dataset.uid + '/evpass', {method: 'POST', body: {on: t.checked}}); drop('evpassperm'); toast(t.checked ? 'Access given' : 'Access removed'); } catch (err) { toast(err.message); t.checked = !t.checked; }
+    return true;
+  }
+  return _teamChangeMp(k, t, id);
+};
 
 /* ---------- boot ---------- */
 fromHash();
